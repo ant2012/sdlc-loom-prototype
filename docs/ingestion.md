@@ -67,6 +67,33 @@ With these and the corrected SC-149, Loom has 466 outcomes and variations, 84 of
 
 Solidus itself later fixed some of the faults: an item of another order (`2741034`), paying twice by clicking twice (`4ab7c51`), and shipments whose items were all cancelled (`86202cf`).
 
+## How the second run went
+
+From the transcripts of both runs:
+
+| | First run | Second run |
+| --- | --- | --- |
+| Time | 13 minutes for 1 process | 28 minutes for 28 processes |
+| Variations per scenario | 6.0 | 3.5 |
+| Conversation summarized because it was full | once | twice |
+
+- **The checklist got lost.** The skill lists the cases where variations hide. The agent read it once, at the start, and neither summary kept it. Returns were described right after the first summary.
+- **The code was open, but not questioned.** The agent read the files with the missed faults, in about a minute.
+- **Steps were skipped.** It searched for existing scenarios once, not before each draft.
+- **Some reading was cut off.** 17 of 101 outputs reached the size limit.
+- **More calls at once would not have helped.** It already sent up to 11 drafts together. Links to the source made up 18% of what it wrote for drafts.
+- **Only the MCP tools were tried.** The plugin was not installed: the agent read a copy of one skill as a file. It did not use sem.
+
+What changed because of this:
+
+| Change | Against |
+| --- | --- |
+| `start_proposal` returns the kinds of cases, and an existing scenario cannot be submitted without a finding for each | A lost checklist |
+| The skill describes each process in a fresh context | Later processes described thinly |
+| The skill looks for faults in a pass of its own | Code that is read but not questioned |
+| `list_sources` names files that no scenario cites | The agent read its own transcript to find them |
+| A proposal can hold the start of all source links | Writing the same address 800 times |
+
 ## First run compared with the first draft
 
 Of the 84 outcomes and variations drafted by hand, the first run found 80, missed 2, and left 1 as a question. It contradicted 1, and was right.

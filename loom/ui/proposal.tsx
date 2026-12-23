@@ -1,6 +1,6 @@
 import { useContext, useState } from 'react';
 import { Action, Avatar, Chips, First, Loaded, Me, Pages, Ref, Refs, Section, Tag, useApi, useKept, usePages, useSettled } from './data.tsx';
-import { Delivery, Difference, Messages, Statements, Tickets } from './scenario.tsx';
+import { Checked, Delivery, Difference, Messages, Statements, Tickets } from './scenario.tsx';
 
 const live = (p: any) => ['draft', 'open'].includes(p.state);
 const kinds: Record<string, string> = { change: 'change', existing: 'existing behavior', rollout: 'rollout' };
@@ -81,6 +81,7 @@ export function Proposal({ id }: { id: string }) {
                   <div className="inside">
                     {s.reason && <p>{s.reason}</p>}
                     {s.proposed && s.now ? <Difference now={s.now} proposed={s.proposed} /> : <><p>{(s.proposed ?? s.now)?.situation}</p><Statements list={(s.proposed ?? s.now)?.statements ?? []} /></>}
+                    <Checked list={s.proposed?.checked} />
                     <p><a href={`#/scenarios/${s.id}`}>Open {s.id}</a></p>
                   </div>
                 </details>

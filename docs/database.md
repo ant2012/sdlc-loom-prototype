@@ -71,6 +71,7 @@ erDiagram
     item ||--o{ version : scenario_id
     proposal ||--o{ version : proposal_id
     version |o--o{ version : based_on
+    version ||--o{ version_check : version_id
     version ||--o{ version_link : version_id
     item ||--o{ version_link : item_id
     version ||--o| version_search : version_id
@@ -114,6 +115,11 @@ erDiagram
         int8 statement_id PK, FK
         text key
         int4 position
+    }
+    version_check {
+        int8 version_id PK, FK
+        text looked_for PK
+        text finding
     }
     evidence {
         int8 id PK
@@ -188,6 +194,7 @@ erDiagram
         date ends_on "optional"
         date revisit_on "optional"
         text overlap
+        text source_base
     }
     proposal_item {
         int8 id PK

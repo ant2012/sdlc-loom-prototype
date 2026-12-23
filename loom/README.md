@@ -66,6 +66,7 @@ There is no login. An agent that can run commands on this computer could also re
 | [src/delivery.ts](src/delivery.ts) | Rollout, module versions, switching on and off, giving up |
 | [src/work.ts](src/work.ts) | Tickets |
 | [src/watch.ts](src/watch.ts) | Everything Loom points out |
+| [src/sources.ts](src/sources.ts) | Files that scenarios cite, and those that none does |
 | [src/talk.ts](src/talk.ts) | Messages, overview, what needs attention |
 | [src/mcp.ts](src/mcp.ts), [src/api.ts](src/api.ts) | The two ways in |
 | [plugin](plugin) | Skills and connection for Claude Code |

@@ -13,6 +13,7 @@ import * as proposals from './proposals.ts';
 import * as scenarios from './scenarios.ts';
 import * as talk from './talk.ts';
 import { listPoints } from './watch.ts';
+import { listSources } from './sources.ts';
 import { listTickets, readTickets } from './work.ts';
 
 const instructions = `Loom holds what a company's software and people are expected to do, as scenarios that people approve.
@@ -23,7 +24,7 @@ Order of work when describing something that exists: organization, products, sys
 - Refer to items by ID (SC-12) or by exact name. Look before you add: describing tools update an item that already has the same name.
 - A scenario describes one business situation and its outcome in plain business language that every role understands. No class names, screens, or code.
 - Write down what the software does, also where it looks wrong. Mark it with "looks_wrong" instead of correcting it. Such a mark does not hold up the approval; ask a question only if people have to answer it first.
-- A variation is a case in the same situation with a different outcome. Look for refusals, failures, repeated attempts, and settings.
+- A variation is a case in the same situation with a different outcome. Look for each kind of case that "checked" asks about.
 - Each behavior belongs in one scenario. Refer to another scenario instead of repeating it.
 - If you are not sure, say so: ask a question, or answer "cannot_tell". Never leave a doubt out.
 - Never enter production data or copy source code. Link to it.`;
@@ -45,7 +46,7 @@ const statement = {
   expected_by: date('Only if the evidence can be collected only after the start, as for a pilot or a manual step: by when').optional(),
   looks_wrong: optional('Only if the software should probably not do this: why, and who is harmed. State in "then" what it really does'),
   sources: z.array(z.strictObject({
-    reference: text('Link to the line or document this was taken from'),
+    reference: text('Link to the line or document this was taken from. Only the path, if the proposal has a source_base'),
     module: optional('ID or name of the module, if the scenario has several'),
     observed: optional('A short note on what it shows. No source code'),
   })).optional().describe('Required for existing behavior'),
@@ -105,6 +106,11 @@ It blocks nothing. The answer counts each kind; name one to see only that.`, {
   look('list_needs', 'What stakeholders asked for, and what became of it: unanswered, proposed, agreed, in effect, or declined and why.', {
     state: z.enum(['unanswered', 'answered']).optional(), concerns: ref('person or team').optional(), skip,
   }, needs.listNeeds);
+  look('list_sources', `Which files the scenarios were taken from, and which scenarios cite each.
+To find what is not described yet, give the paths of all files that matter: the answer names those that no scenario cites.`, {
+    module: ref('module').optional(), words: optional('Part of the path or link'),
+    which_are_missing: z.array(text('Path in the repository')).min(1).optional().describe('Paths to look up. The answer is only those that no scenario cites'), skip,
+  }, listSources);
   look('list_tickets', 'Tickets Loom has read from the work tracker, and what they refer to.', { state: z.enum(['open', 'closed']).optional(), skip }, listTickets);
 
   // Describe the company
@@ -173,6 +179,7 @@ It blocks nothing. The answer counts each kind; name one to see only that.`, {
     revisit: optional('A condition for looking at the decision again'), revisit_on: date('Or a day for it').optional(),
     batch: z.boolean().optional().describe('True if its scenarios are split or combined ones, so that nobody gets only some of them'),
     answers_needs: names('IDs of the user needs it answers'),
+    source_base: optional('Start of the links to the software at one version, such as "https://github.com/o/r/blob/v1/". Sources can then be given as a path: "app/order.rb#L5"'),
   }, proposals.startProposal);
   change('draft_scenario', `Add a scenario to a proposal, change one, or revise it there. Always send the whole scenario.
 Leave out "scenario" for a new one. The answer lists what still stands in the way of the proposal, for a change, which other scenarios to assess, and for a new scenario, the closest ones: read them and refer to one instead of repeating it.`, {
@@ -190,6 +197,8 @@ Leave out "scenario" for a new one. The answer lists what still stands in the wa
     questions: names('Anything unclear, or that looks unintended. It has to be settled before the scenario can be agreed. On a revision, name only new ones: earlier questions stay'),
     settles_questions: z.array(z.int()).optional().describe('Numbers of open questions that this text answers'),
     seen_on: optional('Version of the software the sources belong to'),
+    checked: z.strictObject(Object.fromEntries(Object.entries(proposals.cases).map(([k, about]) => [k, text(about)])) as Record<keyof typeof proposals.cases, z.ZodString>).optional()
+      .describe('Go through these in the code before you send the scenario. Name the statements that cover each ("V2, V4"), or say why it cannot happen. Required for existing behavior before the proposal is submitted. On a revision, leave it out if nothing changed'),
   }, (tx, event, i) => proposals.draftScenario(tx, event, actor, i));
   change('propose_retiring', 'Add to a proposal that a scenario is no longer wanted.', {
     proposal: ref('proposal'), scenario: ref('scenario'), reason: text('Why'),

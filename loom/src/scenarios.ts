@@ -257,7 +257,11 @@ export function showContent(graph: Graph, c: Content, evidence?: Evidence[]) {
 
 export async function showWithEvidence(tx: Tx, graph: Graph, c: Content) {
   const evidence = await evidenceFor(tx, c.statements.map((s) => s.id));
-  return { ...showContent(graph, c, evidence), evidence_level: (await judge(tx, [c])).get(c.id)!.level };
+  const checked = await rows(tx, 'select looked_for, finding from version_check where version_id = $1', [c.id]);
+  return {
+    ...showContent(graph, c, evidence), evidence_level: (await judge(tx, [c])).get(c.id)!.level,
+    ...(checked.length && { checked: Object.fromEntries(checked.map((k) => [k.looked_for, k.finding])) }),
+  };
 }
 
 export async function readScenario(tx: Tx, ref: string) {

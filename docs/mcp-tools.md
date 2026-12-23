@@ -14,6 +14,7 @@ What an agent can do in Loom. How to work with them is in the [skills](../loom/p
 | `list_attention` | What waits for the person or team the agent acts for |
 | `list_points` | Everything Loom points out, by kind |
 | `list_needs` | What stakeholders asked for, and what became of it |
+| `list_sources` | Which files the scenarios were taken from, and which files none of them cites |
 | `list_tickets` | Tickets Loom has read from the work tracker |
 | **Describe the company** | |
 | `describe_organization` | Domains, teams, their leads and members |
@@ -50,5 +51,7 @@ What an agent can do in Loom. How to work with them is in the [skills](../loom/p
 Lists come 50 at a time, with the total. `skip` gets the next ones.
 
 The describing tools can be repeated: an item with the same name is updated, not added twice.
+
+`start_proposal` returns the kinds of cases to look for, and `draft_scenario` takes what was found for each in `checked`. With a `source_base` on the proposal, sources are given as paths.
 
 An answer from an agent does not close a question. A person closes it, or the agent revises the scenario with the answer and names the question it settles.

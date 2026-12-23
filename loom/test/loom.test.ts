@@ -8,7 +8,7 @@ import { withdrawAgreed } from '../src/delivery.ts';
 import { upgrade } from '../src/setup.ts';
 import { closeMark } from '../src/scenarios.ts';
 import { closeQuestion } from '../src/talk.ts';
-import { approveAll, describeShop, draft, inEffect, openWorld, Refused, type World } from './world.ts';
+import { approveAll, checked, describeShop, draft, inEffect, openWorld, Refused, type World } from './world.ts';
 
 // Words with an underscore in the skills that are answers, not tools.
 const notTools = ['looks_wrong', 'cannot_tell', 'not_affected', 'new_case', 'statement_no_longer_true', 'settles_questions', 'answers_needs', 'refers_to'];
@@ -56,7 +56,7 @@ test('an agent must act for someone', async () => {
 
 test('agents have no tool for what only people may do', async () => {
   const { tools } = await (await world.connect('PE-1')).listTools();
-  assert.equal(tools.length, 38);
+  assert.equal(tools.length, 39);
   assert.deepEqual(tools.filter((t) => /approve|object|confirm|close|effect/.test(t.name)), []);
 });
 
@@ -350,6 +350,32 @@ test('lists can be limited to what concerns a person or team', async () => {
   assert.deepEqual(await ids(`/scenarios?concerns=${people.Olga}`), await ids('/scenarios'));
   const { found: [nobody] } = await agent('find_items', { words: 'extra 7' });
   assert.deepEqual([await ids(`/scenarios?concerns=${nobody.id}`), await ids(`/proposals?concerns=${nobody.id}`)], [[], []]);
+});
+
+test('existing behavior is not submitted before every kind of case was looked for', async () => {
+  const started = await agent('start_proposal', { title: 'Describe lamps', kind: 'existing', why: 'x', source_base: 'https://example.org/v1/' });
+  assert.deepEqual(Object.keys(started.look_for_in_every_scenario), Object.keys(checked));
+  const { proposal } = started;
+  const lamp = draft({
+    title: 'A lamp turns red', situation: 'Night has fallen in the harbour.', checked: undefined, variations: [],
+    outcome: { then: 'Ships stop.', proof: 'Look', sources: [{ reference: 'app/lamp.rb#L5' }, { reference: 'https://example.org/other.rb' }] },
+  });
+  const { scenario } = await agent('draft_scenario', { proposal, ...lamp });
+  await assert.rejects(agent('submit_proposal', { proposal }), refused(new RegExp(`checked.*${scenario}`)));
+  const { repeated: _, ...incomplete } = checked;
+  await assert.rejects(agent('draft_scenario', { proposal, scenario, ...lamp, checked: incomplete }), refused(/repeated/));
+  await agent('draft_scenario', { proposal, scenario, ...lamp, checked });
+  await agent('draft_scenario', { proposal, scenario, ...lamp, title: 'A lamp turns bright red' }); // It does not have to be repeated.
+  const shown = await agent('read_scenario', { scenario });
+  assert.deepEqual(shown.checked, checked);
+  assert.deepEqual(shown.statements[0].evidence.map((e: any) => e.reference), ['https://example.org/v1/app/lamp.rb#L5', 'https://example.org/other.rb']);
+  await agent('submit_proposal', { proposal });
+  await assert.rejects(agent('draft_scenario', { proposal, ...lamp, title: 'Another lamp' }), refused(/checked/));
+
+  const { found } = await agent('list_sources', { words: 'lamp' });
+  assert.deepEqual(found, [{ file: 'https://example.org/v1/app/lamp.rb', scenarios: [scenario], statements: 1 }]);
+  const { no_scenario_cites } = await agent('list_sources', { which_are_missing: ['app/lamp.rb', './app/lamp.rb', 'app/buoy.rb', 'amp.rb'] });
+  assert.deepEqual(no_scenario_cites, ['app/buoy.rb', 'amp.rb']);
 });
 
 test('a gap noted on a module counts for its system', async () => {

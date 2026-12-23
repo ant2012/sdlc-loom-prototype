@@ -115,6 +115,14 @@ function Evidence({ list }: { list: any[] }) {
   );
 }
 
+const looked: [string, string][] = [['refused', 'Refused'], ['failed', 'Failed'], ['repeated', 'Repeated'], ['late', 'Late or out of order'], ['partly', 'Partly'], ['who', 'Who'], ['settings', 'Settings'], ['afterwards', 'Afterwards']];
+
+/** What the author looked for. It shows an approver where a case may be missing. */
+export function Checked({ list }: { list?: Record<string, string> }) {
+  if (!list) return null;
+  return <details><summary>What the author looked for</summary><ul className="evidence">{looked.map(([k, label]) => list[k] && <li key={k}><strong>{label}:</strong> <span>{list[k]}</span></li>)}</ul></details>;
+}
+
 export function Scenario({ id }: { id: string }) {
   const from = useApi(`/scenarios/${id}`);
   return (
@@ -135,7 +143,7 @@ export function Scenario({ id }: { id: string }) {
         {s.not_affected_without_evidence.length > 0 && <div className="card notice">{s.not_affected_without_evidence.map((n: any) => <p key={n.change.id}><span className="dot warn" />Said not to be affected by <Ref plain to={n.change} />. No evidence shows it yet.</p>)}</div>}
         <div className="split">
           <div>
-            <Section title="What should happen" count={s.statements.length}><div className="card inside"><Statements list={s.statements} done={from.reload} /></div></Section>
+            <Section title="What should happen" count={s.statements.length}><div className="card inside"><Statements list={s.statements} done={from.reload} /><Checked list={s.checked} /></div></Section>
             {s.delivery.length > 0 && <Delivery list={s.delivery} done={from.reload} />}
             <Messages list={s.messages} about={s.id} done={from.reload} />
             {s.history.length > 0 && (

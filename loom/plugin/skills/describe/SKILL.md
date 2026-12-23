@@ -12,34 +12,37 @@ Goal: scenarios that a product owner can read and approve, each traced to the co
 1. `get_overview`. Continue what is there. Agree with the user on one business process to describe, and on the version of the software.
 2. Describe what is missing, in this order: `describe_organization`, `describe_products`, `describe_systems`, `describe_process`. Ask the user for teams and owners. Never guess real people. If they are invented, mark them as fictional.
 3. List the situations of the process before drafting any: who starts something, and what do they want? One situation is one scenario. Show the list to the user.
-4. `start_proposal` with kind "existing". Use one proposal for each group of scenarios that the same people approve.
-5. For each situation, `find_scenarios`, read the code, then `draft_scenario`.
+4. `start_proposal` with kind "existing", and the start of the source links in `source_base`. Use one proposal for each group of scenarios that the same people approve.
+5. For each situation, `find_scenarios`, read the code, go through the cases below, then `draft_scenario`.
 6. Read the closest scenarios that Loom names for the new draft. If one already describes the behavior, refer to it.
-7. `read_proposal`, sort out what is in the way, then `submit_proposal`.
+7. Look for faults, as described below.
+8. `read_proposal`, sort out what is in the way, then `submit_proposal`.
 
 ## A whole system
 
 If the user wants everything, not one process:
 
-1. Find all processes before describing any. Go through every way in: pages, API, admin, background jobs, scheduled work, emails, and settings. Describe each process at once, so none is forgotten.
-2. Work through the processes one after another. Submit each before you start the next. Loom keeps the state, so after a break `get_overview` shows where to go on.
-3. A behavior that several processes share is one scenario with several processes.
-4. At the end, go through every controller, model, setting, job, mailer, and permission. Each is covered by a scenario, or noted with "not covered" and the reason.
+1. **Make the map.** Find all processes before describing any. Go through every way in: pages, API, admin, background jobs, scheduled work, emails, and settings. Describe each process at once, so none is forgotten.
+2. **Describe one process at a time, each in a fresh context.** Many processes in one conversation crowd each other out, and the later ones are described thinly. Start a subagent for each process, if the user agrees. Otherwise ask the user to start a new session for each. The task is: "Use /loom:describe for BP-…. Read only what this process needs. Report the scenarios, open questions, and what looks wrong." Loom keeps the state, so nothing else has to be handed over.
+3. A behavior that several processes share is one scenario with several processes. The process described first owns it, and the others refer to it.
+4. **Find what is left.** Give `list_sources` the paths of every controller, model, job, mailer, and permission. Each file it names is described by a scenario, or noted with "not covered" and the reason. Do the same for the settings by hand.
 
 ## Finding the variations
 
-Most mistakes are missing variations. Go through this list for every scenario:
+Most mistakes are missing variations. `start_proposal` returns the kinds of cases to look for, and `draft_scenario` takes your findings in `checked`. Work them out from the code before you write the scenario:
 
-- **Refused:** every check, permission, and state that stops it.
-- **Failed:** another system does not answer, or says no halfway. What is already saved then?
-- **Repeated:** the same action twice, or again after a failure.
-- **Late or out of order:** something was already sent, paid, cancelled, or deleted.
-- **Partly:** some items but not all. Zero, one, and many.
-- **Who:** guest, customer, staff, another program. The API often allows what the screen does not.
-- **Settings:** every setting read on the way, and its default.
-- **Afterwards:** totals, stock, emails, and states elsewhere that follow.
+- Name the statements that cover the case, or say why it cannot happen. "Not found" is not a reason. Name what prevents it.
+- Follow callbacks, events, and background jobs. Tools that map calls miss many of them.
+- If a file was cut off while reading, read the rest.
 
-Follow callbacks, events, and background jobs. Tools that map calls miss many of them.
+## Looking for faults
+
+Do this as a pass of its own, when all scenarios of the process are drafted. While describing, you look for what the code is meant to do. Now look for what it does not prevent.
+
+1. List the actions of the process that move money or goods, or that cannot be undone.
+2. For each, read the code from the entry point again, and follow it with one bad case at a time: the same request twice, a retry after a failure, a failure halfway, only part of the items, a state that changed in between, and a request that a page would never send.
+3. Ask each time: what stops this? If nothing does, what is the result for the customer and for the shop?
+4. Add what you find as variations with `looks_wrong`. If the code does not settle it, run it with /loom:prove.
 
 ## Rules
 

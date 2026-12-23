@@ -17,7 +17,7 @@ const OVERLAP = 0.55;
 
 export type Proposal = {
   id: string; scenario_kind: 'existing' | 'change' | 'rollout'; batch: boolean; rollout_of: string | null; running_rollout: 'continues' | 'ends' | null;
-  overlap: string; ends_when: string; ends_on: Date | null; revisit_on: Date | null; why: string; alternatives: string; revisit: string;
+  overlap: string; source_base: string; ends_when: string; ends_on: Date | null; revisit_on: Date | null; why: string; alternatives: string; revisit: string;
   state: 'draft' | 'open' | 'agreed' | 'withdrawn'; state_reason: string; revision: number; agent: string | null; acts_for: string;
 };
 type ProposalItem = { scenario_id: string; action: 'add' | 'change' | 'retire'; reason: string };
@@ -485,19 +485,20 @@ export async function startProposal(
   tx: Tx, event: number,
   input: {
     title: string; kind: 'existing' | 'change'; why: string; rejected_alternatives?: string; revisit?: string; revisit_on?: string;
-    answers_needs?: string[]; batch?: boolean;
+    answers_needs?: string[]; batch?: boolean; source_base?: string;
   },
 ) {
   const edit = await Editor.open(tx, event);
   const { id } = await edit.add('proposal', input.title);
   await tx.query(
-    'insert into proposal (id, scenario_kind, why, alternatives, revisit, event_id, revisit_on, batch) values ($1, $2, $3, $4, $5, $6, $7, $8)',
-    [id, input.kind, input.why, input.rejected_alternatives ?? '', input.revisit ?? '', event, input.revisit_on ?? null, input.batch ?? false],
+    'insert into proposal (id, scenario_kind, why, alternatives, revisit, event_id, revisit_on, batch, source_base) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+    [id, input.kind, input.why, input.rejected_alternatives ?? '', input.revisit ?? '', event, input.revisit_on ?? null, input.batch ?? false, input.source_base ?? ''],
   );
   for (const need of unique((input.answers_needs ?? []).map((n) => edit.graph.find(n, 'need').id))) {
     await tx.query('insert into proposal_need values ($1, $2, $3)', [id, need, event]);
   }
-  return { proposal: id };
+  // Given here and not only in a skill, because an agent forgets a skill when its conversation is summarized.
+  return { proposal: id, ...(input.kind === 'existing' && { look_for_in_every_scenario: cases }) };
 }
 
 export async function openForEditing(tx: Tx, graph: Graph, actor: Actor, ref: string) {
@@ -513,6 +514,19 @@ export async function openForEditing(tx: Tx, graph: Graph, actor: Actor, ref: st
 
 export const revise = (tx: Tx, proposal: string) => tx.query('update proposal set revision = revision + 1 where id = $1', [proposal]);
 
+/** Where variations hide. Nearly every one that was missed belongs to one of these. */
+export const cases = {
+  refused: 'Every check, permission, and state that stops it',
+  failed: 'Another system does not answer, or says no halfway. What is already saved then?',
+  repeated: 'The same action twice, or again after a failure',
+  late: 'Something was already sent, paid, cancelled, or deleted',
+  partly: 'Some items but not all. Zero, one, and many',
+  who: 'Guest, customer, staff, another program. The API often allows what the screen does not',
+  settings: 'Every setting read on the way, and its default',
+  afterwards: 'Totals, stock, emails, and states elsewhere that follow',
+};
+export type Checked = Record<keyof typeof cases, string>;
+
 export type StatementInput = {
   then: string; proof?: string; manual?: boolean; recheck?: string; expected_by?: string; looks_wrong?: string; sources?: { reference: string; module?: string; observed?: string }[];
 };
@@ -520,7 +534,7 @@ export type DraftInput = {
   proposal: string; scenario?: string; title: string; situation: string; outcome: StatementInput;
   variations?: (StatementInput & { when: string; only_for_product?: string })[];
   processes: { process: string; position?: number }[]; modules: string[]; teams?: string[]; refers_to?: string[];
-  questions?: string[]; settles_questions?: number[]; seen_on?: string;
+  questions?: string[]; settles_questions?: number[]; seen_on?: string; checked?: Checked;
 };
 
 export async function draftScenario(tx: Tx, event: number, actor: Actor, input: DraftInput) {
@@ -528,6 +542,10 @@ export async function draftScenario(tx: Tx, event: number, actor: Actor, input: 
   const graph = edit.graph;
   const proposal = await openForEditing(tx, graph, actor, input.proposal);
   if (proposal.scenario_kind === 'rollout') throw new LoomError(`${proposal.id} is only about the rollout of ${proposal.rollout_of}. Start another proposal to change scenarios.`);
+
+  if (proposal.scenario_kind === 'existing' && proposal.state === 'open' && !input.scenario && !input.checked) {
+    throw new LoomError('Say in "checked" what you found for each kind of case. The proposal is open already.');
+  }
 
   let scenario = input.scenario ? graph.find(input.scenario, 'scenario') : undefined;
   const base = scenario && (await baseOf(tx, scenario.id, proposal.scenario_kind));
@@ -592,8 +610,19 @@ export async function draftScenario(tx: Tx, event: number, actor: Actor, input: 
     await tx.query('insert into version_statement values ($1, $2, $3, $4)', [version, id, key, position]);
     for (const source of s.sources ?? []) {
       if (!input.seen_on) throw new LoomError('Say in "seen_on" which version of the software the sources belong to.');
-      evidence.push({ statement: key, kind: 'source', result: 'matches', seen_on: input.seen_on, ...source });
+      const reference = proposal.source_base && !source.reference.includes('://') ? proposal.source_base + source.reference.replace(/^\//, '') : source.reference;
+      evidence.push({ statement: key, kind: 'source', result: 'matches', seen_on: input.seen_on, ...source, reference });
     }
+  }
+  for (const [looked_for, finding] of Object.entries(input.checked ?? {})) {
+    await tx.query('insert into version_check values ($1, $2, $3)', [version, looked_for, finding]);
+  }
+  if (!input.checked) { // A small correction does not have to repeat what was looked for.
+    await tx.query(
+      `insert into version_check select $1, looked_for, finding from version_check
+       where version_id = (select max(id) from version where scenario_id = $2 and proposal_id = $3 and id < $1)`,
+      [version, scenario.id, proposal.id],
+    );
   }
   await tx.query('insert into version_search select * from version_text where version_id = $1', [version]);
   const [content] = await contents(tx, 'select * from version_now where id = $1', [version]);
@@ -679,6 +708,17 @@ export async function submitProposal(tx: Tx, event: number, actor: Actor, ref: s
   if (proposal.state === 'open') throw new LoomError(`${proposal.id} is already open.`);
   const seen = await examine(tx, graph, proposal);
   if (!seen.parts.length && !seen.changes.length && proposal.scenario_kind !== 'rollout') throw new LoomError(`${proposal.id} contains no scenario and no contract change.`);
+  if (proposal.scenario_kind === 'existing') {
+    const unchecked = await rows<{ scenario_id: string }>(
+      tx,
+      `select v.scenario_id from version_now v join proposal_item i on i.proposal_id = v.proposal_id and i.scenario_id = v.scenario_id and i.dropped_event is null
+       where v.proposal_id = $1 and v.state = 'proposed' and not exists (select from version_check c where c.version_id = v.id) order by v.id`,
+      [proposal.id],
+    );
+    if (unchecked.length) {
+      throw new LoomError(`Say in "checked" what you found for each kind of case in ${unchecked.map((u) => u.scenario_id).join(', ')}. Revise them with draft_scenario: missing variations are the most common mistake.`);
+    }
+  }
   await tx.query("update proposal set state = 'open' where id = $1", [proposal.id]);
   await notify(tx, event, seen.approvals.map((a) => a.person.id), proposal.id, 'It waits for your approval.');
   await notify(tx, event, seen.notified.map((a) => a.person.id), proposal.id, 'It was proposed, and concerns you. Your approval is not needed.');
@@ -808,8 +848,8 @@ export async function splitProposal(tx: Tx, event: number, actor: Actor, input: 
   if (moving.length === parts.length) throw new LoomError('Leave at least one scenario in the proposal.');
   const { id } = await edit.add('proposal', input.title);
   await tx.query(
-    `insert into proposal (id, scenario_kind, why, alternatives, revisit, revisit_on, running_rollout, ends_when, ends_on, overlap, state, event_id)
-     select $2, scenario_kind, why, alternatives, revisit, revisit_on, running_rollout, ends_when, ends_on, overlap, state, $3 from proposal where id = $1`, [proposal.id, id, event],
+    `insert into proposal (id, scenario_kind, why, alternatives, revisit, revisit_on, running_rollout, ends_when, ends_on, overlap, state, source_base, event_id)
+     select $2, scenario_kind, why, alternatives, revisit, revisit_on, running_rollout, ends_when, ends_on, overlap, state, source_base, $3 from proposal where id = $1`, [proposal.id, id, event],
   );
   await tx.query('insert into proposal_need select $2, need_id, $3 from proposal_need where proposal_id = $1', [proposal.id, id, event]);
   await tx.query(
@@ -826,6 +866,7 @@ export async function splitProposal(tx: Tx, event: number, actor: Actor, input: 
     ))!.id;
     await tx.query('insert into version_link select $2, kind, item_id, position from version_link where version_id = $1', [draft.id, copy]);
     await tx.query('insert into version_statement select $2, statement_id, key, position from version_statement where version_id = $1', [draft.id, copy]);
+    await tx.query('insert into version_check select $2, looked_for, finding from version_check where version_id = $1', [draft.id, copy]);
     await tx.query('insert into version_search select * from version_text where version_id = $1', [copy]);
   }
   await revise(tx, proposal.id);

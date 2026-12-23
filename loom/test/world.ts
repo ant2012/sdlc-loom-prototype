@@ -83,11 +83,15 @@ export async function describeShop(world: World) {
   return { agent, people };
 }
 
+export const checked = Object.fromEntries(
+  ['refused', 'failed', 'repeated', 'late', 'partly', 'who', 'settings', 'afterwards'].map((k) => [k, k === 'failed' ? 'V1' : 'Cannot happen here']),
+);
+
 export const draft = (more: Record<string, unknown> = {}) => ({
   title: 'A refund is paid to the customer', situation: 'Staff accepted a returned item.',
   outcome: { then: 'The customer gets the price back.', proof: 'Refund against a test provider', sources: [{ reference: 'refund.rb:50' }] },
   variations: [{ when: 'The provider refuses', then: 'Staff see an error.', proof: 'Use a refusing provider', sources: [{ reference: 'refund.rb:67' }] }],
-  processes: [{ process: 'Returns' }], modules: ['Payments'], seen_on: '3.2.0', ...more,
+  processes: [{ process: 'Returns' }], modules: ['Payments'], seen_on: '3.2.0', checked, ...more,
 });
 
 /** Puts one scenario into effect as existing behavior, approved by everyone needed. */
