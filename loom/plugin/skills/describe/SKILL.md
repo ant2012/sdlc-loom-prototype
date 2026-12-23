@@ -18,6 +18,8 @@ Goal: scenarios that a product owner can read and approve, each traced to the co
 7. Look for faults, as described below.
 8. `read_proposal`, sort out what is in the way, then `submit_proposal`.
 
+To correct or add a statement later, use `revise_statements` instead of sending the scenario again.
+
 ## A whole system
 
 If the user wants everything, not one process:
@@ -25,7 +27,17 @@ If the user wants everything, not one process:
 1. **Make the map.** Find all processes before describing any. Go through every way in: pages, API, admin, background jobs, scheduled work, emails, and settings. Describe each process at once, so none is forgotten.
 2. **Describe one process at a time, each in a fresh context.** Many processes in one conversation crowd each other out, and the later ones are described thinly. Start a subagent for each process, if the user agrees. Otherwise ask the user to start a new session for each. The task is: "Use /loom:describe for BP-…. Read only what this process needs. Report the scenarios, open questions, and what looks wrong." Loom keeps the state, so nothing else has to be handed over.
 3. A behavior that several processes share is one scenario with several processes. The process described first owns it, and the others refer to it.
-4. **Find what is left.** Give `list_sources` the paths of every controller, model, job, mailer, and permission. Each file it names is described by a scenario, or noted with "not covered" and the reason. Do the same for the settings by hand.
+4. **Let a second reader check the serious claims.** /loom:challenge, for each process, in a fresh context too.
+5. **Find what is left.** Give `list_sources` the paths of every controller, model, job, mailer, and permission. Each file it names is described by a scenario, or noted with "not covered" and the reason. Do the same for the settings by hand.
+
+## A process that is described thinly
+
+If scenarios are there already, keep them and make them complete. Do not start over.
+
+1. `read_scenario` for all of them. List the situations yourself from the code, and add those that are missing.
+2. Go through the kinds of cases for each scenario as if it were new. Add variations, and correct what the code contradicts. Merge or split only if a situation is really described twice, or two are mixed.
+3. Look for faults in a pass of its own.
+4. Work in the proposal that holds the scenario while it is open.
 
 ## Finding the variations
 

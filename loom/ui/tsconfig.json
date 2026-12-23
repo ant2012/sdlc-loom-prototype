@@ -1,6 +1,6 @@
 {
   "extends": "../tsconfig.json",
-  "compilerOptions": { "module": "esnext", "moduleResolution": "bundler", "jsx": "react-jsx", "lib": ["esnext", "dom", "dom.iterable"], "types": ["node", "vite/client"] },
+  "compilerOptions": { "module": "esnext", "moduleResolution": "bundler", "jsx": "react-jsx", "lib": ["esnext", "dom", "dom.iterable"], "types": ["node", "vite/client"], "paths": { "@/*": ["./*"] } },
   "include": ["."],
   "exclude": ["dist"]
 }

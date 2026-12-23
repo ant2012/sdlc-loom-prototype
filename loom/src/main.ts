@@ -19,16 +19,17 @@ export function serve(handle: (req: IncomingMessage, res: ServerResponse) => unk
   })));
 }
 
-const types: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css' };
+const types: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', woff2: 'font/woff2' };
 
 /** The built UI. Only the page itself and files with plain names in its asset folder. */
 async function sendUi(req: IncomingMessage, res: ServerResponse) {
   const path = new URL(req.url!, 'http://localhost').pathname;
-  const file = path === '/' ? 'index.html' : path.match(/^\/(assets\/[\w-]+\.(js|css))$/)?.[1];
+  const file = path === '/' ? 'index.html' : path.match(/^\/(assets\/[\w-]+\.(js|css|woff2))$/)?.[1];
   const content = file && (await readFile(new URL(`../ui/dist/${file}`, import.meta.url)).catch(() => undefined));
   if (!content) return res.writeHead(404).end(file === 'index.html' ? 'The UI is not built. Run: npm run ui' : 'Not found');
+  // The components for dialogs and messages add small style elements of their own. Scripts stay limited to our files.
   res.writeHead(200, {
-    'content-type': types[file!.split('.').at(-1)!], 'content-security-policy': "default-src 'self'; img-src data:; frame-ancestors 'none'",
+    'content-type': types[file!.split('.').at(-1)!], 'content-security-policy': "default-src 'self'; img-src data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
   }).end(content);
 }
 

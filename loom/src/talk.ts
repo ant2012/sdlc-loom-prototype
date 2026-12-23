@@ -83,6 +83,26 @@ export async function gaps(tx: Tx, filter: { skip?: number }) {
   return { total: all.length, found: all.slice(filter.skip ?? 0, (filter.skip ?? 0) + PAGE) };
 }
 
+/** Every question that nobody has closed, the oldest first. */
+export async function listQuestions(tx: Tx, filter: { skip?: number }) {
+  const graph = await Graph.load(tx);
+  const all = await openQuestions(tx);
+  return {
+    total: all.length,
+    found: all.slice(filter.skip ?? 0, (filter.skip ?? 0) + PAGE).map((q) => (
+      { id: q.id, about: graph.brief(q.about), question: q.body, by: who(graph, q), ...(q.asked_to && { asked_to: graph.brief(q.asked_to) }) })),
+  };
+}
+
+/** Parts that someone noted as known but not described. */
+export async function listNotCovered(tx: Tx, filter: { skip?: number }) {
+  const graph = await Graph.load(tx);
+  const list = await rows<{ item_id: string; description: string; total: number }>(
+    tx, `select item_id, description, count(*) over () as total from uncovered_part order by id limit ${PAGE} offset $1`, [filter.skip ?? 0],
+  );
+  return { total: list[0]?.total ?? 0, found: list.map((r) => ({ item: { ...graph.brief(r.item_id), kind: graph.item(r.item_id).kind }, description: r.description })) };
+}
+
 /** What waits for a person, or for the leads of a team. */
 export async function attention(tx: Tx, ref: string) {
   const graph = await Graph.load(tx);

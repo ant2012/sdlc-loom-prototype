@@ -469,6 +469,7 @@ export async function listProposals(tx: Tx, filter: { state?: 'live' | 'closed';
       ...graph.brief(p.id), kind: p.scenario_kind, state: p.state, revision: p.revision, by: who(graph, p),
       scenarios: seen.parts.map((s) => graph.brief(s.scenario_id)),
       in_the_way: seen.problems.filter((x) => x.holds_up_the_proposal).length,
+      approvals_needed: seen.approvals.length,
       approvals_missing: seen.approvals.filter((a) => a.answer !== 'approved').map((a) => a.person),
       cannot_tell: seen.impact.filter((i) => i.answer === 'cannot_tell').length,
     };
@@ -645,6 +646,73 @@ export async function draftScenario(tx: Tx, event: number, actor: Actor, input: 
     scenario: scenario.id, ...(await summary(tx, proposal.id, scenario.id)),
     ...(closest.length && { check_that_these_describe_something_else: closest.map((s) => ({ id: s.id, name: s.title })) }),
   };
+}
+
+export type ReviseInput = {
+  proposal: string; scenario: string; seen_on?: string; title?: string; situation?: string;
+  change?: (Partial<StatementInput> & { statement: string; when?: string; only_for_product?: string })[];
+  add?: DraftInput['variations']; remove?: string[]; questions?: string[]; settles_questions?: number[]; checked?: Checked;
+};
+
+/** Changes single statements. The rest is taken over, so nothing gets lost by repeating it. */
+export async function reviseStatements(tx: Tx, event: number, actor: Actor, input: ReviseInput) {
+  const graph = await Graph.load(tx);
+  const proposal = await openForEditing(tx, graph, actor, input.proposal);
+  const { id } = graph.find(input.scenario, 'scenario');
+  const [here] = await contents(tx, "select * from version_now where scenario_id = $1 and proposal_id = $2 and state = 'proposed' order by id desc limit 1", [id, proposal.id]);
+  const now = here ?? (await baseOf(tx, id, proposal.scenario_kind === 'change' ? 'change' : 'existing'));
+  if (!now) throw new LoomError(`${id} is not in ${proposal.id}, and nothing of it is agreed yet. Name the proposal that adds it.`);
+
+  const keyOf = (name: string) => {
+    const found = now.statements.find((s) => s.key.toLowerCase() === name.toLowerCase());
+    if (!found) throw new LoomError(`${id} has no statement "${name}". It has: ${now.statements.map((s) => s.key).join(', ')}.`);
+    return found.key;
+  };
+  const removed = (input.remove ?? []).map(keyOf);
+  if (removed.includes('outcome')) throw new LoomError('A scenario needs its outcome. Change it instead.');
+  const changes = new Map((input.change ?? []).map((c) => [keyOf(c.statement), c]));
+  const both = removed.find((k) => changes.has(k));
+  if (both) throw new LoomError(`${both} is both changed and removed.`);
+  if (changes.get('outcome')?.when) throw new LoomError('The outcome has no "when". It is what happens normally.');
+  if (removed.length && proposal.scenario_kind === 'existing' && !input.checked) {
+    throw new LoomError('Removing a statement gives the later ones new numbers. Send "checked" again with the new ones.');
+  }
+
+  const sources = Map.groupBy(await rows<{ statement_id: number; reference: string; module_id: string | null; observed: string; seen_on: string }>(
+    tx, `select distinct on (statement_id, reference, module_id) * from evidence
+         where kind = 'source' and result = 'matches' and statement_id = any($1) order by statement_id, reference, module_id, id desc`,
+    [now.statements.map((s) => s.id)],
+  ), (e) => e.statement_id);
+  const kept: EvidenceInput[] = [];
+  const statements = now.statements.filter((s) => !removed.includes(s.key)).map((s, position) => {
+    const { statement: _, looks_wrong, ...c } = changes.get(s.key) ?? { statement: s.key };
+    const as = position ? `V${position}` : 'outcome';
+    // With other words it is another statement. What was read in the source is taken over unless the author names it anew. What was seen running is not: it has to be seen again.
+    if (changes.has(s.key) && !c.sources) {
+      for (const e of sources.get(s.id) ?? []) {
+        kept.push({ statement: as, kind: 'source', result: 'matches', reference: e.reference, module: e.module_id ?? undefined, observed: e.observed || undefined, seen_on: e.seen_on });
+      }
+    }
+    const same = (c.then ?? s.result) === s.result && (c.when ?? s.condition) === s.condition;
+    return {
+      when: s.condition, then: s.result, proof: s.proof, manual: s.manual, recheck: s.recheck, expected_by: (day(s.expected_by) as string | null) ?? undefined,
+      only_for_product: s.product_id ?? undefined, ...c,
+      // A mark on existing behavior stays unless it is taken back. A change of behavior is there to end it.
+      marks: looks_wrong !== undefined ? [looks_wrong].filter(Boolean) : same || proposal.scenario_kind === 'existing' ? s.wrong.map((w) => w.why) : [],
+    };
+  });
+  const [{ marks: _marks, when: _when, only_for_product: _product, ...outcome }, ...variations] = statements;
+  const places = new Map((await rows(tx, "select item_id, position from version_link where version_id = $1 and kind = 'process'", [now.id])).map((l) => [l.item_id, l.position]));
+  const answer = await draftScenario(tx, event, actor, {
+    proposal: proposal.id, scenario: id, title: input.title ?? now.title, situation: input.situation ?? now.situation, outcome,
+    variations: [...variations.map(({ marks: _, ...v }) => v), ...(input.add ?? [])],
+    processes: now.processes.map((process) => ({ process, position: places.get(process) })), modules: now.modules, teams: now.teams, refers_to: now.refers_to,
+    questions: input.questions, settles_questions: input.settles_questions, seen_on: input.seen_on, checked: input.checked,
+  });
+  const [after] = await contents(tx, 'select * from version_now where scenario_id = $1 and proposal_id = $2 order by id desc limit 1', [id, proposal.id]);
+  await addEvidence(tx, event, graph, after, kept);
+  for (const [position, s] of statements.entries()) for (const why of s.marks) await markAsWrong(tx, event, after, position ? `V${position}` : 'outcome', why);
+  return { ...answer, statements: after.statements.map((s) => ({ statement: s.key, ...(s.condition && { when: s.condition }) })) };
 }
 
 /** What the author has to know after each edit. */

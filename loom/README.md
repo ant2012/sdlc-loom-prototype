@@ -67,7 +67,8 @@ There is no login. An agent that can run commands on this computer could also re
 | [src/work.ts](src/work.ts) | Tickets |
 | [src/watch.ts](src/watch.ts) | Everything Loom points out |
 | [src/sources.ts](src/sources.ts) | Files that scenarios cite, and those that none does |
+| [src/summary.ts](src/summary.ts) | Numbers for the charts |
 | [src/talk.ts](src/talk.ts) | Messages, overview, what needs attention |
 | [src/mcp.ts](src/mcp.ts), [src/api.ts](src/api.ts) | The two ways in |
 | [plugin](plugin) | Skills and connection for Claude Code |
-| [ui](ui) | The UI, which uses only the API |
+| [ui](ui) | The UI, which uses only the API: [pages](ui/pages), [charts](ui/charts.tsx), shared [parts](ui/parts.tsx), and copied [shadcn/ui components](ui/components/ui) |

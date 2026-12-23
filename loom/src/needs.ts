@@ -108,17 +108,19 @@ export async function readNeeds(tx: Tx, graph: Graph, ids?: string[]) {
   });
 }
 
-export async function listNeeds(tx: Tx, filter: { state?: string; concerns?: string; skip?: number }): Promise<Page<unknown>> {
+export async function listNeeds(tx: Tx, filter: { state?: string; concerns?: string; skip?: number }): Promise<Page<unknown> & { states: Record<string, number> }> {
   const graph = await Graph.load(tx);
   let list = await readNeeds(tx, graph);
-  if (filter.state) list = list.filter((n) => (filter.state === 'unanswered' ? n.state === 'unanswered' : n.state !== 'unanswered'));
   if (filter.concerns) {
     const { id } = graph.find(filter.concerns, 'person', 'team');
     const me = [id, ...graph.teamsOf(id)];
     list = list.filter((n) => n.owners.some((o) => me.includes(o.id)) || me.includes(n.stakeholder.id));
   }
+  const states: Record<string, number> = {};
+  for (const n of list) states[n.state] = (states[n.state] ?? 0) + 1;
+  if (filter.state) list = list.filter((n) => (filter.state === 'unanswered' ? n.state === 'unanswered' : n.state !== 'unanswered'));
   const skip = filter.skip ?? 0;
-  return { total: list.length, found: list.slice(skip, skip + PAGE) };
+  return { total: list.length, states, found: list.slice(skip, skip + PAGE) };
 }
 
 /** Tells everyone whose need it answers that a proposal is in effect. */

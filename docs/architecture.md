@@ -57,6 +57,7 @@ Loom is meant to stay quick for a large company. `npm run test:big` measures it 
 | My attention | 10 s | 0.4 s |
 | List of proposals | no answer within 20 s | 0.9 s |
 | Everything Loom points out | not there yet | 0.3 s |
+| Numbers for the charts | not there yet | 0.3 s |
 | Approve | not measured | 0.1 s |
 
 Measured on 23 December 2026 on a laptop, for one user at a time. "Before" is from a similar company, without open proposals of its own.
@@ -70,9 +71,19 @@ The UI follows the same idea:
 
 | Need | Answer |
 | --- | --- |
+| See the whole at a glance | An overview of the company: how much is described, how it is known, and where things look wrong |
 | See what exists | The company as a tree. Branches load when they are opened, and every item is in it once |
 | Find something | Search by name or ID from every page |
 | See only what matters | "Concern me" on scenarios, proposals, needs, and what Loom points out, and a page for my teams |
 | Decide | Approvals grouped by answer. Who is missing comes first |
 
 What waits for someone, proposals, and search results stay flat lists: there, urgency or fit decides the order, not the place in the company.
+
+How it is made:
+
+- **React with [shadcn/ui](https://ui.shadcn.com) on Tailwind.** Its components are copied into [ui/components/ui](../loom/ui/components/ui) and belong to us: menus, dialogs, search, and charts come ready for keyboards and screen readers. [parts.tsx](../loom/ui/parts.tsx) builds what every page shares from them, and [ui/pages](../loom/ui/pages) has the pages. `shadcn.css` is a copy too, so the tool that adds components is not a dependency. To add one, run `npx shadcn@4 add <name>` in `loom`.
+- **The theme is [Darkmatter](https://tweakcn.com/editor/theme?theme=darkmatter)** with the fonts Geist and Geist Mono, light or dark. All colors are at the top of [style.css](../loom/ui/style.css). Links on white are darker than in the theme, because its orange is hard to read there. Text to read is in Geist, not in the monospaced font of the theme. Charts use its two colors: orange is what looks wrong, teal is what was seen running or approved, and gray is the rest.
+- **Charts stand beside the lists.** Each page shows the numbers that help on that page, such as whom the proposals wait for, or which of a team's processes look most wrong. They count what is described. No chart shows a share of everything, because nobody knows how much is missing.
+- **The page may add styles of its own, but no scripts.** Some components insert small `<style>` elements, so the content security policy allows inline styles. Scripts, fonts, and requests stay limited to Loom.
+- **Approving asks first.** An approval stays in the history for good, so one click is not enough.
+- **Charts never say how complete the description is.** Nobody can know that, so they count only what is there.

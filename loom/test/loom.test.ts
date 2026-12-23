@@ -56,7 +56,7 @@ test('an agent must act for someone', async () => {
 
 test('agents have no tool for what only people may do', async () => {
   const { tools } = await (await world.connect('PE-1')).listTools();
-  assert.equal(tools.length, 39);
+  assert.equal(tools.length, 40);
   assert.deepEqual(tools.filter((t) => /approve|object|confirm|close|effect/.test(t.name)), []);
 });
 
@@ -235,7 +235,9 @@ test('evidence is full only when every statement was seen to happen in every mod
   const add = (statement: string, result: string, kind = 'test') => agent('record_evidence', {
     scenario: credit.id, evidence: [{ statement, kind, reference: 'credit_spec.rb', result, seen_on: '3.2.0' }],
   });
-  assert.equal((await add('outcome', 'matches')).evidence_level, 'from_source');
+  const first = await add('outcome', 'matches');
+  assert.equal(first.evidence_level, 'from_source');
+  assert.deepEqual(first.not_seen_yet, ['V1']);
   assert.equal((await add('V1', 'cannot_tell')).evidence_level, 'from_source');
   assert.equal((await add('V1', 'matches')).evidence_level, 'full');
   assert.equal((await add('V1', 'differs', 'run')).evidence_level, 'contradicted');
@@ -443,4 +445,67 @@ test('the skills name only tools that exist', async () => {
     const words = (await readFile(new URL(`${skill}/SKILL.md`, folder), 'utf8')).matchAll(/`([a-z]+_[a-z_]+)`/g);
     for (const [, word] of words) assert.ok([...tools, ...notTools].includes(word!), `${skill} names ${word}`);
   }
+});
+
+test('the numbers for the charts count what is described, how it is known, and what looks wrong', async () => {
+  const get = world.person(people.Dina);
+  const all = await get('/summary');
+  const { seen, read, differs, nothing } = all.known;
+  assert.equal(seen + read + differs + nothing, all.statements);
+  const { found: [one] } = await agent('find_scenarios', { state: 'in_effect' });
+  const process = one.processes[0].id;
+  const before = await get(`/summary?about=${process}`);
+  await agent('mark_as_wrong', { scenario: one.id, statement: 'outcome', why: 'Only for this count.' });
+  assert.equal((await get(`/summary?about=${process}`)).looks_wrong, before.looks_wrong + 1);
+  assert.equal((await get('/summary')).processes.found.find((p: any) => p.id === process).looks_wrong, before.looks_wrong + 1);
+});
+
+test('the numbers for a part count only its scenarios, and the lists behind the numbers are complete', async () => {
+  const get = world.person(people.Dina);
+  const all = await get('/summary');
+  const { found: [one] } = await agent('find_scenarios', { state: 'in_effect' });
+  const alone = await get(`/summary?about=${one.id}`);
+  assert.equal(alone.scenarios, 1);
+  assert.equal(alone.statements, (await get(`/scenarios/${one.id}`)).statements.length);
+  const { found: domains } = await get('/items?kind=domain');
+  for (const d of domains) assert.ok((await get(`/summary?about=${d.id}`)).statements <= all.statements);
+  assert.ok((await get(`/summary?about=${people.Dina}`)).processes.found.length > 0);
+
+  const { proposal } = await agent('start_proposal', { title: 'Describe labels', kind: 'existing', why: 'It works like this today.' });
+  const { scenario } = await agent('draft_scenario', { proposal, ...draft({ title: 'A label is printed twice', situation: 'The clerk prints it again.' }) });
+  assert.equal((await get(`/summary?about=${proposal}`)).scenarios, 1);
+  await agent('ask_question', { about: scenario, question: 'Is the second label paid?' });
+  const questions = await get('/questions');
+  assert.equal(questions.total, (await get('/summary')).open_questions);
+  assert.ok(questions.found.some((q: any) => q.about.id === scenario));
+  assert.equal((await get('/not-covered')).total, all.not_covered);
+});
+
+test('single statements can be changed without sending the whole scenario', async () => {
+  const { proposal } = await agent('start_proposal', { title: 'Describe parcels', kind: 'existing', why: 'It works like this today.' });
+  const variations = ['one', 'two', 'three'].map((n) => ({ when: `Parcel ${n} is lost`, then: `Clerk ${n} looks for it.`, looks_wrong: `Nobody tells customer ${n}`, sources: [{ reference: `parcel.rb:${n}` }] }));
+  const { scenario } = await agent('draft_scenario', { proposal, ...draft({ title: 'A parcel is lost on its way', situation: 'The carrier lost it.', variations }) });
+  const shown = async () => Object.fromEntries((await agent('read_scenario', { scenario })).statements.map((s: any) => [s.key, s]));
+  const evidence = ['V1', 'V2'].map((statement) => ({ statement, kind: 'run', reference: 'a check', result: 'matches', seen_on: '3.2.0' }));
+  await agent('record_evidence', { scenario, proposal, evidence });
+
+  await agent('revise_statements', { proposal, scenario, change: [{ statement: 'v1', then: 'Clerk one looks for it twice.' }] });
+  const now = await shown();
+  assert.deepEqual([now.V1.when, now.V1.then], ['Parcel one is lost', 'Clerk one looks for it twice.']);
+  assert.deepEqual(now.V1.evidence.map((e: any) => [e.kind, e.reference]), [['source', 'parcel.rb:one']], 'sources stay, runs do not');
+  assert.deepEqual(now.V1.looks_wrong.map((w: any) => w.why), ['Nobody tells customer one']);
+  assert.deepEqual(now.V2.evidence.map((e: any) => e.kind), ['source', 'run'], 'what is not named keeps everything');
+  assert.equal(now.V3.looks_wrong.length, 1);
+
+  await assert.rejects(agent('revise_statements', { proposal, scenario, remove: ['V1'] }), /Send "checked" again/);
+  await assert.rejects(agent('revise_statements', { proposal, scenario, change: [{ statement: 'V9', then: 'x' }] }), /has no statement "V9"/);
+  const { statements } = await agent('revise_statements', {
+    proposal, scenario, remove: ['V1'], checked, seen_on: '3.2.0', change: [{ statement: 'V3', then: 'Nobody looks for it.', looks_wrong: '' }],
+    add: [{ when: 'It turns up again', then: 'It is sent on.', sources: [{ reference: 'parcel.rb:9' }] }],
+  });
+  assert.deepEqual(statements.map((s: any) => s.when), [undefined, 'Parcel two is lost', 'Parcel three is lost', 'It turns up again']);
+  const last = await shown();
+  assert.equal(last.V2.then, 'Nobody looks for it.');
+  assert.equal(last.V2.looks_wrong, undefined, 'an empty mark takes it back');
+  assert.deepEqual(last.V2.evidence.map((e: any) => e.reference), ['parcel.rb:three']);
 });

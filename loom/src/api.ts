@@ -12,6 +12,7 @@ import * as people from './people.ts';
 import * as proposals from './proposals.ts';
 import { closeConflict, closeMark, findScenarios, readScenario, who } from './scenarios.ts';
 import * as talk from './talk.ts';
+import { summary } from './summary.ts';
 import { readTree } from './tree.ts';
 import * as watch from './watch.ts';
 import * as work from './work.ts';
@@ -31,7 +32,10 @@ const skip = (q: Record<string, string>) => {
 
 const gets: Record<string, Get> = {
   '/tree': (tx, _id, q) => readTree(tx, { view: q.view, under: q.under, skip: skip(q) }),
+  '/summary': (tx, _id, q) => summary(tx, q.about),
   '/gaps': (tx, _id, q) => talk.gaps(tx, { skip: skip(q) }),
+  '/questions': (tx, _id, q) => talk.listQuestions(tx, { skip: skip(q) }),
+  '/not-covered': (tx, _id, q) => talk.listNotCovered(tx, { skip: skip(q) }),
   '/items': (tx, _id, q) => findItems(tx, { kind: q.kind as ItemKind, words: q.words, skip: skip(q) }),
   '/items/:id': (tx, id) => readItem(tx, id),
   '/items/:id/history': history,

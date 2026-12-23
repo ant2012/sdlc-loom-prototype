@@ -12,7 +12,8 @@ Goal: evidence that anyone can repeat. Reading code shows what it says. Only run
 1. `read_scenario`. Choose the statements to prove: doubtful ones first, then those about money or that cannot be undone.
 2. Write one small check for each statement. It sets up the situation, does what the person does, and prints what they would get.
 3. Enter the way people do: through the screen's or API's own path, not an inner method. An inner method can skip a check or a rollback, and then gives a wrong answer.
-4. Run it.
+4. Add a control: the same steps without the doubtful part. Only the difference between the two shows what the doubtful part causes.
+5. Run it.
 
 ## Before and after a change
 
@@ -32,9 +33,13 @@ Goal: evidence that anyone can repeat. Reading code shows what it says. Only run
 - Use a test environment with invented data. Never production, never real customers.
 - Use containers if the project has them. Ask before installing anything.
 - If a check disagrees with the scenario, look for a mistake in the check first. Then record what was seen. Do not bend the check until it agrees.
+- What the test environment decides, such as another database or a fake payment provider, may differ in production. Record that part as `cannot_tell`.
+- A check that prints is a run. It becomes a test once it says what must come out and fails otherwise. Do that for those worth repeating with every version.
 - Keep the checks in the repository, so the evidence has something to link to. Ask the user where.
 
 ## Record
+
+If running shows that a scenario is wrong or incomplete, correct it first with `revise_statements`: on its open proposal, or on a new one. Then record the evidence for the corrected version, because evidence belongs to one version.
 
 `record_evidence`, with the statement, the kind (run, or test if it stays as an automated test), the reference, the version, and what was seen. Record what differs as well. If the software does something it probably should not, use `mark_as_wrong`. For a version that is only proposed, name the proposal.
 

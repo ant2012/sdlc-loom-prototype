@@ -52,6 +52,9 @@ const statement = {
   })).optional().describe('Required for existing behavior'),
 };
 
+const checkedCases = z.strictObject(Object.fromEntries(Object.entries(proposals.cases).map(([k, about]) => [k, text(about)])) as Record<keyof typeof proposals.cases, z.ZodString>).optional()
+  .describe('Go through these in the code before you send the scenario. Name the statements that cover each ("V2, V4"), or say why it cannot happen. Required for existing behavior before the proposal is submitted. On a revision, leave it out if nothing changed');
+
 const itemKinds = ['domain', 'product', 'process', 'person', 'team', 'system', 'module', 'contract', 'scenario', 'need', 'proposal', 'decision', 'audience'] as const;
 const linkKinds = ['parent_of', 'member_of', 'leads', 'approves', 'delivers', 'has_stake', 'serves', 'built_on', 'sold_with',
   'consists_of', 'depends_on', 'exposes', 'uses', 'other'] as const;
@@ -181,7 +184,7 @@ To find what is not described yet, give the paths of all files that matter: the 
     answers_needs: names('IDs of the user needs it answers'),
     source_base: optional('Start of the links to the software at one version, such as "https://github.com/o/r/blob/v1/". Sources can then be given as a path: "app/order.rb#L5"'),
   }, proposals.startProposal);
-  change('draft_scenario', `Add a scenario to a proposal, change one, or revise it there. Always send the whole scenario.
+  change('draft_scenario', `Add a scenario to a proposal, change one, or revise it there. Always send the whole scenario. For single statements, use revise_statements.
 Leave out "scenario" for a new one. The answer lists what still stands in the way of the proposal, for a change, which other scenarios to assess, and for a new scenario, the closest ones: read them and refer to one instead of repeating it.`, {
     proposal: ref('proposal'), scenario: ref('scenario to change or revise').optional(),
     title: text('A short sentence that says what happens'),
@@ -197,9 +200,22 @@ Leave out "scenario" for a new one. The answer lists what still stands in the wa
     questions: names('Anything unclear, or that looks unintended. It has to be settled before the scenario can be agreed. On a revision, name only new ones: earlier questions stay'),
     settles_questions: z.array(z.int()).optional().describe('Numbers of open questions that this text answers'),
     seen_on: optional('Version of the software the sources belong to'),
-    checked: z.strictObject(Object.fromEntries(Object.entries(proposals.cases).map(([k, about]) => [k, text(about)])) as Record<keyof typeof proposals.cases, z.ZodString>).optional()
-      .describe('Go through these in the code before you send the scenario. Name the statements that cover each ("V2, V4"), or say why it cannot happen. Required for existing behavior before the proposal is submitted. On a revision, leave it out if nothing changed'),
+    checked: checkedCases,
   }, (tx, event, i) => proposals.draftScenario(tx, event, actor, i));
+  change('revise_statements', `Change, add, or remove single statements of a scenario, in the proposal that adds it or in a new one. Everything you do not name stays as it is.
+For a changed statement, what you leave out stays too, with its sources. Evidence from running it does not: record it again.`, {
+    proposal: ref('proposal'), scenario: ref('scenario'), title: optional('New title'), situation: optional('New situation'),
+    change: z.array(z.strictObject({
+      statement: text('"outcome", "V1", "V2", and so on'), when: optional('The case'), ...statement, then: optional('What happens, in business language'),
+      looks_wrong: z.string().optional().describe('Why it looks wrong. Empty to take an earlier mark back. Leave it out to keep that'),
+      only_for_product: optional('If only one product behaves this way'),
+    })).optional(),
+    add: z.array(z.strictObject({ when: text('The case'), ...statement, only_for_product: optional('If only one product behaves this way') })).optional().describe('New variations. They come last'),
+    remove: names('Statements that are not true or not needed, such as "V4"'),
+    questions: names('New open questions'), settles_questions: z.array(z.int()).optional().describe('Numbers of open questions that this answers'),
+    seen_on: optional('Version of the software that new sources belong to'),
+    checked: checkedCases,
+  }, (tx, event, i) => proposals.reviseStatements(tx, event, actor, i));
   change('propose_retiring', 'Add to a proposal that a scenario is no longer wanted.', {
     proposal: ref('proposal'), scenario: ref('scenario'), reason: text('Why'),
   }, (tx, event, i) => proposals.proposeRetiring(tx, event, actor, i));
@@ -241,7 +257,7 @@ Loom lists scenarios that are linked. Add any other you find: effects outside th
     (tx, event, i) => proposals.withdrawProposal(tx, event, actor, i));
 
   // Prove and talk
-  change('record_evidence', 'Record what shows that statements of a scenario are true, or not. Record what differs as well.', {
+  change('record_evidence', 'Record what shows that statements of a scenario are true, or not. Record what differs as well. The level is "full" once every statement was seen in a test, run, or trace, in every module of the scenario.', {
     scenario: ref('scenario'), proposal: ref('proposal, if the evidence is for the version proposed there').optional(),
     evidence: z.array(z.strictObject({
       statement: text('"outcome", "V1", "V2", and so on'), module: optional('The module it was seen in, if the scenario has several'),
@@ -254,7 +270,8 @@ Loom lists scenarios that are linked. Add any other you find: effects outside th
     const graph = await Graph.load(tx);
     const content = await scenarios.contentOf(tx, graph, i.scenario, i.proposal);
     await scenarios.addEvidence(tx, event, graph, content, i.evidence);
-    return { scenario: content.scenario_id, evidence_level: (await scenarios.evidenceLevels(tx, [content])).get(content.id) };
+    const judged = (await scenarios.judge(tx, [content])).get(content.id)!;
+    return { scenario: content.scenario_id, evidence_level: judged.level, not_seen_yet: [...judged.missing, ...judged.expected, ...judged.overdue].map((s) => s.key) };
   });
   change('record_module_version', `Record a new version of a module: what it implements, whether it is released, and which scenarios it affects.
 Evidence belongs to a version, so it has to be renewed for every scenario that you do not name as "not_affected".`, {
