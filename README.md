@@ -1,6 +1,6 @@
 # SDLC Loom Prototype
 
-Tries out the [SDLC Loom concept](https://github.com/ant2012/sdlc-loom/blob/concept-v1/docs/concept.md) on a real system before anything is built.
+Tries out the [SDLC Loom concept](https://github.com/ant2012/sdlc-loom/blob/concept-v1/docs/concept.md) on a real system.
 
 The system is [Solidus](https://github.com/solidusio/solidus), an open-source online shop, at version 3.2.0. The first business process is [returns and refunds](scenarios/returns-and-refunds/README.md).
 
@@ -15,6 +15,10 @@ The system is [Solidus](https://github.com/solidusio/solidus), an open-source on
 | --- | --- |
 | Can an agent draft useful scenarios from code alone? | Mostly yes. The tests contradicted no expected outcome, but ten variations were missed. See the [comparison](scenarios/returns-and-refunds/comparison.md). |
 | Can it tell which scenarios a change affects? | Mostly yes. It found 14 of 17 affecting changes, with 6 false alarms, in a sample of 108. See the [impact test](scenarios/returns-and-refunds/impact-test.md). |
+
+## Building Loom
+
+A working Loom is being built to continue the test. See the [plan](docs/plan.md), the [design](docs/design.md), and [how to run it](loom/README.md).
 
 ## Rules for a fair test
 

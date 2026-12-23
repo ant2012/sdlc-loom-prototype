@@ -1,0 +1,108 @@
+// A fresh Loom on its own database, with agents that use MCP and people who use the API.
+import { randomUUID } from 'node:crypto';
+import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
+import { apiHandler } from '../src/api.ts';
+import { databaseUrl, openPool } from '../src/db.ts';
+import { serve } from '../src/main.ts';
+import { mcpHandler } from '../src/mcp.ts';
+import { setup } from '../src/setup.ts';
+
+export class Refused extends Error {}
+
+export async function openWorld() {
+  const name = `loom_test_${randomUUID().slice(0, 8)}`;
+  const admin = openPool();
+  await admin.query(`create database ${name}`);
+  const pool = openPool(databaseUrl.replace(/\/\w+$/, `/${name}`));
+  await setup(pool, 'Sam Starter');
+  const api = await serve(apiHandler(pool), 0);
+  const mcp = await serve(mcpHandler(pool), 0);
+  const clients: Client[] = [];
+
+  const connect = async (actsFor?: string) => {
+    const client = new Client({ name: 'test', version: '1' });
+    const headers = { 'x-loom-agent': 'Test agent', ...(actsFor && { 'x-loom-for': actsFor }) };
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${mcp.port}/mcp`), { requestInit: { headers } }));
+    clients.push(client);
+    return client;
+  };
+  const agent = async (actsFor?: string) => {
+    const client = await connect(actsFor);
+    return async (tool: string, input: Record<string, unknown> = {}): Promise<any> => {
+      const result: any = await client.callTool({ name: tool, arguments: input });
+      const text = result.content[0].text;
+      if (result.isError) throw new Refused(text);
+      return JSON.parse(text);
+    };
+  };
+  const person = (id: string) => async (path: string, body?: unknown): Promise<any> => {
+    const response = await fetch(`http://127.0.0.1:${api.port}/api${path}`, body === undefined ? {} : {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-loom-person': id }, body: JSON.stringify(body),
+    });
+    const result: any = await response.json();
+    if (!response.ok) throw new Refused(result.error);
+    return result;
+  };
+  const close = async () => {
+    for (const c of clients) await c.close();
+    await api.close();
+    await mcp.close();
+    await pool.end();
+    await admin.query(`drop database ${name}`);
+    await admin.end();
+  };
+  return { pool, connect, agent, person, close };
+}
+
+export type World = Awaited<ReturnType<typeof openWorld>>;
+
+/** A small shop: one process that serves two products, two modules with a team each, and a warehouse team. */
+export async function describeShop(world: World) {
+  const agent = await world.agent('PE-1');
+  await agent('describe_organization', {
+    fictional: true,
+    people: ['Olga Owner', 'Webb Web', 'Paul Pos', 'Dina Pay', 'Dirk Stock', 'Wanda Warehouse'].map((name) => ({ name })),
+    teams: [
+      { name: 'Payments team', type: 'dev', lead: 'Dina Pay' },
+      { name: 'Stock team', type: 'dev', lead: 'Dirk Stock' },
+      { name: 'Warehouse', type: 'business_ops', lead: 'Wanda Warehouse' },
+    ],
+  });
+  await agent('describe_products', {
+    fictional: true,
+    products: [{ name: 'Web shop', owners: ['Webb Web'] }, { name: 'Shop tills', owners: ['Paul Pos'] }],
+  });
+  await agent('describe_systems', {
+    systems: [{ name: 'Shop', team: 'Payments team', modules: [{ name: 'Payments' }, { name: 'Stock', team: 'Stock team', depends_on: ['Payments'] }] }],
+  });
+  await agent('describe_process', {
+    fictional: false, name: 'Returns', owners: ['Olga Owner'], carried_out_by: ['Warehouse'], serves: ['Web shop', 'Shop tills'],
+  });
+  const people: Record<string, string> = {};
+  for (const p of await agent('find_items', { kind: 'person' })) people[p.name.split(' ')[0]] = p.id;
+  return { agent, people };
+}
+
+export const draft = (more: Record<string, unknown> = {}) => ({
+  title: 'A refund is paid to the customer', situation: 'Staff accepted a returned item.',
+  outcome: { then: 'The customer gets the price back.', proof: 'Refund against a test provider', sources: [{ reference: 'refund.rb:50' }] },
+  variations: [{ when: 'The provider refuses', then: 'Staff see an error.', proof: 'Use a refusing provider', sources: [{ reference: 'refund.rb:67' }] }],
+  processes: [{ process: 'Returns' }], modules: ['Payments'], seen_on: '3.2.0', ...more,
+});
+
+/** Puts one scenario into effect as existing behavior, approved by everyone needed. */
+export async function inEffect(world: World, agent: Awaited<ReturnType<World['agent']>>, content: Record<string, unknown>) {
+  const { proposal } = await agent('start_proposal', { title: `Describe: ${content.title}`, kind: 'existing', why: 'It works like this today.' });
+  const { scenario } = await agent('draft_scenario', { proposal, ...content });
+  await agent('submit_proposal', { proposal });
+  await approveAll(world, proposal);
+  return scenario as string;
+}
+
+export async function approveAll(world: World, proposal: string) {
+  const { approvals, revision } = await world.person('PE-1')(`/proposals/${proposal}`);
+  for (const a of approvals) {
+    if (a.answer === 'missing') await world.person(a.person.id)(`/proposals/${proposal}/answer`, { revision, answer: 'approve' });
+  }
+  return (await world.person('PE-1')(`/proposals/${proposal}`)).state;
+}
