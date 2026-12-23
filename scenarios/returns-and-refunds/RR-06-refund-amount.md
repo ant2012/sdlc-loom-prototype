@@ -32,4 +32,4 @@ Compare calculated amounts with hand-worked ones for orders with line discounts,
 ## Open questions
 
 - Nothing limits how high staff can set the amount. Is that intended?
-- What should happen when staff set an amount for an item whose calculated amount is zero? The tax step then divides by zero.
+- What should happen when staff set an amount for an item whose calculated amount is zero? The reimbursement then stops with a technical error.

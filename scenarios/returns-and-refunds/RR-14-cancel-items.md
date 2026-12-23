@@ -20,6 +20,7 @@ Source: [order_cancellations.rb:29](https://github.com/solidusio/solidus/blob/v3
 
 | When | Then | Source |
 | --- | --- | --- |
+| The shop turned the cancellation email off | No email is sent. | [order_cancellations.rb:29](https://github.com/solidusio/solidus/blob/v3.2.0/core/app/models/spree/order_cancellations.rb#L29) |
 | All other items of the shipment are shipped or cancelled | The shipment becomes shipped. | [order_cancellations.rb:114](https://github.com/solidusio/solidus/blob/v3.2.0/core/app/models/spree/order_cancellations.rb#L114) |
 | The item was already shipped | It can be cancelled as well. | [inventory_unit.rb:9](https://github.com/solidusio/solidus/blob/v3.2.0/core/app/models/spree/inventory_unit.rb#L9), [cancellations_controller.rb:8](https://github.com/solidusio/solidus/blob/v3.2.0/backend/app/controllers/spree/admin/cancellations_controller.rb#L8) |
 | No items are chosen | Nothing changes, and staff see a message. | [cancellations_controller.rb:12](https://github.com/solidusio/solidus/blob/v3.2.0/backend/app/controllers/spree/admin/cancellations_controller.rb#L12) |

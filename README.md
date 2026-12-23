@@ -9,6 +9,13 @@ The system is [Solidus](https://github.com/solidusio/solidus), an open-source on
 1. Can an agent draft useful scenarios from code alone?
 2. Can it tell which scenarios a change affects? Changes made to Solidus after 3.2.0 are the test set.
 
+## Results so far
+
+| Question | Result |
+| --- | --- |
+| Can an agent draft useful scenarios from code alone? | Mostly yes. The tests contradicted no expected outcome, but ten variations were missed. See the [comparison](scenarios/returns-and-refunds/comparison.md). |
+| Can it tell which scenarios a change affects? | Not tested yet. |
+
 ## Rules for a fair test
 
 - Scenarios are drafted without reading the tests, the documentation, the changelog, or any later version. They are compared with those only afterwards.

@@ -25,6 +25,7 @@ Source: [return_authorization.rb:20](https://github.com/solidusio/solidus/blob/v
 | An item already has an open request without a replacement | The new request takes over, and the item is cancelled on the earlier one. | [return_item.rb:262](https://github.com/solidusio/solidus/blob/v3.2.0/core/app/models/spree/return_item.rb#L262) |
 | An item was already received, lost, or otherwise recorded as a completed return | The request is refused. | [return_item.rb:249](https://github.com/solidusio/solidus/blob/v3.2.0/core/app/models/spree/return_item.rb#L249) |
 | An item was ever requested for exchange, even on a request that was cancelled | The request is refused. | [return_authorization.rb:71](https://github.com/solidusio/solidus/blob/v3.2.0/core/app/models/spree/return_authorization.rb#L71), [inventory_unit.rb:92](https://github.com/solidusio/solidus/blob/v3.2.0/core/app/models/spree/inventory_unit.rb#L92) |
+| The customer wants to see, change, or cancel their request later | They cannot. Only staff can. | [default_customer.rb:24](https://github.com/solidusio/solidus/blob/v3.2.0/core/lib/spree/permission_sets/default_customer.rb#L24) |
 | Staff enter a different refund amount | That amount is kept instead of the default one. | [return_item.rb:76](https://github.com/solidusio/solidus/blob/v3.2.0/core/app/models/spree/return_item.rb#L76), [_form.html.erb:44](https://github.com/solidusio/solidus/blob/v3.2.0/backend/app/views/spree/admin/return_authorizations/_form.html.erb#L44) |
 
 ## How evidence is obtained
