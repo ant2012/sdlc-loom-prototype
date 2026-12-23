@@ -14,6 +14,17 @@ Small tests that run Solidus 3.2.0 to check what the scenarios claim. They confi
 | P8 | An item that fails two checks | Only the first check decides. |
 | P9 | A refund amount set for a free item | Stops with a technical error. |
 
+All of them gave the same results on the version of 22 December 2026 (`5d55753`).
+
+`cancel_shipment_probe_spec.rb` was used for the [impact test](../scenarios/returns-and-refunds/impact-test.md). It shows the state of a shipment after its items are cancelled:
+
+| Version | Rest already shipped | All cancelled before shipping | All cancelled after shipping |
+| --- | --- | --- | --- |
+| Before 6c76fc5 | shipped | shipped | shipped |
+| After 6c76fc5 | ready | ready | shipped |
+| After 86202cf | ready | cancelled | cancelled |
+| After 593d11a | ready | cancelled | shipped |
+
 ## Running them
 
 Use Ruby 3.1 and a copy of Solidus 3.2.0. Replace its `Gemfile` with the one here, and put `loom_probe_spec.rb` in `core/spec`. Then, in `core`:
@@ -27,3 +38,5 @@ bundle exec rspec spec/loom_probe_spec.rb
 The `Gemfile` holds the state machine library at its 2022 version. With newer ones, creating a paid order never ends.
 
 With this setup, 346 of Solidus's own tests for returns, reimbursements, refunds, and cancelled items pass.
+
+The later versions in the impact test ran with Ruby 3.3 and Rails 7.2. Those from before autumn 2026 also need `json` below version 3.
