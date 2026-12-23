@@ -1,0 +1,16 @@
+# SDLC Loom Prototype
+
+Tries out the [SDLC Loom concept](https://github.com/ant2012/sdlc-loom/blob/concept-v1/docs/concept.md) on a real system before anything is built.
+
+The system is [Solidus](https://github.com/solidusio/solidus), an open-source online shop, at version 3.2.0. The first business process is [returns and refunds](scenarios/returns-and-refunds/README.md).
+
+## What this tests
+
+1. Can an agent draft useful scenarios from code alone?
+2. Can it tell which scenarios a change affects? Changes made to Solidus after 3.2.0 are the test set.
+
+## Rules for a fair test
+
+- Scenarios are drafted without reading the tests, the documentation, the changelog, or any later version. They are compared with those only afterwards.
+- The agent may still know Solidus from its training, so good results here do not prove the same for private code.
+- Source code of Solidus is linked, not copied.
