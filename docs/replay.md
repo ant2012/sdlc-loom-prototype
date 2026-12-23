@@ -1,6 +1,6 @@
 # Replay: real changes as proposals
 
-Three changes made to Solidus after 3.2.0 were entered as proposals through MCP, against the 24 [ingested scenarios](ingestion.md).
+Three changes made to Solidus after 3.2.0 were entered as proposals through MCP, against the 24 scenarios of the [first run](ingestion.md#three-drafts). The IDs below belong to that run.
 
 Before that, the 58 open questions were closed and the five proposals approved in the names of the invented people. The user allowed this for the test. Every closing and approval says so in its note.
 
@@ -18,9 +18,7 @@ Before that, the 58 open questions were closed and the five proposals approved i
 - **The doubt stays visible.** In PP-81 it is not clear whether an order can be cancelled once all items of a sent shipment were cancelled. This does not hold up the proposal, but everyone sees it.
 - **A small change is not small to enter.** Existing scenarios do not say how they are proven, and a change must. So changing one variation meant adding a proof to all of them.
 
-The proposals are still open, so the UI has something to decide on.
-
 ## Limits
 
-- The agent that entered and assessed the changes knew the impact test.
+- The agent that entered and assessed the changes knew the [impact test](impact-test.md).
 - Three changes show how Loom behaves. They do not measure how good the assessments are.

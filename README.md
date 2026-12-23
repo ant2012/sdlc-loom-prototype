@@ -2,7 +2,7 @@
 
 Tries out the [SDLC Loom concept](https://github.com/ant2012/sdlc-loom/blob/concept-v1/docs/concept.md) on a real system.
 
-The system is [Solidus](https://github.com/solidusio/solidus), an open-source online shop, at version 3.2.0. The first business process is [returns and refunds](scenarios/returns-and-refunds/README.md).
+The system is [Solidus](https://github.com/solidusio/solidus), an open-source online shop, at version 3.2.0. An agent described all 28 of its business processes from the code.
 
 ## What this tests
 
@@ -13,8 +13,8 @@ The system is [Solidus](https://github.com/solidusio/solidus), an open-source on
 
 | Question | Result |
 | --- | --- |
-| Can an agent draft useful scenarios from code alone? | Mostly yes. The tests contradicted no expected outcome, but ten variations were missed. See the [comparison](scenarios/returns-and-refunds/comparison.md). |
-| Can it tell which scenarios a change affects? | Mostly yes. It found 14 of 17 affecting changes, with 6 false alarms, in a sample of 108. See the [impact test](scenarios/returns-and-refunds/impact-test.md). |
+| Can an agent draft useful scenarios from code alone? | Mostly yes. It described the whole shop in 101 scenarios. Of 24 serious faults it claimed, 22 were confirmed by running the software. A wide look misses details that a narrow one finds. See [ingestion](docs/ingestion.md). |
+| Can it tell which scenarios a change affects? | Mostly yes. It found 14 of 17 affecting changes, with 6 false alarms, in a sample of 108. See the [impact test](docs/impact-test.md). |
 
 ## The working Loom
 
@@ -29,7 +29,7 @@ The system is [Solidus](https://github.com/solidusio/solidus), an open-source on
 
 What was tried with it:
 
-- A second agent [described returns and refunds](docs/ingestion.md) without seeing the scenarios here. It found nearly all of them, and more.
+- An agent [described all of Solidus](docs/ingestion.md), and the result was compared with two earlier drafts.
 - Three real changes were [replayed](docs/replay.md) as proposals.
 - Open-source [tools](docs/tools.md) were compared.
 

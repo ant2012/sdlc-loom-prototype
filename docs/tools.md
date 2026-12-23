@@ -13,7 +13,7 @@ Looked up and tried on 23 December 2026.
 
 ## Code maps and impact
 
-For all 108 changes of the [impact test](../scenarios/returns-and-refunds/impact-test.md): which scenarios does each way flag, compared with the 17 changes that really affected one?
+For all 108 changes of the [impact test](impact-test.md): which scenarios does each way flag, compared with the 17 changes that really affected one?
 
 | | Changes flagged | Right | False alarms | Missed | Scenarios flagged |
 | --- | --- | --- | --- | --- | --- |
@@ -28,7 +28,7 @@ For all 108 changes of the [impact test](../scenarios/returns-and-refunds/impact
 - **Following the calls helps little.** Rails connects much of its code by convention, and all three tools see only part of it: 1,400 to 1,900 calls between 2,300 methods.
 - **No map replaces reading the change.**
 
-Calls were followed two steps back, on the code just before each change. The [scripts](../probes/tool-comparison) repeat the measurement. How much a map helps an agent explore code for drafting was not measured.
+Calls were followed two steps back, on the code just before each change. The [scripts](https://github.com/ant2012/sdlc-loom-prototype/tree/79854239aa5a7213a2a54258189fec100a788b55/probes/tool-comparison) repeat the measurement. How much a map helps an agent explore code for drafting was not measured.
 
 ## Finding the same scenario in other words
 
@@ -73,7 +73,7 @@ For Ruby, [AppMap](https://github.com/getappmap/appmap-ruby) records which code 
 - **It does:** build both versions in containers, run the old one twice to find what changes by itself, run the new one, and compare.
 - **Output:** for each statement the same, different, or did not run. For people and as JSON, so it works in a pull request.
 - **What is a tool and what is not:** building, running, and comparing always work the same way, without a model. Writing the checks is work for an agent or a developer.
-- **Any language:** a check only has to print what it observed. The probes for Solidus already work much like this.
+- **Any language:** a check only has to print what it observed. The [probes for Solidus](ingestion.md#checked-by-running) worked much like this.
 - **What is new:** the tools above report methods. This reports statements that a product owner has approved.
 
 | Risk | Answer |

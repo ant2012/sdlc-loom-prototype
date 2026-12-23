@@ -56,11 +56,11 @@ A module without a team belongs to the team of its system. All others who own, d
 
 Missing variations and vague words such as "correctly" are only pointed out. The people approving can set them aside, and Loom does not raise them again.
 
-Loom finds a possible overlap by comparing the wording. That catches near copies, but not the same behavior in other words. So Loom also names the three closest scenarios for every new draft, and the agent has to read them. The limit is set just above the most alike pair of the 15 [existing scenarios](../scenarios/returns-and-refunds/README.md), which do not overlap.
+Loom finds a possible overlap by comparing the wording. That catches near copies, but not the same behavior in other words. So Loom also names the three closest scenarios for every new draft, and the agent has to read them. The limit is set just above the most alike pair of the 15 [scenarios drafted first](ingestion.md#three-drafts), which do not overlap.
 
 ## Impact
 
-Loom lists the scenarios to look at. The agent reads the change and assesses them. File links are not used, because the [impact test](../scenarios/returns-and-refunds/impact-test.md) showed that they flag nearly everything and still miss changes.
+Loom lists the scenarios to look at. The agent reads the change and assesses them. File links are not used, because the [impact test](impact-test.md) showed that they flag nearly everything and still miss changes.
 
 | Found because | Until it is cleared |
 | --- | --- |

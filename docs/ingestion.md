@@ -1,72 +1,116 @@
-# Ingestion: comparison with the first scenarios
+# Ingestion: describing Solidus from its code
 
-A second agent described returns and refunds of Solidus 3.2.0 in Loom, from the code alone and only through MCP. It had not seen the [15 scenarios](../scenarios/returns-and-refunds/README.md) drafted before. This compares the two.
+An agent described all of Solidus 3.2.0 in Loom, from the code alone and only through MCP. It started with an empty Loom and did not see earlier results. Nobody has approved its proposals.
 
-## Result
+## Three drafts
 
-| | First scenarios | In Loom |
-| --- | --- | --- |
-| Scenarios | 15 | 24 |
-| Outcomes and variations | 84 | 170 |
-| Open questions | 14 | 58 |
+| | By hand, in files | First run in Loom | Second run in Loom |
+| --- | --- | --- | --- |
+| What it covers | Returns and refunds | Returns and refunds | The whole shop |
+| Business processes | 1 | 1 | 28 |
+| Scenarios | 15 | 24 | 101 |
+| Outcomes and variations | 84 | 170 | 457 |
+| Open questions | 14 | 58 | 5 |
+| Marked "looks wrong" | not marked | 9 | 74 |
 
-Of the 84 outcomes and variations in the first set, the second agent:
+The first draft and all probes are in the [last commit that has them](https://github.com/ant2012/sdlc-loom-prototype/blob/79854239aa5a7213a2a54258189fec100a788b55/scenarios/returns-and-refunds/README.md). They were removed because Loom now holds the scenarios.
 
-- **found 80;**
-- **missed 2:** an item that the stock location never held before (RR-04), and a shop that limits which payments can be refunded (RR-09);
-- **left 1 as a question:** what a guest gets when store credit is chosen (RR-10);
-- **contradicted 1, and was right** (RR-11, see below).
+## What the results show
 
-The first draft had itself missed [ten variations](../scenarios/returns-and-refunds/comparison.md#missed-in-the-first-draft), found later in the tests. The second agent found seven of them without the tests. The other three are the two it missed and the one it asked about.
+- **An agent can describe a whole shop.** 28 processes with links to the code, in one run.
+- **Width costs depth.** For returns and refunds, the second run has 11 scenarios where the first has 24. Of the nine faults that the first run had marked, it found two, saw one in part, and missed six.
+- **It also finds what a narrow look cannot.** The most serious faults are in checkout, promotions, and taxes.
+- **Most claims about faults hold.** See below. Reading code is weakest where an error is swallowed somewhere on the way.
 
-## Corrected in the first set
-
-A customer gets a replacement first, keeps the original, and sends the replacement back. RR-11 said that the replacement is refunded. The software refunds nothing, because the customer still has the item they paid for. RR-11 is corrected.
+So: describe everything once to get the map, then go through the important processes one by one.
 
 ## Checked by running
 
-The claims that were new, contradicted the first set, or that the agent was unsure about were [run on Solidus 3.2.0](../probes/ingestion_probe_spec.rb). All 14 probes support the scenarios in Loom.
+The most serious of the 74 marks were [run on Solidus 3.2.0](https://github.com/ant2012/sdlc-loom-prototype/blob/79854239aa5a7213a2a54258189fec100a788b55/probes/second_run_probe_spec.rb): 24 claims, chosen by the harm they describe. 22 hold, one is partly wrong, and one is confirmed only in part.
 
-| Probe | Scenario | What happens |
-| --- | --- | --- |
-| I1 | SC-67 | Nothing is refunded for a replacement if the customer keeps the original. If the original came back too, the price of the original is suggested. |
-| I2 | SC-59 | Two items at 10 are ordered and one is cancelled. For the other, 5 is suggested instead of 10. |
-| I3 | SC-62 | A paid reimbursement can be paid again, and the customer is refunded twice. |
-| I4 | SC-66 | The shipping cost of a replacement reaches the order only when it is next recalculated. The customer then owes it. |
-| I5 | SC-68 | With one shipment sent and another on backorder, cancelling is offered but fails. |
-| I6 | SC-56 | An order with a cancelled item never becomes returned. |
-| I7 | SC-53 | A return request accepts an item of another order. |
-| I8 | SC-70 | A shipment whose items were all cancelled counts as shipped. Cancelling an item sent long ago sets the shipping date to today. Cancelled items do not go back into stock, and the shipping cost stays. |
-| I9 | SC-54 | A return request can be deleted after its items came back. The record of the returned items is deleted too. |
-| I10 | SC-73 | After paying back with new store credit, the order still shows money owed to the customer. |
-| I11 | SC-60 | After a failed reimbursement, a second, empty one can be paid. The customer gets an email about zero. |
-| I12 | SC-56 | A returned item goes to an order that waits for it. |
-| I13 | SC-65 | If part was refunded and staff switch to store credit, the customer gets the full value on top. |
-| I14 | SC-58 | A return whose items were all rejected is shown as reimbursed. |
+| Scenario | What happens |
+| --- | --- |
+| SC-94 | The provider cannot be reached, and the shopper confirms again. The order is placed, although nothing was paid. |
+| SC-93 | An order of 110 is placed with a payment of 1. |
+| SC-170 | The only product in the condition of a promotion is deleted. The promotion then applies to every order. |
+| SC-121 | A discount of 1000 yen takes the full 50 dollars off an order in dollars. |
+| SC-119 | Discounts on items and on the order together bring a total of 10 down to -7. |
+| SC-120 | One excluded product takes the promotion away from all others. |
+| SC-111, SC-113, SC-114 | The tax of a placed order follows later changes of the rate. It disappears when the zone or the tax category is deleted. |
+| SC-102 | A refused collection is recorded as collected. After a lost connection, staff are not offered to collect again. |
+| SC-107 | After a goodwill refund, the order shows a debt, and its shipment waits. |
+| SC-82, SC-133 | Emptying a placed order or deleting an item does not put the goods back into stock. |
+| SC-136, SC-137, SC-147, SC-118 | A resumed order cannot be cancelled again or become returned, and new promotions apply to it. Resuming takes goods that are not there, or breaks off half done. |
+| SC-169 | A copied product loses the prices of its variants. A second copy fails. |
+| SC-143 | **Partly wrong, corrected.** Stock does go up for cancelled pieces, but only when staff lower the quantity. Deleting the whole item ends with an error. |
+| SC-178 | **Confirmed in part.** A location with orders can be deleted, and their shipments lose it. The pages of these orders were not opened. |
 
-Earlier [probes](../probes/README.md) answer more of its questions: 28 (P4: a guest is shown as reimbursed and gets nothing), 23 (P9), and 31 (P1).
+Comparing with the earlier probes showed one more error, in a statement without a mark. SC-149 said that store credit for a guest fails. In fact, the reimbursement counts as finished, and the guest gets nothing.
 
-Solidus itself later changed three of these points: an item of another order (`2741034`), paying twice by clicking twice (`4ab7c51`), and shipments whose items were all cancelled (`86202cf`). The agent had marked all three as questions.
+## Added from the earlier drafts
+
+The faults that the second run missed are now in its proposals, with the run that showed them:
+
+| Scenario | Fault |
+| --- | --- |
+| SC-106 | An order paid back with new store credit still shows a debt to the customer. |
+| SC-136 | Cancelling is offered with one shipment sent and another waiting for stock, but always fails. |
+| SC-144 | A return accepts a piece of another order. |
+| SC-144 | An agreed return can be deleted after its pieces came back, with their record. |
+| SC-144 | A piece can never be returned after an exchange for it was cancelled. |
+| SC-150 | Paying a finished reimbursement again refunds the customer twice. |
+| SC-150 | After a failed reimbursement, a second, empty one can be paid. |
+| SC-150 | Switching to store credit after a partial refund pays the full amount on top. |
+| SC-150 | A refused refund counts as paid when staff try again. |
+
+With these and the corrected SC-149, Loom has 466 outcomes and variations, 84 of them marked.
+
+Solidus itself later fixed some of the faults: an item of another order (`2741034`), paying twice by clicking twice (`4ab7c51`), and shipments whose items were all cancelled (`86202cf`).
+
+## First run compared with the first draft
+
+Of the 84 outcomes and variations drafted by hand, the first run found 80, missed 2, and left 1 as a question. It contradicted 1, and was right.
+
+The first draft had been [compared with the tests and guides of Solidus](https://github.com/ant2012/sdlc-loom-prototype/blob/79854239aa5a7213a2a54258189fec100a788b55/scenarios/returns-and-refunds/comparison.md). They contradicted no outcome, but showed ten missed variations, mostly settings that are off by default. The tests do not reach the faults.
+
+## Not covered
+
+- Shop pages and sign-in, which are separate packages
+- Real payment providers
+- Options that are switched off, and API addresses that are going away
+- Database migrations and sample data
+- Some small linking models, and most of the JavaScript of the back office
+
+PP-174 and PP-175 were read only once.
 
 ## Loom's tools
 
-No call failed. The agent reported:
-
-| Problem | What was done |
+| The agent reported | What was done |
 | --- | --- |
-| Every edit repeated all open questions | They are only counted now |
+| Every edit repeated all open questions | They are only counted |
 | A whole proposal is too long to read at once | `read_proposal` lists the scenarios, and shows one in full when asked |
-| A possible overlap looked as if the agent could set it aside | The text says that a person does it |
-| It was not clear what happens to questions on a revision | The tool says that they stay |
+| Gaps noted on a module did not count for its system | They count for the system and its products |
+| It was not clear that new "not covered" notes are added to the old ones | The tools say so |
+| The closest scenarios named for a new draft are mostly about something else | Kept. Reading three titles is cheap, and an overlap found late is not |
 | A small change needs the whole scenario | Kept. People approve whole scenarios, and Loom shows them next to the earlier version |
-| Evidence can only name a module the scenario has | Kept. If the source is elsewhere, the scenario lacks a module |
+| Every source counts as "matches" | Kept. The scenario was written from it, so only running shows more |
 
-The overlap check raised one alarm, for the two ways of paying back (SC-62 and SC-63). They are separate scenarios, so it is false.
+## Running Solidus
+
+Solidus 3.2.0 and its tests run in Docker with the image `ruby:3.1` and the packages `libsqlite3-dev` and `imagemagick`. Use this [Gemfile](https://github.com/ant2012/sdlc-loom-prototype/blob/79854239aa5a7213a2a54258189fec100a788b55/probes/Gemfile). It holds the state machine library at its 2022 version: with newer ones, creating a paid order never ends. Then, in `core`:
+
+```sh
+bundle install
+DB=sqlite bundle exec rake test_app
+DB=sqlite bundle exec rspec spec/second_run_probe_spec.rb
+```
+
+Later versions run with Ruby 3.3 and Rails 7.2. Those from before autumn 2026 also need `json` below version 3.
 
 ## Limits
 
-- The second agent had help the first did not have. Its task and Loom's instructions told it to look for refusals, repeated attempts, and settings, which the first test had shown to be easy to miss.
-- Both agents may know Solidus from their training.
-- The agent of the first set matched the two sets and judged the result.
-- The probes cover the new and doubtful claims, not all 170 statements.
-- The people who approved the scenarios are invented. No real owner has read them.
+- The agent may know Solidus from its training.
+- The agents of the two runs got different tasks and instructions, so the drafts are not a strict comparison.
+- One agent compared the drafts, chose the claims to run, and judged the results.
+- The claims that were not run are read from code only.
+- No real owner has read the scenarios. People and teams in Loom are invented.

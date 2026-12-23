@@ -12,4 +12,4 @@ The concept is in a separate repo, checked out next to this one: `../sdlc-loom/d
 - Document what is discussed and decided. Technical topics belong here, not in the concept repo.
 - Nothing in Loom may expose production data.
 - Link to the Solidus source, don't copy it.
-- Solidus and its tests run in Docker, not on the Mac. `probes/README.md` has the versions that work.
+- Solidus and its tests run in Docker, not on the Mac. [Running Solidus](docs/ingestion.md#running-solidus) has the versions that work.
