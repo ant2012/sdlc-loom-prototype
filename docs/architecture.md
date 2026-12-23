@@ -47,7 +47,7 @@ Every part of the concept is built. These points work in a simpler way:
 
 ## Size
 
-Loom is meant to stay quick for a large company. `npm run test:big` measures it with 5,000 people, 500 teams, 1,500 modules, 5,200 scenarios, and 200 open proposals, 1,000 user needs, and 2,000 tickets. It fails if anything takes longer than a second.
+Loom is meant to stay quick for a large company. `npm run test:big` measures it with 5,000 people, 500 teams, 1,500 modules, 5,200 scenarios, and 200 open proposals, 1,000 user needs, and 2,000 tickets. It fails if anything takes longer than 0.6 seconds. Comparing the wording of scenarios would take most of that time, so each pair of versions is compared once, when the later one is drafted, and the result is kept.
 
 | Page or action | Before | Now |
 | --- | --- | --- |

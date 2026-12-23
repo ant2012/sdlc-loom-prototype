@@ -71,6 +71,8 @@ erDiagram
     item ||--o{ version : scenario_id
     proposal ||--o{ version : proposal_id
     version |o--o{ version : based_on
+    version ||--o{ version_alike : version_a
+    version ||--o{ version_alike : version_b
     version ||--o{ version_check : version_id
     version ||--o{ version_link : version_id
     item ||--o{ version_link : item_id
@@ -149,6 +151,10 @@ erDiagram
         int8 version_id PK, FK
         text opening
         tsvector words
+    }
+    version_alike {
+        int8 version_a PK, FK
+        int8 version_b PK, FK
     }
 ```
 

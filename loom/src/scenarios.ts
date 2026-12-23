@@ -27,6 +27,7 @@ export type EvidenceLevel = 'none' | 'from_source' | 'full' | 'outdated' | 'cont
 
 export async function contents(tx: Tx, where: string, values: unknown[]): Promise<Content[]> {
   const versions = await rows(tx, where, values);
+  if (!versions.length) return [];
   const ids = versions.map((v) => v.id);
   const links = await rows(tx, 'select * from version_link where version_id = any($1) order by kind, position, item_id', [ids]);
   const statements = await rows(
@@ -66,15 +67,14 @@ export const versionsOf = (tx: Tx, scenario: string) =>
   contents(tx, 'select * from version_now where scenario_id = $1 order by id', [scenario]);
 
 /** The version a proposal starts from. A change builds on what is agreed last; existing behavior is about what is in effect. */
-export async function baseOf(tx: Tx, scenario: string, kind: 'existing' | 'change'): Promise<Content | undefined> {
-  const [base] = await contents(
-    tx,
-    `select * from version_now where scenario_id = $1 and state = any($2)
-     order by state = 'agreed' desc, id desc limit 1`,
-    [scenario, kind === 'change' ? ['agreed', 'in_effect'] : ['in_effect']],
-  );
-  return base;
-}
+export const basesOf = (tx: Tx, scenarios: string[], kind: 'existing' | 'change') => contents(
+  tx,
+  `select distinct on (scenario_id) * from version_now where scenario_id = any($1) and state = any($2)
+   order by scenario_id, state = 'agreed' desc, id desc`,
+  [scenarios, kind === 'change' ? ['agreed', 'in_effect'] : ['in_effect']],
+);
+
+export const baseOf = async (tx: Tx, scenario: string, kind: 'existing' | 'change'): Promise<Content | undefined> => (await basesOf(tx, [scenario], kind))[0];
 
 async function evidenceFor(tx: Tx, statementIds: number[]) {
   return rows<Evidence>(

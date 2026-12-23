@@ -6,7 +6,7 @@ import { databaseUrl, openPool } from '../src/db.ts';
 import { serve } from '../src/main.ts';
 import { setup } from '../src/setup.ts';
 
-const LIMIT = 1000; // milliseconds
+const LIMIT = 600; // milliseconds. More is felt as a delay
 const name = 'loom_big';
 const admin = openPool();
 await admin.query(`drop database if exists ${name}`);

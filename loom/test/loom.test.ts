@@ -425,7 +425,7 @@ test('a database made before the search index can be brought up to date', async 
   const find = async () => (await agent('find_scenarios', { words: 'shelf' })).found;
   const before = await find();
   assert.ok(before.length);
-  await world.pool.query('drop view version_text; drop table version_search');
+  await world.pool.query('drop view version_text; drop table version_search, version_alike');
   await upgrade(world.pool);
   await upgrade(world.pool);
   assert.deepEqual(await find(), before);

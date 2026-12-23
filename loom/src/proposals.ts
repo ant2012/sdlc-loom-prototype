@@ -5,15 +5,9 @@ import { audiencesOf, deliveryOf, rolloutOf, stepsOf } from './delivery.ts';
 import { tellStakeholders } from './needs.ts';
 import { isAsked, notify } from './people.ts';
 import {
-  addEvidence, baseOf, contents, currentContents, evidenceLevels, findScenarios, markAsWrong, messagesAbout, openQuestions, scenariosLinkedTo, showWithEvidence, who,
+  addEvidence, baseOf, basesOf, contents, currentContents, evidenceLevels, findScenarios, markAsWrong, messagesAbout, openQuestions, scenariosLinkedTo, showWithEvidence, who,
   type Content, type EvidenceInput,
 } from './scenarios.ts';
-
-/**
- * How alike two scenarios have to read before Loom asks whether they overlap. From 0 to 1.
- * The most alike pair of the 15 returns and refunds scenarios, which do not overlap, reaches 0.54.
- */
-const OVERLAP = 0.55;
 
 export type Proposal = {
   id: string; scenario_kind: 'existing' | 'change' | 'rollout'; batch: boolean; rollout_of: string | null; running_rollout: 'continues' | 'ends' | null;
@@ -36,12 +30,15 @@ export async function partsOf(tx: Tx, proposal: Proposal): Promise<Part[]> {
   const drafts = await contents(
     tx, 'select distinct on (scenario_id) * from version_now where proposal_id = $1 order by scenario_id, id desc', [proposal.id],
   );
+  const closed = proposal.state !== 'draft' && proposal.state !== 'open';
+  const bases = closed ? [] : await basesOf(tx, items.map((i) => i.scenario_id), proposal.scenario_kind === 'existing' ? 'existing' : 'change');
+  const replaced = closed ? await contents(tx, 'select * from version_now where id = any($1)', [drafts.map((d) => d.based_on).filter(Boolean)]) : [];
   const parts: Part[] = [];
   for (const item of items) {
     const draft = item.action === 'retire' ? undefined : drafts.find((d) => d.scenario_id === item.scenario_id);
     // Once decided, the proposal is compared with what it replaced, not with itself.
-    const base = proposal.state !== 'draft' && proposal.state !== 'open' && draft
-      ? (draft.based_on ? (await contents(tx, 'select * from version_now where id = $1', [draft.based_on]))[0] : undefined)
+    const base = !closed ? bases.find((b) => b.scenario_id === item.scenario_id)
+      : draft ? replaced.find((r) => r.id === draft.based_on)
       : await baseOf(tx, item.scenario_id, proposal.scenario_kind === 'existing' ? 'existing' : 'change');
     parts.push({ ...item, draft, base });
   }
@@ -282,13 +279,13 @@ async function problemsOf(
   }
 
   // Overlap with every other scenario that is agreed, in effect, or in an open proposal.
-  await tx.query("select set_config('pg_trgm.similarity_threshold', $1, true)", [String(OVERLAP)]);
   const alike = await rows<{ a: string; b: string; version_id: number }>(
     tx,
     `select mine.scenario_id as a, its.scenario_id as b, its.id as version_id
-     from version mine join version_search t on t.version_id = mine.id
-     join version_search o on o.opening % t.opening join version its on its.id = o.version_id
-     where mine.id = any($1) and mine.scenario_id <> its.scenario_id
+     from (select version_a as id, version_b as other from version_alike where version_a = any($1)
+       union all select version_b, version_a from version_alike where version_b = any($1)) x
+     join version mine on mine.id = x.id join version its on its.id = x.other
+     where true
        and not exists (select from overlap_dismissal d
          where d.scenario_a = least(mine.scenario_id, its.scenario_id) and d.scenario_b = greatest(mine.scenario_id, its.scenario_id))
      order by mine.id, its.id`,
