@@ -11,7 +11,7 @@ import { closeQuestion } from '../src/talk.ts';
 import { approveAll, checked, describeShop, draft, inEffect, openWorld, Refused, type World } from './world.ts';
 
 // Words with an underscore in the skills that are answers, not tools.
-const notTools = ['looks_wrong', 'cannot_tell', 'not_affected', 'new_case', 'statement_no_longer_true', 'settles_questions', 'answers_needs', 'refers_to'];
+const notTools = ['looks_wrong', 'cannot_tell', 'not_affected', 'new_case', 'statement_no_longer_true', 'settles_questions', 'answers_needs', 'refers_to', 'source_base'];
 
 let world: World;
 let agent: Awaited<ReturnType<World['agent']>>;
