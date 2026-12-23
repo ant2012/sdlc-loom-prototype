@@ -1,0 +1,54 @@
+# MCP tools
+
+What an agent can do in Loom. How to work with them is in the [skills](../loom/plugin/README.md). What is allowed is in the [rules](rules.md).
+
+| Tool | Purpose |
+| --- | --- |
+| **Look** | |
+| `get_overview` | What Loom knows, what is missing, and who the agent acts for |
+| `find_items` | Find people, teams, products, processes, systems, modules, and so on, and how well they are covered |
+| `find_scenarios` | Find scenarios by words, process, product, module, or team |
+| `read_item` | One item with its links and messages |
+| `read_scenario` | One scenario with its versions, evidence, and open questions |
+| `read_proposal` | A proposal with its content, impact, problems, and approvals |
+| `list_attention` | What waits for the person or team the agent acts for |
+| `list_points` | Everything Loom points out, by kind |
+| `list_needs` | What stakeholders asked for, and what became of it |
+| `list_tickets` | Tickets Loom has read from the work tracker |
+| **Describe the company** | |
+| `describe_organization` | Domains, teams, their leads and members |
+| `describe_products` | Products, their owners, how they relate, and audiences |
+| `describe_systems` | Systems, modules, contracts, and the teams behind them |
+| `describe_process` | A process, its owners, stakeholders, the products it serves, and known parts without a scenario |
+| `describe_contract` | Versions of a contract, and which modules use each |
+| `link_items` | Who is responsible for one particular thing, or a link of the company's own kind |
+| `correct_item` | Correct a name or description, or end a wrong link |
+| **Propose** | |
+| `start_proposal` | Start a proposal, with the reason and rejected alternatives |
+| `draft_scenario` | Add a scenario to a proposal, or revise it there |
+| `propose_retiring` | Add the retirement of a scenario to a proposal |
+| `drop_from_proposal` | Take a scenario or contract change out of a proposal |
+| `plan_rollout` | Who gets a change first, and what ends the rollout. For an agreed change, propose to go further |
+| `propose_contract_change` | Add a new version of a contract, and what it means for the modules that use it |
+| `split_proposal` | Move some scenarios into a proposal of their own |
+| `submit_proposal` | Open it for approval |
+| `withdraw_proposal` | Withdraw it, with the reason |
+| `assess_impact` | Say which scenarios are affected, not affected, or unclear |
+| **Prove, deliver, and talk** | |
+| `record_evidence` | Add evidence to statements of a scenario |
+| `record_module_version` | A new version of a module: what it contains, whether it is released, and what it affects |
+| `record_switch` | An agreed change was switched on or off |
+| `report_conflict` | Two scenarios cannot both be true |
+| `read_in_tickets` | Tell Loom about tickets |
+| `mark_as_wrong` | Mark something the software does, but probably should not |
+| `record_user_need` | Record what a stakeholder asks for, in their words |
+| `relate_need` | A need is similar to another, or contradicts something |
+| `ask_question` | Ask about anything in the model |
+| `answer_question` | Answer a question |
+| `give_opinion` | Give an opinion on a proposal |
+
+Lists come 50 at a time, with the total. `skip` gets the next ones.
+
+The describing tools can be repeated: an item with the same name is updated, not added twice.
+
+An answer from an agent does not close a question. A person closes it, or the agent revises the scenario with the answer and names the question it settles.

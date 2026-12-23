@@ -1,4 +1,4 @@
--- The data model described in docs/design.md.
+-- The data model described in docs/model.md. After a change, run: npm run db:diagram.
 
 create extension if not exists pg_trgm;
 

@@ -1,9 +1,17 @@
 import assert from 'node:assert/strict';
+import { readdir, readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
+import { describeDatabase, file } from '../db/diagram.ts';
 import { act, type Actor } from '../src/db.ts';
-import { answerProposal, confirmNotAffected, dismissOverlap, putIntoEffect } from '../src/proposals.ts';
+import { answerProposal, confirmNotAffected, dismissOverlap } from '../src/proposals.ts';
+import { withdrawAgreed } from '../src/delivery.ts';
+import { upgrade } from '../src/setup.ts';
+import { closeMark } from '../src/scenarios.ts';
 import { closeQuestion } from '../src/talk.ts';
 import { approveAll, describeShop, draft, inEffect, openWorld, Refused, type World } from './world.ts';
+
+// Words with an underscore in the skills that are answers, not tools.
+const notTools = ['looks_wrong', 'cannot_tell', 'not_affected', 'new_case', 'statement_no_longer_true', 'settles_questions', 'answers_needs', 'refers_to'];
 
 let world: World;
 let agent: Awaited<ReturnType<World['agent']>>;
@@ -48,7 +56,7 @@ test('an agent must act for someone', async () => {
 
 test('agents have no tool for what only people may do', async () => {
   const { tools } = await (await world.connect('PE-1')).listTools();
-  assert.equal(tools.length, 24);
+  assert.equal(tools.length, 38);
   assert.deepEqual(tools.filter((t) => /approve|object|confirm|close|effect/.test(t.name)), []);
 });
 
@@ -59,7 +67,7 @@ test('the rules refuse agents as well, even for someone who may approve', async 
     () => act(world.pool, actor, 'answer', x, (tx, e) => answerProposal(tx, e, actor, { ...x, revision: 1, answer: 'approve' })),
     () => act(world.pool, actor, 'confirm', x, (tx, e) => confirmNotAffected(tx, e, actor, x)),
     () => act(world.pool, actor, 'dismiss', x, (tx, e) => dismissOverlap(tx, e, actor, { ...x, other: 'SC-2', reason: 'x' })),
-    () => act(world.pool, actor, 'in-effect', x, (tx, e) => putIntoEffect(tx, e, actor, 'PP-1')),
+    () => act(world.pool, actor, 'give-up', x, (tx, e) => withdrawAgreed(tx, e, actor, { proposal: 'PP-1', reason: 'x' })),
     () => act(world.pool, actor, 'close', x, (tx, e) => closeQuestion(tx, e, actor, { question: 1, how: 'answered' })),
   ]) await assert.rejects(run, /Only a person can/);
 });
@@ -67,7 +75,7 @@ test('the rules refuse agents as well, even for someone who may approve', async 
 test('describing twice updates instead of adding', async () => {
   const again = await agent('describe_organization', { fictional: true, people: [{ name: 'olga owner', description: 'Head of returns' }] });
   assert.deepEqual(again.added, []);
-  const [olga] = await agent('find_items', { kind: 'person', words: 'olga' });
+  const { found: [olga] } = await agent('find_items', { kind: 'person', words: 'olga' });
   assert.equal(olga.description, 'Head of returns');
   assert.equal(olga.fictional, true);
 });
@@ -132,7 +140,7 @@ test('a change is held up by scenarios that refer to it, until each is cleared',
 
   await agent('assess_impact', { proposal, assessments: [{ scenario: mail, answer: 'cannot_tell', reason: 'There is no code yet.' }] });
   assert.match((await stops(proposal)).join(), /not clear whether it is affected/);
-  assert.equal((await world.person(people.Olga)('/proposals')).find((p: any) => p.id === proposal).cannot_tell, 1);
+  assert.equal((await world.person(people.Olga)('/proposals')).found.find((p: any) => p.id === proposal).cannot_tell, 1);
 
   await agent('assess_impact', { proposal, assessments: [{ scenario: mail, answer: 'not_affected', reason: 'It lists amounts only.' }] });
   const line = (await read(proposal)).impact.find((i: any) => i.scenario.id === mail);
@@ -144,15 +152,15 @@ test('a change is held up by scenarios that refer to it, until each is cleared',
 
   // Agreed is not in effect yet: the earlier version still counts.
   assert.equal((await agent('read_scenario', { scenario: refund })).version, 1);
-  await world.person(people.Olga)(`/proposals/${proposal}/in-effect`, {});
+  await world.person(people.Olga)(`/proposals/${proposal}/switch`, { on: true });
   const now = await agent('read_scenario', { scenario: refund });
   assert.equal(now.version, 2);
   assert.deepEqual(now.history.map((v: any) => [v.version, v.state]), [[1, 'superseded']]);
 });
 
 test('an affected scenario has to join the proposal, also if nothing links it', async () => {
-  const [refund] = await agent('find_scenarios', { words: 'refund customer price', process: 'Returns' });
-  const [shelf] = await agent('find_scenarios', { words: 'shelf' });
+  const { found: [refund] } = await agent('find_scenarios', { words: 'refund customer price', process: 'Returns' });
+  const { found: [shelf] } = await agent('find_scenarios', { words: 'shelf' });
   const proposal = await startChange('Refund on arrival');
   await agent('draft_scenario', { proposal, scenario: refund.id, ...draft({ situation: 'An item arrived.' }) });
   await assert.rejects(
@@ -165,7 +173,7 @@ test('an affected scenario has to join the proposal, also if nothing links it', 
 });
 
 test('a revision asks for approval again, but an objection stays', async () => {
-  const [shelf] = await agent('find_scenarios', { words: 'shelf' });
+  const { found: [shelf] } = await agent('find_scenarios', { words: 'shelf' });
   const proposal = await startChange('Restock later');
   const content = draft({ ...restock, situation: 'The warehouse checked it twice.' });
   await agent('draft_scenario', { proposal, scenario: shelf.id, ...content });
@@ -183,7 +191,7 @@ test('a revision asks for approval again, but an objection stays', async () => {
 });
 
 test('who approves depends on what changes', async () => {
-  const [shelf] = await agent('find_scenarios', { words: 'shelf' });
+  const { found: [shelf] } = await agent('find_scenarios', { words: 'shelf' });
   const move = await startChange('Move restocking');
   await agent('draft_scenario', { proposal: move, scenario: shelf.id, ...draft({ ...restock, modules: ['Payments'] }) });
   const moved = await read(move);
@@ -212,17 +220,18 @@ test('who approves depends on what changes', async () => {
 
 test('a possible overlap has to be decided by a person', async () => {
   const { proposal } = await agent('start_proposal', { title: 'Describe refunds again', kind: 'existing', why: 'x' });
-  const { scenario } = await agent('draft_scenario', { proposal, ...draft() });
+  const { scenario, check_that_these_describe_something_else: closest } = await agent('draft_scenario', { proposal, ...draft() });
   await agent('submit_proposal', { proposal });
   const problem = (await read(proposal)).problems.find((p: any) => p.can_be_set_aside);
   assert.match(problem.text, /may overlap/);
+  assert.ok(closest.some((s: any) => s.id === problem.other));
   assert.equal(await approveAll(world, proposal), 'open');
   await world.person(people.Olga)(`/proposals/${proposal}/no-overlap`, { scenario, other: problem.other, reason: 'Different desks' });
   assert.equal((await read(proposal)).state, 'agreed');
 });
 
 test('evidence is full only when every statement was seen to happen in every module', async () => {
-  const [credit] = await agent('find_scenarios', { words: 'voucher' });
+  const { found: [credit] } = await agent('find_scenarios', { words: 'voucher' });
   const add = (statement: string, result: string, kind = 'test') => agent('record_evidence', {
     scenario: credit.id, evidence: [{ statement, kind, reference: 'credit_spec.rb', result, seen_on: '3.2.0' }],
   });
@@ -230,21 +239,37 @@ test('evidence is full only when every statement was seen to happen in every mod
   assert.equal((await add('V1', 'cannot_tell')).evidence_level, 'from_source');
   assert.equal((await add('V1', 'matches')).evidence_level, 'full');
   assert.equal((await add('V1', 'differs', 'run')).evidence_level, 'contradicted');
-  const { contradicted } = await world.person(people.Dina)(`/attention/${people.Dina}`);
-  assert.deepEqual(contradicted.map((c: any) => c.id), [credit.id]);
+  const { pointed_out, notifications } = await world.person(people.Dina)(`/attention/${people.Dina}`);
+  assert.deepEqual(pointed_out.found.filter((p: any) => p.kind === 'drift').map((p: any) => p.about.id), [credit.id]);
+  assert.match(notifications[0].text, /no longer matches/);
   await assert.rejects(add('V9', 'matches'), refused(/It has: outcome, V1/));
 });
 
 test('a retired scenario stays in effect until it is switched off, and is kept', async () => {
-  const [credit] = await agent('find_scenarios', { words: 'voucher' });
+  const { found: [credit] } = await agent('find_scenarios', { words: 'voucher' });
   const proposal = await startChange('No more store credit');
   await agent('propose_retiring', { proposal, scenario: credit.id, reason: 'Nobody uses it' });
   await agent('submit_proposal', { proposal });
   assert.equal(await approveAll(world, proposal), 'agreed');
   assert.equal((await agent('read_scenario', { scenario: credit.id })).state, 'in_effect');
-  await world.person(people.Olga)(`/proposals/${proposal}/in-effect`, {});
+  await world.person(people.Olga)(`/proposals/${proposal}/switch`, { on: true });
   assert.equal((await agent('read_scenario', { scenario: credit.id })).state, 'retired');
-  await assert.rejects(world.person(people.Olga)(`/proposals/${proposal}/in-effect`, {}), refused(/Nothing in/));
+  await assert.rejects(world.person(people.Olga)(`/proposals/${proposal}/switch`, { on: true }), refused(/Nothing in/));
+});
+
+test('an agent reads a proposal in parts, and edits do not repeat its questions', async () => {
+  const { found: [shelf] } = await agent('find_scenarios', { words: 'shelf' });
+  const proposal = await startChange('Parts');
+  const first = await agent('draft_scenario', { proposal, scenario: shelf.id, ...draft(restock), questions: ['Why?'] });
+  assert.equal(first.open_questions, 1);
+  assert.doesNotMatch(JSON.stringify(first.problems), /Why/);
+  assert.deepEqual((await read(proposal)).scenarios.map((s: any) => [s.id, s.statements, s.proposed]), [[shelf.id, 2, undefined]]);
+  const full = await agent('read_proposal', { proposal, scenario: shelf.id });
+  assert.equal(full.scenarios[0].proposed.statements.length, 2);
+  assert.match(JSON.stringify(full.problems), /Why/);
+  await agent('withdraw_proposal', { proposal, reason: 'Only a test' });
+  const { questions } = await world.person(people.Olga)(`/attention/${people.Olga}`);
+  await world.person(people.Olga)(`/questions/${questions.at(-1).id}/close`, { how: 'does_not_matter' });
 });
 
 test('only the author changes a proposal', async () => {
@@ -255,9 +280,9 @@ test('only the author changes a proposal', async () => {
 
 test('a user need stays open until a proposal answers it', async () => {
   const { need } = await agent('record_user_need', { title: 'Faster refunds', stakeholder: 'Warehouse', words: 'It takes ages', why: 'People call us' });
-  const open = async () => (await agent('get_overview')).open_needs.map((n: any) => n.id);
+  const open = async () => (await agent('get_overview')).unanswered_needs.map((n: any) => n.id);
   assert.deepEqual(await open(), [need]);
-  const [shelf] = await agent('find_scenarios', { words: 'shelf' });
+  const { found: [shelf] } = await agent('find_scenarios', { words: 'shelf' });
   const { proposal } = await agent('start_proposal', { title: 'Answer it', kind: 'change', why: 'x', answers_needs: [need] });
   await agent('draft_scenario', { proposal, scenario: shelf.id, ...draft(restock) });
   await agent('submit_proposal', { proposal });
@@ -267,7 +292,7 @@ test('a user need stays open until a proposal answers it', async () => {
 });
 
 test('production data is refused', async () => {
-  const [shelf] = await agent('find_scenarios', { words: 'shelf' });
+  const { found: [shelf] } = await agent('find_scenarios', { words: 'shelf' });
   const ask = (question: string) => agent('ask_question', { about: shelf.id, question });
   await assert.rejects(ask('Why did jane.doe@gmail.com wait?'), refused(/email address/));
   await assert.rejects(ask('Card 4111 1111 1111 1111 failed'), refused(/card number/));
@@ -285,13 +310,111 @@ test('history cannot be changed, and says who acted for whom', async () => {
   for (const table of ['event', 'version', 'statement', 'evidence', 'approval', 'decision', 'impact', 'message']) {
     await assert.rejects(world.pool.query(`delete from ${table}`), /never changed or deleted/);
   }
-  const [proposal] = await world.person('PE-1')('/proposals');
+  const { found: [proposal] } = await world.person('PE-1')('/proposals');
   const history = await world.person('PE-1')(`/items/${proposal.id}/history`);
   assert.equal(history.at(-1).by, 'Test agent (agent) for Sam Starter');
 });
 
 test('the API refuses unknown people and other web pages', async () => {
-  const [proposal] = await world.person('PE-1')('/proposals');
+  const { found: [proposal] } = await world.person('PE-1')('/proposals');
   await assert.rejects(world.person('PE-999')(`/proposals/${proposal.id}/withdraw`, { reason: 'x' }), refused(/not a person/));
   await assert.rejects(world.person('PE-1')('/nothing'), refused(/nothing at this address/));
+});
+
+test('the company can be opened as a tree', async () => {
+  const tree = async (query: string) => (await world.person('PE-1')(`/tree?${query}`)).found;
+  const [shop] = await tree('view=systems');
+  assert.deepEqual([shop.name, shop.can_open], ['Shop', true]);
+  const modules = await tree(`under=${shop.id}`);
+  assert.deepEqual(modules.map((m: any) => m.name), ['Payments', 'Stock']);
+  assert.ok((await tree(`under=${modules[0].id}`)).every((s: any) => s.kind === 'scenario' && !s.can_open));
+  const people = await tree('view=people');
+  assert.ok(people.some((i: any) => i.name === 'Olga Owner'), 'people without a team are at the top');
+  assert.deepEqual((await tree(`under=${people.find((i: any) => i.name === 'Warehouse').id}`)).map((p: any) => [p.name, p.note]), [['Wanda Warehouse', 'lead']]);
+  await assert.rejects(tree('view=nothing'), refused(/"view" is one of/));
+});
+
+test('long lists come in pages, with the total', async () => {
+  await agent('describe_organization', { fictional: true, people: Array.from({ length: 60 }, (_, n) => ({ name: `Extra ${n}` })) });
+  const first = await agent('find_items', { words: 'extra' });
+  const rest = await agent('find_items', { words: 'extra', skip: 50 });
+  assert.deepEqual([first.total, first.found.length, rest.total, rest.found.length], [60, 50, 60, 10]);
+  assert.equal(new Set([...first.found, ...rest.found].map((p: any) => p.id)).size, 60);
+  await assert.rejects(world.person('PE-1')('/items?skip=-1'), refused(/"skip"/));
+});
+
+test('lists can be limited to what concerns a person or team', async () => {
+  const ids = async (path: string) => (await world.person('PE-1')(path)).found.map((x: any) => x.id).sort();
+  const { found: payments } = await agent('find_scenarios', { module: 'Payments' });
+  assert.deepEqual(await ids(`/scenarios?concerns=${people.Dina}`), payments.map((s: any) => s.id).sort());
+  assert.deepEqual(await ids(`/scenarios?concerns=${people.Olga}`), await ids('/scenarios'));
+  const { found: [nobody] } = await agent('find_items', { words: 'extra 7' });
+  assert.deepEqual([await ids(`/scenarios?concerns=${nobody.id}`), await ids(`/proposals?concerns=${nobody.id}`)], [[], []]);
+});
+
+test('a gap noted on a module counts for its system', async () => {
+  const gap = (not_covered: string[]) => agent('describe_systems', { systems: [{ name: 'Loan desk', modules: [{ name: 'Lending', not_covered }] }] });
+  await gap(['Reminders']);
+  await gap(['Fines']); // A second note is added to the first.
+  for (const [kind, words] of [['system', 'Loan desk'], ['module', 'Lending']]) {
+    const { found } = await agent('find_items', { kind, words });
+    assert.equal(found[0].coverage.not_covered, 2);
+  }
+});
+
+test('what looks wrong stays marked until it changes or a person closes it', async () => {
+  const odd = { when: 'It is asked for twice', then: 'It is granted twice.', looks_wrong: 'The shop loses money', proof: 'Ask twice', sources: [{ reference: 'gift.rb:9' }] };
+  const content = draft({ title: 'A birthday present is granted', situation: 'Somebody has a birthday today.', outcome: { then: 'A present arrives by post.', proof: 'Wait', sources: [{ reference: 'gift.rb:1' }] }, variations: [odd] });
+  const scenario = await inEffect(world, agent, content); // The mark did not hold it up.
+  const wrong = async () => (await agent('find_scenarios', { looks_wrong: true })).found.map((s: any) => [s.id, s.looks_wrong.map((w: any) => w.statement)]);
+  assert.deepEqual(await wrong(), [[scenario, ['V1']]]);
+  const returns = (await agent('find_items', { kind: 'process' })).found[0];
+  assert.equal(returns.coverage.looks_wrong, 1);
+
+  // A change elsewhere in the scenario keeps the mark. A change of the statement ends it.
+  const change = async (more: Record<string, unknown>) => {
+    const proposal = await startChange('Presents');
+    await agent('draft_scenario', { proposal, scenario, ...content, ...more });
+    await agent('submit_proposal', { proposal });
+    assert.equal(await approveAll(world, proposal), 'agreed');
+    await world.person(people.Olga)(`/proposals/${proposal}/switch`, { on: true });
+  };
+  const { looks_wrong: _, ...same } = odd;
+  await change({ situation: 'Somebody had a birthday yesterday.', variations: [same] });
+  assert.deepEqual(await wrong(), [[scenario, ['V1']]]);
+  await change({ variations: [{ ...same, then: 'The second time is refused.' }] });
+  assert.deepEqual(await wrong(), []);
+
+  await agent('mark_as_wrong', { scenario, statement: 'outcome', why: 'Post is slow' });
+  const [{ looks_wrong: [{ mark }] }] = (await agent('read_scenario', { scenario })).statements;
+  const actor: Actor = { agent: 'Test agent', actsFor: people.Olga };
+  await assert.rejects(act(world.pool, actor, 'close', { mark }, (tx, e) => closeMark(tx, e, actor, { mark, note: 'x' })), /Only a person can/);
+  await world.person(people.Olga)(`/marks/${mark}/close`, { note: 'We like post' });
+  assert.deepEqual(await wrong(), []);
+  await agent('mark_as_wrong', { scenario, statement: 'outcome', why: 'Post is slow' });
+  assert.deepEqual(await wrong(), [], 'the same words do not bring it back');
+});
+
+test('a database made before the search index can be brought up to date', async () => {
+  const find = async () => (await agent('find_scenarios', { words: 'shelf' })).found;
+  const before = await find();
+  assert.ok(before.length);
+  await world.pool.query('drop view version_text; drop table version_search');
+  await upgrade(world.pool);
+  await upgrade(world.pool);
+  assert.deepEqual(await find(), before);
+});
+
+test('the database diagrams are up to date', async () => {
+  assert.equal(await describeDatabase(world.pool), await readFile(file, 'utf8'), 'Run: npm run db:diagram');
+});
+
+test('the skills name only tools that exist', async () => {
+  const client = await world.connect('PE-1');
+  const tools = (await client.listTools()).tools.map((t) => t.name);
+  const folder = new URL('../plugin/skills/', import.meta.url);
+  for (const skill of await readdir(folder)) {
+    const words = (await readFile(new URL(`${skill}/SKILL.md`, folder), 'utf8')).matchAll(/`([a-z]+_[a-z_]+)`/g);
+    for (const [, word] of words) assert.ok([...tools, ...notTools].includes(word!), `${skill} names ${word}`);
+  }
 });

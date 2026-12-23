@@ -1,6 +1,10 @@
-import { LoomError, row, rows, type Tx } from './db.ts';
-import { Editor, Graph, type Item, type ItemKind, type LinkKind } from './graph.ts';
-import { messagesAbout } from './scenarios.ts';
+import { readContract } from './contracts.ts';
+import { LoomError, rows, type Tx } from './db.ts';
+import { Editor, Graph, PAGE, type Page, type Item, type ItemKind, type LinkKind } from './graph.ts';
+import { readNeeds } from './needs.ts';
+import { delegationsAbout } from './people.ts';
+import { coverageOf, currentContents, messagesAbout, scenariosLinkedTo, type Coverage } from './scenarios.ts';
+import { readDecision } from './watch.ts';
 
 type Named = { name: string; description?: string };
 
@@ -8,7 +12,12 @@ type Named = { name: string; description?: string };
 class Report {
   added: { id: string; name: string }[] = [];
   already_there: { id: string; name: string }[] = [];
+  #items = new Set<Item>();
+  get items() {
+    return this.#items;
+  }
   note({ item, added }: { item: Item; added: boolean }) {
+    this.#items.add(item);
     (added ? this.added : this.already_there).push({ id: item.id, name: item.name });
     return item;
   }
@@ -31,21 +40,22 @@ export async function describeOrganization(
     if (t.lead) await edit.link('leads', edit.graph.find(t.lead, 'person'), team);
     for (const m of t.members ?? []) await edit.link('member_of', edit.graph.find(m, 'person'), team);
   }
-  return { ...report, gaps: edit.graph.gaps() };
+  return { ...report, gaps: edit.graph.gaps(report.items) };
 }
 
 export async function describeProducts(
   tx: Tx, event: number,
-  input: { fictional: boolean; products: (Named & { domain?: string; owners?: string[]; built_on?: string[]; sold_with?: string[] })[] },
+  input: { fictional: boolean; audiences?: Named[]; products?: (Named & { domain?: string; owners?: string[]; built_on?: string[]; sold_with?: string[] })[] },
 ) {
   const edit = await Editor.open(tx, event);
   const { graph } = edit;
   const report = new Report();
   const items = [];
-  for (const p of input.products) {
+  for (const a of input.audiences ?? []) report.note(await edit.describe('audience', a.name, { ...a, fictional: input.fictional }));
+  for (const p of input.products ?? []) {
     items.push(report.note(await edit.describe('product', p.name, { description: p.description, fictional: input.fictional })));
   }
-  for (const [i, p] of input.products.entries()) {
+  for (const [i, p] of (input.products ?? []).entries()) {
     if (p.domain) await edit.link('parent_of', graph.find(p.domain, 'domain'), items[i]);
     for (const o of p.owners ?? []) await edit.link('approves', graph.find(o, 'person', 'team'), items[i]);
     for (const b of p.built_on ?? []) await edit.link('built_on', items[i], graph.find(b, 'product'));
@@ -54,7 +64,7 @@ export async function describeProducts(
       if (!graph.from(other.id, 'sold_with').includes(items[i].id)) await edit.link('sold_with', items[i], other);
     }
   }
-  return { ...report, gaps: graph.gaps() };
+  return { ...report, gaps: graph.gaps(report.items) };
 }
 
 export type ModuleInput = Named & {
@@ -97,7 +107,7 @@ export async function describeSystems(tx: Tx, event: number, input: { systems: (
     for (const c of m.uses ?? []) await edit.link('uses', item, graph.find(c, 'contract'));
     await addUncovered(tx, event, item.id, m.not_covered);
   }
-  return { ...report, gaps: graph.gaps() };
+  return { ...report, gaps: graph.gaps(report.items) };
 }
 
 export async function describeProcess(
@@ -120,7 +130,7 @@ export async function describeProcess(
   }
   for (const p of input.serves ?? []) await edit.link('serves', process, graph.find(p, 'product'));
   await addUncovered(tx, event, process.id, input.not_covered);
-  return { ...report, gaps: graph.gaps() };
+  return { ...report, gaps: graph.gaps(report.items) };
 }
 
 async function addUncovered(tx: Tx, event: number, item: string, parts: string[] = []) {
@@ -153,13 +163,29 @@ export async function correctItem(
   return readItem(tx, item.id);
 }
 
-export async function findItems(tx: Tx, filter: { kind?: ItemKind; words?: string }) {
+export type ItemRow = ReturnType<typeof showItem> & { coverage?: Coverage };
+
+/** Names count more than descriptions, and the start of a name most. */
+export async function findItems(tx: Tx, filter: { kind?: ItemKind; words?: string; skip?: number }): Promise<Page<ItemRow>> {
   const graph = await Graph.load(tx);
   const words = filter.words?.toLowerCase().split(/\s+/).filter(Boolean) ?? [];
-  return [...graph.items.values()]
-    .filter((i) => !filter.kind || i.kind === filter.kind)
-    .filter((i) => words.every((w) => `${i.id} ${graph.fullName(i.id)} ${i.description}`.toLowerCase().includes(w)))
-    .map((i) => showItem(graph, i));
+  const text = words.join(' ');
+  const rank = (i: Item) => {
+    const name = graph.fullName(i.id).toLowerCase();
+    if (i.id.toLowerCase() === text) return 0;
+    if (i.name.toLowerCase().startsWith(text)) return 1;
+    return words.every((w) => name.includes(w)) ? 2 : 3;
+  };
+  let list = [...graph.items.values()].filter((i) => !filter.kind || i.kind === filter.kind);
+  if (words.length) {
+    list = list
+      .filter((i) => words.every((w) => `${i.id} ${graph.fullName(i.id)} ${i.description}`.toLowerCase().includes(w)))
+      .map((item) => ({ item, rank: rank(item) })).sort((a, b) => a.rank - b.rank).map((r) => r.item);
+  }
+  const skip = filter.skip ?? 0;
+  const page = list.slice(skip, skip + PAGE);
+  const coverage = await coverageOf(tx, graph, page);
+  return { total: list.length, found: page.map((i) => ({ ...showItem(graph, i), ...(coverage.has(i.id) && { coverage: coverage.get(i.id) }) })) };
 }
 
 const showItem = (graph: Graph, i: Item) => ({
@@ -170,15 +196,50 @@ const showItem = (graph: Graph, i: Item) => ({
 export async function readItem(tx: Tx, ref: string) {
   const graph = await Graph.load(tx);
   const item = graph.find(ref);
-  const links = graph.links.filter((l) => l.from_id === item.id || l.to_id === item.id);
-  const need = item.kind === 'need' ? await row(tx, 'select stakeholder, words, why from need where id = $1', [item.id]) : undefined;
+  const need = item.kind === 'need' ? (await readNeeds(tx, graph, [item.id]))[0] : undefined;
   return {
     ...showItem(graph, item),
-    ...(need && { words: need.words, why: need.why, stakeholder: graph.brief(need.stakeholder) }),
-    links: links.map((l) => ({
-      from: graph.brief(l.from_id), kind: l.kind, to: graph.brief(l.to_id),
+    ...(need && { need }),
+    ...(item.kind === 'contract' && { contract: await readContract(tx, graph, item.id) }),
+    ...(item.kind === 'decision' && { decision: await readDecision(tx, graph, item.id) }),
+    ...(item.kind === 'process' && { products_differ: await differences(tx, graph, item.id) }),
+    ...(item.kind === 'system' && { what_is_left: await whatIsLeft(tx, graph, item.id) }),
+    delegations: await delegationsAbout(tx, graph, item.id),
+    links: graph.linksOf(item.id).map((l) => ({
+      from: graph.brief(l.from_id), kind: l.label || l.kind, to: graph.brief(l.to_id),
     })),
     not_covered: (await rows(tx, 'select description from uncovered_part where item_id = $1 order by id', [item.id])).map((r) => r.description),
     messages: await messagesAbout(tx, graph, item.id),
   };
+}
+
+/** Where a process behaves differently for one of its products. */
+async function differences(tx: Tx, graph: Graph, process: string) {
+  const list = (await currentContents(tx, await scenariosLinkedTo(tx, [process], ['process']))).filter((c) => c.processes.includes(process) && !['withdrawn', 'retired'].includes(c.state));
+  return list.flatMap((c) => c.statements.filter((s) => s.product_id).map((s) => ({
+    product: graph.brief(s.product_id!), scenario: graph.brief(c.scenario_id), statement: s.key, when: s.condition, then: s.result,
+  })));
+}
+
+/** A system can be switched off once other modules deliver all of this, or it is retired. */
+async function whatIsLeft(tx: Tx, graph: Graph, system: string) {
+  const modules = graph.from(system, 'consists_of');
+  const list = (await currentContents(tx, await scenariosLinkedTo(tx, modules, ['module']))).filter((c) => c.modules.some((m) => modules.includes(m)) && ['agreed', 'in_effect'].includes(c.state));
+  const only = list.filter((c) => c.modules.every((m) => modules.includes(m)));
+  return {
+    scenarios_it_delivers: list.length, of_these_only_here: only.length, first: only.slice(0, 20).map((c) => graph.brief(c.scenario_id)),
+    contracts_others_use: modules.flatMap((m) => graph.from(m, 'exposes')).filter((c) => graph.to(c, 'uses').some((m) => !modules.includes(m))).map((c) => graph.brief(c)),
+  };
+}
+
+/** Links that say who is responsible for one particular thing, or of a kind of the company's own, which Loom only shows. */
+export async function linkItems(
+  tx: Tx, event: number, input: { from: string; to: string; kind: 'approves' | 'delivers' | 'has_stake' | 'other'; label?: string; ends?: boolean },
+) {
+  const edit = await Editor.open(tx, event);
+  const from = edit.graph.find(input.from);
+  const to = edit.graph.find(input.to);
+  if (input.ends) await edit.endLink(input.kind, from, to);
+  else await edit.link(input.kind, from, to, input.label);
+  return { from: edit.graph.brief(from.id), kind: input.label ?? input.kind, to: edit.graph.brief(to.id), ends: input.ends, gaps: edit.graph.gaps([to]) };
 }

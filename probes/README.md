@@ -25,9 +25,11 @@ All of them gave the same results on the version of 22 December 2026 (`5d55753`)
 | After 86202cf | ready | cancelled | cancelled |
 | After 593d11a | ready | cancelled | shipped |
 
+`ingestion_probe_spec.rb` checks claims of the scenarios a second agent drafted. The results are in the [comparison](../docs/ingestion.md).
+
 ## Running them
 
-Use Ruby 3.1 and a copy of Solidus 3.2.0. Replace its `Gemfile` with the one here, and put `loom_probe_spec.rb` in `core/spec`. Then, in `core`:
+Use Ruby 3.1 and a copy of Solidus 3.2.0. Replace its `Gemfile` with the one here, and put the probes in `core/spec`. Then, in `core`:
 
 ```sh
 bundle install

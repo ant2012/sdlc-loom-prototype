@@ -1,4 +1,5 @@
-// Starts the API and the MCP server on separate ports, reachable only from this computer.
+// Starts the UI with its API, and the MCP server on separate ports, reachable only from this computer.
+import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { localhostHostValidation, localhostOriginValidation } from '@modelcontextprotocol/node';
 import { apiHandler } from './api.ts';
@@ -18,9 +19,23 @@ export function serve(handle: (req: IncomingMessage, res: ServerResponse) => unk
   })));
 }
 
+const types: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css' };
+
+/** The built UI. Only the page itself and files with plain names in its asset folder. */
+async function sendUi(req: IncomingMessage, res: ServerResponse) {
+  const path = new URL(req.url!, 'http://localhost').pathname;
+  const file = path === '/' ? 'index.html' : path.match(/^\/(assets\/[\w-]+\.(js|css))$/)?.[1];
+  const content = file && (await readFile(new URL(`../ui/dist/${file}`, import.meta.url)).catch(() => undefined));
+  if (!content) return res.writeHead(404).end(file === 'index.html' ? 'The UI is not built. Run: npm run ui' : 'Not found');
+  res.writeHead(200, {
+    'content-type': types[file!.split('.').at(-1)!], 'content-security-policy': "default-src 'self'; img-src data:; frame-ancestors 'none'",
+  }).end(content);
+}
+
 if (import.meta.main) {
   const pool = openPool();
-  const api = await serve(apiHandler(pool), Number(process.env.LOOM_API_PORT ?? 4100));
+  const handleApi = apiHandler(pool);
+  const api = await serve((req, res) => (req.url!.startsWith('/api/') ? handleApi(req, res) : sendUi(req, res)), Number(process.env.LOOM_API_PORT ?? 4100));
   const mcp = await serve(mcpHandler(pool), Number(process.env.LOOM_MCP_PORT ?? 4200));
-  console.log(`API: http://127.0.0.1:${api.port}/api\nMCP: http://127.0.0.1:${mcp.port}/mcp`);
+  console.log(`UI:  http://127.0.0.1:${api.port}\nAPI: http://127.0.0.1:${api.port}/api\nMCP: http://127.0.0.1:${mcp.port}/mcp`);
 }

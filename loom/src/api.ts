@@ -5,9 +5,16 @@ import { z } from 'zod';
 import { findItems, readItem } from './company.ts';
 import { act, LoomError, read, rows, type Actor, type Tx } from './db.ts';
 import { Graph, type ItemKind } from './graph.ts';
+import { confirmContractEffect } from './contracts.ts';
+import * as delivery from './delivery.ts';
+import * as needs from './needs.ts';
+import * as people from './people.ts';
 import * as proposals from './proposals.ts';
-import { findScenarios, readScenario, who } from './scenarios.ts';
+import { closeConflict, closeMark, findScenarios, readScenario, who } from './scenarios.ts';
 import * as talk from './talk.ts';
+import { readTree } from './tree.ts';
+import * as watch from './watch.ts';
+import * as work from './work.ts';
 
 const text = z.string().trim().min(1);
 const none = z.strictObject({});
@@ -15,15 +22,26 @@ const none = z.strictObject({});
 type Get = (tx: Tx, id: string, query: Record<string, string>) => Promise<unknown>;
 type Post = { body: z.ZodType; run: (tx: Tx, event: number, actor: Actor, input: any) => Promise<unknown>; key: string };
 
+/** Where a page of a list starts. */
+const skip = (q: Record<string, string>) => {
+  const n = Number(q.skip ?? 0);
+  if (!Number.isSafeInteger(n) || n < 0) throw new LoomError('"skip" is a number, from 0.');
+  return n;
+};
+
 const gets: Record<string, Get> = {
-  '/overview': (tx) => talk.overview(tx),
-  '/items': (tx, _id, q) => findItems(tx, { kind: q.kind as ItemKind, words: q.words }),
+  '/tree': (tx, _id, q) => readTree(tx, { view: q.view, under: q.under, skip: skip(q) }),
+  '/gaps': (tx, _id, q) => talk.gaps(tx, { skip: skip(q) }),
+  '/items': (tx, _id, q) => findItems(tx, { kind: q.kind as ItemKind, words: q.words, skip: skip(q) }),
   '/items/:id': (tx, id) => readItem(tx, id),
   '/items/:id/history': history,
-  '/scenarios': (tx, _id, q) => findScenarios(tx, q),
+  '/scenarios': (tx, _id, q) => findScenarios(tx, { ...q, looks_wrong: q.looks_wrong === 'yes', skip: skip(q) }),
   '/scenarios/:id': (tx, id) => readScenario(tx, id),
-  '/proposals': (tx) => proposals.listProposals(tx),
+  '/proposals': (tx, _id, q) => proposals.listProposals(tx, { ...q, skip: skip(q) }),
   '/proposals/:id': (tx, id) => proposals.readProposal(tx, id),
+  '/points': (tx, _id, q) => watch.listPoints(tx, { concerns: q.concerns, kind: q.kind, skip: skip(q) }),
+  '/needs': (tx, _id, q) => needs.listNeeds(tx, { state: q.state, concerns: q.concerns, skip: skip(q) }),
+  '/tickets': (tx, _id, q) => work.listTickets(tx, { state: q.state, skip: skip(q) }),
   '/attention/:id': (tx, id) => talk.attention(tx, id),
 };
 
@@ -36,10 +54,33 @@ const posts: Record<string, Post> = {
   }), proposals.answerProposal),
   '/proposals/:id/not-affected': post('proposal', z.strictObject({ scenario: text }), proposals.confirmNotAffected),
   '/proposals/:id/no-overlap': post('proposal', z.strictObject({ scenario: text, other: text, reason: text }), proposals.dismissOverlap),
-  '/proposals/:id/in-effect': post('proposal', none, (tx, event, actor, i) => proposals.putIntoEffect(tx, event, actor, i.proposal)),
-  '/proposals/:id/withdraw': post('proposal', z.strictObject({ reason: text }), (tx, _event, actor, i) => proposals.withdrawProposal(tx, actor, i)),
+  '/proposals/:id/withdraw': post('proposal', z.strictObject({ reason: text }), proposals.withdrawProposal),
+  '/proposals/:id/give-up': post('proposal', z.strictObject({ reason: text }), delivery.withdrawAgreed),
+  '/proposals/:id/switch': post('proposal', z.strictObject({
+    on: z.boolean(), audience: text.optional(), scenarios: z.array(text).optional(), note: text.optional(), code_removed: z.boolean().optional(),
+  }), (tx, event, _actor, i) => delivery.recordSwitch(tx, event, i)),
+  '/proposals/:id/adopt': post('proposal', z.strictObject({ team: text }), delivery.adopt),
+  '/proposals/:id/set-aside': post('proposal', z.strictObject({ scenario: text, point: text, reason: text }), proposals.setAside),
+  '/proposals/:id/module-not-affected': post('proposal', z.strictObject({ contract: text, module: text, reason: text }), confirmContractEffect),
+  '/proposals/:id/ask': post('proposal', z.strictObject({ person: text, what: z.enum(['approval', 'opinion']) }), people.askSomeone),
+  '/proposals/:id/stop-asking': post('proposal', z.strictObject({ person: text, what: z.enum(['approval', 'opinion']) }), people.stopAsking),
+  '/proposals/:id/remind': post('proposal', none, (tx, event, _actor, i) => people.remind(tx, event, i)),
+  '/items/:id/delegate': post('item', z.strictObject({ to: text }), people.delegate),
+  '/items/:id/take-back': post('item', none, people.takeBack),
+  '/items/:id/takes-part': post('item', z.strictObject({ person: text, takes_part: z.boolean() }), people.adjust),
+  '/items/:id/leave': post('person', z.strictObject({ successor: text.optional() }), people.handOver),
+  '/needs': post('', z.strictObject({ title: text, words: text, why: text, about: text.optional(), stakeholder: text.optional() }),
+    (tx, event, actor, i) => needs.recordNeed(tx, event, { stakeholder: actor.actsFor, ...i })),
+  '/needs/:id/answer': post('need', z.strictObject({
+    answer: z.enum(['decline', 'answered_by', 'reopen']), scenario: text.optional(), reason: text.optional(),
+  }), needs.answerNeed),
+  '/decisions/:id/confirm': post('decision', z.strictObject({ note: text, revisit: text.optional(), revisit_on: z.iso.date().optional() }), watch.confirmDecision),
+  '/conflicts/:id/close': post('conflict', z.strictObject({ note: text }), closeConflict),
+  '/tickets/:id/no-scenario': post('ticket', z.strictObject({ reason: text }), work.workWithoutScenario),
+  '/notifications/:id/seen': post('notification', none, (tx, _event, actor, i) => people.markSeen(tx, actor, i.notification)),
   '/proposals/:id/opinions': post('proposal', z.strictObject({ opinion: text }), (tx, event, _actor, i) => talk.giveOpinion(tx, event, i)),
   '/items/:id/questions': post('about', z.strictObject({ question: text, to: text.optional() }), (tx, event, _actor, i) => talk.askQuestion(tx, event, i)),
+  '/marks/:id/close': post('mark', z.strictObject({ note: text }), closeMark),
   '/questions/:id/answers': post('question', z.strictObject({ answer: text }), (tx, event, _actor, i) => talk.answerQuestion(tx, event, i)),
   '/questions/:id/close': post('question', z.strictObject({
     how: z.enum(['answered', 'does_not_matter', 'moved']), note: text.optional(),
@@ -61,6 +102,8 @@ function match<T>(routes: Record<string, T>, path: string): { route: T; name: st
     return { route, name, id: decodeURIComponent(parts[wanted.indexOf(':id')] ?? '') };
   }
 }
+
+const numbered = ['question', 'mark', 'conflict', 'notification'];
 
 class NotFound extends Error {}
 
@@ -88,7 +131,7 @@ export function apiHandler(pool: pg.Pool) {
     const checked = found.route.body.safeParse(body);
     if (!checked.success) throw new LoomError(z.prettifyError(checked.error));
     const { key, run } = found.route;
-    const input = { ...(checked.data as object), [key]: key === 'question' ? Number(found.id) : found.id };
+    const input = { ...(checked.data as object), ...(key && { [key]: numbered.includes(key) ? Number(found.id) : found.id }) };
     const actor = { actsFor: String(req.headers['x-loom-person'] ?? 'nobody').toUpperCase() };
     return act(pool, actor, found.name.split('/').at(-1)!, input, (tx, event) => run(tx, event, actor, input));
   };

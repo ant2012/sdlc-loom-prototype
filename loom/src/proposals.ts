@@ -1,7 +1,11 @@
 import { each, LoomError, refusedForAgents, row, rows, type Actor, type Tx } from './db.ts';
-import { Editor, Graph, unique, type Brief } from './graph.ts';
+import { Editor, Graph, PAGE, unique, type Brief, type Page } from './graph.ts';
+import { addContractApprovers, changesIn, dropContractChange, putContractsIntoEffect, showChanges, type ContractChange } from './contracts.ts';
+import { audiencesOf, deliveryOf, rolloutOf, stepsOf } from './delivery.ts';
+import { tellStakeholders } from './needs.ts';
+import { isAsked, notify } from './people.ts';
 import {
-  addEvidence, baseOf, contents, currentContents, evidenceLevels, messagesAbout, openQuestions, showWithEvidence, who,
+  addEvidence, baseOf, contents, currentContents, evidenceLevels, findScenarios, markAsWrong, messagesAbout, openQuestions, scenariosLinkedTo, showWithEvidence, who,
   type Content, type EvidenceInput,
 } from './scenarios.ts';
 
@@ -11,20 +15,21 @@ import {
  */
 const OVERLAP = 0.55;
 
-type Proposal = {
-  id: string; scenario_kind: 'existing' | 'change'; why: string; alternatives: string; revisit: string;
+export type Proposal = {
+  id: string; scenario_kind: 'existing' | 'change' | 'rollout'; batch: boolean; rollout_of: string | null; running_rollout: 'continues' | 'ends' | null;
+  overlap: string; ends_when: string; ends_on: Date | null; revisit_on: Date | null; why: string; alternatives: string; revisit: string;
   state: 'draft' | 'open' | 'agreed' | 'withdrawn'; state_reason: string; revision: number; agent: string | null; acts_for: string;
 };
 type ProposalItem = { scenario_id: string; action: 'add' | 'change' | 'retire'; reason: string };
 /** A scenario in a proposal: what is proposed, and what counts until then. */
-type Part = ProposalItem & { draft?: Content; base?: Content };
+export type Part = ProposalItem & { draft?: Content; base?: Content };
 
 export async function loadProposal(tx: Tx, graph: Graph, ref: string): Promise<Proposal> {
   const { id } = graph.find(ref, 'proposal');
   return (await row(tx, 'select p.*, e.agent, e.acts_for from proposal p join event e on e.id = p.event_id where p.id = $1', [id]))!;
 }
 
-async function partsOf(tx: Tx, proposal: Proposal): Promise<Part[]> {
+export async function partsOf(tx: Tx, proposal: Proposal): Promise<Part[]> {
   const items = await rows<ProposalItem>(
     tx, 'select scenario_id, action, reason from proposal_item where proposal_id = $1 and dropped_event is null order by id', [proposal.id],
   );
@@ -34,10 +39,10 @@ async function partsOf(tx: Tx, proposal: Proposal): Promise<Part[]> {
   const parts: Part[] = [];
   for (const item of items) {
     const draft = item.action === 'retire' ? undefined : drafts.find((d) => d.scenario_id === item.scenario_id);
-    // Once agreed, the proposal is compared with what it replaced, not with itself.
-    const base = proposal.state === 'agreed' && draft
+    // Once decided, the proposal is compared with what it replaced, not with itself.
+    const base = proposal.state !== 'draft' && proposal.state !== 'open' && draft
       ? (draft.based_on ? (await contents(tx, 'select * from version_now where id = $1', [draft.based_on]))[0] : undefined)
-      : await baseOf(tx, item.scenario_id, proposal.scenario_kind);
+      : await baseOf(tx, item.scenario_id, proposal.scenario_kind === 'existing' ? 'existing' : 'change');
     parts.push({ ...item, draft, base });
   }
   return parts;
@@ -47,8 +52,10 @@ async function partsOf(tx: Tx, proposal: Proposal): Promise<Part[]> {
 
 type Approver = { person: Brief; because: string[] };
 
-class Approvers {
+export class Approvers {
   graph: Graph;
+  /** Those who approve as product owners. Withdrawing an agreed change needs them again. */
+  productOwners = new Set<string>();
   needed = new Map<string, string[]>();
   notified = new Map<string, string[]>();
   gaps: string[] = [];
@@ -57,15 +64,23 @@ class Approvers {
     this.graph = graph;
   }
 
-  private add(to: Map<string, string[]>, people: string[], because: string) {
+  add(to: Map<string, string[]>, people: string[], because: string) {
     for (const p of people) to.set(p, unique([...(to.get(p) ?? []), because]));
   }
 
   owners(id: string, needed: boolean, gapIfNone = true) {
-    const owners = this.graph.owners(id);
+    const owners = this.graph.accountable(id);
     const { name, kind } = this.graph.item(id);
-    this.add(needed ? this.needed : this.notified, owners, `approves the ${kind} ${name}`);
+    for (const { person, approves } of owners) {
+      this.add(needed ? this.needed : this.notified, [approves], `approves the ${kind} ${name}${this.instead(person, approves)}`);
+      if (needed) this.productOwners.add(approves);
+      if (person !== approves) this.add(this.notified, [person], `is accountable for the ${kind} ${name}`);
+    }
     if (needed && gapIfNone && !owners.length) this.gaps.push(`Nobody can approve changes to the ${kind} ${id} "${name}".`);
+  }
+
+  private instead(person: string, approves: string) {
+    return person === approves ? '' : `, delegated by ${this.graph.item(person).name}`;
   }
 
   leads(id: string, needed: boolean) {
@@ -73,9 +88,12 @@ class Approvers {
     const name = this.graph.fullName(id);
     if (needed && !teams.length) this.gaps.push(`No team is responsible for the module ${id} "${name}".`);
     for (const team of teams) {
-      const leads = this.graph.to(team, 'leads');
+      const leads = this.graph.leadsOf(team, id);
       const what = team === id ? 'which carries out manual steps' : `which delivers ${name}`;
-      this.add(needed ? this.needed : this.notified, leads, `leads ${this.graph.item(team).name}, ${what}`);
+      for (const { person, approves } of leads) {
+        this.add(needed ? this.needed : this.notified, [approves], `leads ${this.graph.item(team).name}, ${what}${this.instead(person, approves)}`);
+        if (person !== approves) this.add(this.notified, [person], `is accountable for ${this.graph.item(team).name}`);
+      }
       if (needed && !leads.length) this.gaps.push(`The team ${team} "${this.graph.item(team).name}" has no lead who could approve.`);
     }
   }
@@ -97,20 +115,24 @@ function addApprovers(to: Approvers, scenario: string, draft?: Content, base?: C
   const change = draft && base ? compare(draft, base) : undefined;
   const ownersNeeded = !change?.onlyModules;
   for (const process of both('processes')) {
-    to.owners(process, ownersNeeded);
+    // Those who share the scenario already keep what they have when another process joins or leaves.
+    const concerned = ownersNeeded && (!change?.onlyProcesses || change.onlyProcesses.includes(process));
+    to.owners(process, concerned);
     for (const product of graph.from(process, 'serves')) {
-      to.owners(product, ownersNeeded && (!change?.onlyProducts || change.onlyProducts.includes(product)));
+      to.owners(product, concerned && (!change?.onlyProducts || change.onlyProducts.includes(product)));
     }
     to.stakeholders(process);
   }
-  to.owners(scenario, ownersNeeded, false);
+  to.owners(scenario, ownersNeeded && !change?.onlyProcesses, false);
   for (const module of both('modules')) to.leads(module, true);
   for (const team of both('teams')) to.leads(team, !change?.onlyModules);
   for (const team of graph.to(scenario, 'delivers')) to.leads(team, !change?.onlyModules);
 }
 
 const statementText = (s: Content['statements'][number]) =>
-  JSON.stringify([s.condition, s.result, s.proof, s.manual, s.recheck, s.product_id]);
+  JSON.stringify([s.condition, s.result, s.proof, s.manual, s.recheck, s.product_id, day(s.expected_by)]);
+/** A date as people write it. */
+export const day = (d: Date | string | null | undefined) => (d instanceof Date ? new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10) : d ?? null);
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 
 /** What differs between two versions, as far as it decides who approves. */
@@ -121,13 +143,16 @@ function compare(draft: Content, base: Content) {
     ...draft.statements.filter((s) => !old.includes(statementText(s))),
     ...base.statements.filter((s) => !now.includes(statementText(s))),
   ];
-  const restSame = draft.title === base.title && draft.situation === base.situation && sameSet(draft.processes, base.processes)
+  const restSame = draft.title === base.title && draft.situation === base.situation
     && sameSet(draft.teams, base.teams) && sameSet(draft.refers_to, base.refers_to);
   const modulesSame = sameSet(draft.modules, base.modules);
+  const processesSame = sameSet(draft.processes, base.processes);
   return {
     changed,
-    onlyModules: restSame && !changed.length && !modulesSame,
-    onlyProducts: restSame && modulesSame && changed.length && changed.every((s) => s.product_id)
+    onlyModules: restSame && processesSame && !changed.length && !modulesSame,
+    onlyProcesses: restSame && modulesSame && !changed.length && !processesSame
+      ? unique([...draft.processes, ...base.processes]).filter((p) => !(draft.processes.includes(p) && base.processes.includes(p))) : undefined,
+    onlyProducts: restSame && processesSame && modulesSame && changed.length && changed.every((s) => s.product_id)
       ? unique(changed.map((s) => s.product_id!)) : undefined,
   };
 }
@@ -140,7 +165,7 @@ export type ImpactRow = {
   holds_up_the_proposal: boolean; confirmed_by?: Brief[]; waiting_for?: Brief[]; without_evidence?: true;
 };
 
-async function impactOf(tx: Tx, graph: Graph, proposal: Proposal, parts: Part[], all: Content[]): Promise<ImpactRow[]> {
+async function impactOf(tx: Tx, graph: Graph, proposal: Proposal, parts: Part[]): Promise<ImpactRow[]> {
   if (proposal.scenario_kind === 'existing') return [];
   const inside = parts.map((p) => p.scenario_id);
   const modules = unique(parts.flatMap((p) => [...(p.draft?.modules ?? []), ...(p.base?.modules ?? [])]));
@@ -153,8 +178,11 @@ async function impactOf(tx: Tx, graph: Graph, proposal: Proposal, parts: Part[],
   const confirmed = await rows(
     tx, 'select c.* from impact_confirmation c join impact i on i.id = c.impact_id where i.proposal_id = $1', [proposal.id],
   );
+  const candidates = await currentContents(tx, [
+    ...await scenariosLinkedTo(tx, inside, ['refers_to']), ...await scenariosLinkedTo(tx, modules, ['module']), ...given.map((g) => g.scenario_id),
+  ]);
   const result: ImpactRow[] = [];
-  for (const other of all) {
+  for (const other of candidates) {
     if (inside.includes(other.scenario_id) || !['in_effect', 'agreed', 'proposed'].includes(other.state)) continue;
     const refers = other.refers_to.filter((id) => inside.includes(id));
     const shared = other.modules.filter((m) => modules.includes(m));
@@ -192,21 +220,35 @@ async function impactOf(tx: Tx, graph: Graph, proposal: Proposal, parts: Part[],
 
 // ---- Problems ----
 
-export type Problem = { holds_up_the_proposal: boolean; about: string; text: string; can_be_set_aside?: true; other?: string };
+export type Problem = { question?: number; holds_up_the_proposal: boolean; about: string; text: string; can_be_set_aside?: true; other?: string; point?: string };
 
 async function problemsOf(
-  tx: Tx, graph: Graph, proposal: Proposal, parts: Part[], impact: ImpactRow[], gaps: string[], all: Content[],
+  tx: Tx, graph: Graph, proposal: Proposal, parts: Part[], impact: ImpactRow[], gaps: string[], changes: ContractChange[],
 ): Promise<Problem[]> {
   const problems: Problem[] = [];
   const stop = (about: string, text: string, more: Partial<Problem> = {}) => problems.push({ holds_up_the_proposal: true, about, text, ...more });
-  const point = (about: string, text: string) => problems.push({ holds_up_the_proposal: false, about, text });
+  const aside = new Set((await rows(tx, 'select scenario_id, point from point_dismissal where scenario_id = any($1)', [parts.map((p) => p.scenario_id)])).map((d) => `${d.scenario_id} ${d.point}`));
+  const point = (about: string, text: string, settled = false) => {
+    if (settled || !aside.has(`${about} ${text}`)) problems.push({ holds_up_the_proposal: false, about, text, ...(!settled && { can_be_set_aside: true, point: text }) });
+  };
 
-  if (!parts.length) stop(proposal.id, 'It contains no scenario.');
+  const steps = await stepsOf(tx, proposal.id);
+  if (proposal.scenario_kind === 'rollout') {
+    if (!steps.length) stop(proposal.id, 'It does not say which audiences get the change.');
+  } else if (!parts.length && !changes.length) stop(proposal.id, 'It contains no scenario and no contract change.');
+  if (steps.some((s) => s.audience_id || s.pilot) && !proposal.ends_when && !proposal.ends_on) {
+    stop(proposal.id, 'It is rolled out in parts, but does not say what ends the partial rollout: a date or a result.');
+  }
+  if (proposal.scenario_kind === 'change' && !proposal.running_rollout) {
+    const running = await audiencesOf(tx, parts.flatMap((p) => (p.draft && p.base?.state === 'agreed' ? [p.base.id] : [])));
+    for (const p of parts) {
+      if (p.base && running.get(p.base.id)?.on.length) stop(p.scenario_id, `Version ${p.base.number} is being rolled out. Say whether that rollout continues until this change replaces it, or ends.`);
+    }
+  }
   for (const gap of unique(gaps)) stop(proposal.id, gap);
 
-  const questions = await openQuestions(tx);
-  for (const q of questions) {
-    if (q.about === proposal.id || parts.some((p) => p.scenario_id === q.about)) stop(q.about, `Question ${q.id} is open: ${q.body}`);
+  for (const q of await openQuestions(tx, [proposal.id, ...parts.map((p) => p.scenario_id)])) {
+    stop(q.about, `Question ${q.id} is open: ${q.body}`, { question: q.id });
   }
 
   const drafts = parts.flatMap((p) => (p.draft ? [p.draft] : []));
@@ -221,39 +263,49 @@ async function problemsOf(
     if (!draft.modules.length) stop(id, 'No module delivers it.');
     if (draft.statements.some((s) => s.manual) && !draft.teams.length) stop(id, 'It has a manual step, but no team that carries it out.');
     for (const s of draft.statements) {
-      if (proposal.scenario_kind === 'change' && !s.proof) stop(id, `"${s.key}" does not say how it will be proven.`);
+      // What stays as it was is proven, or not, as before.
+      const kept = base?.statements.some((b) => b.id === s.id);
+      if (proposal.scenario_kind === 'change' && !s.proof && !kept) stop(id, `"${s.key}" does not say how it will be proven.`);
       if (proposal.scenario_kind === 'existing' && !sourced.has(s.id)) stop(id, `"${s.key}" has no reference to what it was taken from.`);
       if (s.manual && !s.recheck) point(id, `"${s.key}" is a manual step, but does not say how often it is checked again.`);
     }
+    for (const s of draft.statements) {
+      const vague = s.result.match(/\b(as expected|as usual|correctly|properly|appropriate(ly)?|as needed|if necessary|and so on|etc)\b/i)?.[0];
+      if (vague) point(id, `"${s.key}" says "${vague}". Would two people read that the same way?`);
+    }
+    if (draft.statements.length > 16) point(id, `It has ${draft.statements.length - 1} variations. Are these several situations?`);
     if (draft.statements.length === 1) point(id, 'It has no variations. Does the outcome never change?');
-    if (levels.get(draft.id) === 'contradicted') point(id, 'The latest evidence contradicts it.');
+    if (levels.get(draft.id) === 'contradicted') point(id, 'The latest evidence contradicts it.', true);
     if (proposal.state !== 'agreed' && base && draft.based_on !== base.id) {
-      point(id, `It was drafted before version ${base.number} was agreed. Check that it keeps what that version changed.`);
+      point(id, `It was drafted before version ${base.number} was agreed. Check that it keeps what that version changed.`, true);
     }
   }
 
   // Overlap with every other scenario that is agreed, in effect, or in an open proposal.
-  const others = all.filter((c) => ['in_effect', 'agreed', 'proposed'].includes(c.state));
-  const alike = await rows(
+  await tx.query("select set_config('pg_trgm.similarity_threshold', $1, true)", [String(OVERLAP)]);
+  const alike = await rows<{ a: string; b: string; version_id: number }>(
     tx,
-    `with doc as (
-       select v.id, v.scenario_id, v.title || ' ' || v.situation || ' ' || s.result as d
-       from version v join version_statement vs on vs.version_id = v.id and vs.key = 'outcome' join statement s on s.id = vs.statement_id)
-     select a.scenario_id as a, b.scenario_id as b from doc a, doc b
-     where a.id = any($1) and b.id = any($2) and a.scenario_id <> b.scenario_id and similarity(a.d, b.d) >= $3
-       and not exists (select from overlap_dismissal o
-         where o.scenario_a = least(a.scenario_id, b.scenario_id) and o.scenario_b = greatest(a.scenario_id, b.scenario_id))`,
-    [drafts.map((d) => d.id), unique([...drafts, ...others].map((d) => d.id)), OVERLAP],
+    `select mine.scenario_id as a, its.scenario_id as b, its.id as version_id
+     from version mine join version_search t on t.version_id = mine.id
+     join version_search o on o.opening % t.opening join version its on its.id = o.version_id
+     where mine.id = any($1) and mine.scenario_id <> its.scenario_id
+       and not exists (select from overlap_dismissal d
+         where d.scenario_a = least(mine.scenario_id, its.scenario_id) and d.scenario_b = greatest(mine.scenario_id, its.scenario_id))
+     order by mine.id, its.id`,
+    [drafts.map((d) => d.id)],
   );
+  const others = (await currentContents(tx, alike.map((x) => x.b))).filter((c) => ['in_effect', 'agreed', 'proposed'].includes(c.state));
   const reported = new Set<string>();
-  for (const { a, b } of alike) {
+  for (const { a, b, version_id } of alike) {
+    // Only versions that count now, or that this proposal drafts.
+    const its = [...drafts, ...others].find((d) => d.id === version_id);
+    if (!its) continue;
     const pair = [a, b].sort().join(' ');
     const mine = drafts.find((d) => d.scenario_id === a)!;
-    const its = drafts.find((d) => d.scenario_id === b) ?? others.find((d) => d.scenario_id === b)!;
     const retiring = parts.some((p) => p.scenario_id === b && p.action === 'retire');
     if (reported.has(pair) || retiring || mine.refers_to.includes(b) || its.refers_to.includes(a)) continue;
     reported.add(pair);
-    stop(a, `It may overlap with ${b} "${its.title}". Refer to it, share it, or change both.`, { can_be_set_aside: true, other: b });
+    stop(a, `It may overlap with ${b} "${its.title}". Refer to it, share it, or change both. If the overlap is not real, a person who approves can set this aside.`, { can_be_set_aside: true, other: b });
   }
 
   for (const line of impact) {
@@ -270,22 +322,43 @@ async function problemsOf(
 
 // ---- The whole picture ----
 
-export async function examine(tx: Tx, graph: Graph, proposal: Proposal) {
-  const parts = await partsOf(tx, proposal);
-  const all = await currentContents(tx);
+export async function approversOf(tx: Tx, graph: Graph, proposal: Proposal, parts: Part[], changes: ContractChange[]) {
   const approvers = new Approvers(graph);
   for (const part of parts) addApprovers(approvers, part.scenario_id, part.draft, part.base);
-  const closed = proposal.state === 'agreed' || proposal.state === 'withdrawn';
-  const impact = await impactOf(tx, graph, proposal, parts, all);
-  const problems = closed ? [] : await problemsOf(tx, graph, proposal, parts, impact, approvers.gaps, all);
+  await addContractApprovers(tx, approvers, changes);
+  if (proposal.rollout_of) {
+    // Going beyond a rollout needs the same people as the change itself.
+    const change = await loadProposal(tx, graph, proposal.rollout_of);
+    const same = await approversOf(tx, graph, change, await partsOf(tx, change), await changesIn(tx, change.id));
+    approvers.needed = same.needed;
+    approvers.notified = same.notified;
+    approvers.productOwners = same.productOwners;
+    approvers.gaps = same.gaps;
+  }
+  for (const r of await isAsked(tx, proposal.id, 'approval')) approvers.add(approvers.needed, [r.person_id], `was asked by ${graph.item(r.asked_by).name}`);
+  return approvers;
+}
 
-  const answers = await rows(
-    tx, 'select distinct on (person_id) * from approval where proposal_id = $1 order by person_id, id desc', [proposal.id],
-  );
+/** The latest answer of each person. */
+const answersTo = (tx: Tx, proposal: Proposal) =>
+  rows(tx, 'select distinct on (person_id) * from approval where proposal_id = $1 order by person_id, id desc', [proposal.id]);
+
+export async function examine(tx: Tx, graph: Graph, proposal: Proposal) {
+  const parts = await partsOf(tx, proposal);
+  const changes = await changesIn(tx, proposal.id);
+  const approvers = await approversOf(tx, graph, proposal, parts, changes);
+  const closed = proposal.state === 'agreed' || proposal.state === 'withdrawn';
+  const impact = await impactOf(tx, graph, proposal, parts);
+  const problems = closed ? [] : await problemsOf(tx, graph, proposal, parts, impact, approvers.gaps, changes);
+
+  const answers = await answersTo(tx, proposal);
   const approved = answers.filter((a) => a.answer === 'approve' && a.revision === proposal.revision);
   // An objection holds until it is taken back, also when the proposal is revised.
   const objections = answers.filter((a) => a.answer === 'object' && approvers.needed.has(a.person_id));
-  const needed = approvers.show(approvers.needed).map((a) => ({
+  // Once agreed, it shows who approved then. Who is responsible today can be someone else.
+  const asked = proposal.state !== 'agreed' ? approvers.show(approvers.needed)
+    : approved.map((a) => ({ person: graph.brief(a.person_id), because: approvers.needed.get(a.person_id) ?? ['approved it when it was agreed'] }));
+  const needed = asked.map((a) => ({
     ...a,
     answer: objections.some((o) => o.person_id === a.person.id) ? 'objected' as const
       : approved.some((o) => o.person_id === a.person.id) ? 'approved' as const : 'missing' as const,
@@ -294,13 +367,17 @@ export async function examine(tx: Tx, graph: Graph, proposal: Proposal) {
   const notified = approvers.show(approvers.notified).filter((n) => !approvers.needed.has(n.person.id));
   const can_be_agreed = proposal.state === 'open' && needed.length > 0 && needed.every((a) => a.answer === 'approved')
     && !problems.some((p) => p.holds_up_the_proposal);
-  return { parts, impact, problems, approvals: needed, notified, can_be_agreed };
+  return { parts, impact, problems, approvals: needed, notified, can_be_agreed, changes, productOwners: approvers.productOwners };
 }
 
-export async function readProposal(tx: Tx, ref: string) {
+/** With `only`, the content of just that scenario. With `brief`, no content, because a whole proposal can be too long for an agent. */
+export async function readProposal(tx: Tx, ref: string, view: { only?: string; brief?: boolean } = {}) {
   const graph = await Graph.load(tx);
   const proposal = await loadProposal(tx, graph, ref);
   const seen = await examine(tx, graph, proposal);
+  const only = view.only && graph.find(view.only, 'scenario').id;
+  if (only && !seen.parts.some((p) => p.scenario_id === only)) throw new LoomError(`${only} is not in ${proposal.id}.`);
+  const levels = await evidenceLevels(tx, seen.parts.flatMap((p) => (p.draft ? [p.draft] : [])));
   const needs = await rows(tx, 'select n.* from proposal_need p join need n on n.id = p.need_id where p.proposal_id = $1', [proposal.id]);
   const alternatives = await rows(
     tx,
@@ -310,30 +387,86 @@ export async function readProposal(tx: Tx, ref: string) {
   );
   return {
     ...graph.brief(proposal.id),
-    kind: proposal.scenario_kind, state: proposal.state, state_reason: proposal.state_reason || undefined, revision: proposal.revision,
-    why: proposal.why, rejected_alternatives: proposal.alternatives || undefined, revisit: proposal.revisit || undefined,
+    kind: proposal.scenario_kind, batch: proposal.batch || undefined, state: proposal.state, state_reason: proposal.state_reason || undefined, revision: proposal.revision,
+    why: proposal.why, rejected_alternatives: proposal.alternatives || undefined, revisit: [day(proposal.revisit_on), proposal.revisit].filter(Boolean).join(', ') || undefined,
+    ...(await rolloutOf(tx, graph, proposal)),
+    ...(seen.changes.length && { contract_changes: showChanges(graph, seen.changes) }),
+    ...(proposal.state === 'agreed' && proposal.scenario_kind === 'change' && {
+      delivery: await deliveryOf(tx, graph, seen.parts.flatMap((p) => (p.draft ? [p.draft] : []))),
+    }),
+    decisions: (await rows(tx, 'select id from decision where proposal_id = $1 order by event_id', [proposal.id])).map((d) => graph.brief(d.id)),
+    asked_for_an_opinion: (await isAsked(tx, proposal.id, 'opinion')).map((r) => graph.brief(r.person_id)),
+    tickets: await rows(tx, 'select t.id, t.title, t.url, t.state from ticket t join ticket_reference r on r.ticket_id = t.id where r.item_id = $1 order by t.id', [proposal.id]),
     by: who(graph, proposal),
     answers_needs: needs.map((n) => ({ id: n.id, words: n.words, stakeholder: graph.brief(n.stakeholder) })),
     other_proposals_for_the_same_scenarios: alternatives.map((a) => graph.brief(a.id)),
     problems: seen.problems,
     approvals: seen.approvals,
     notified: seen.notified,
-    impact: seen.impact,
-    scenarios: await each(seen.parts, async (p) => ({
+    ...(view.brief ? shortImpact(seen.impact) : { impact: seen.impact }),
+    scenarios: view.brief ? seen.parts.map((p) => ({
+      id: p.scenario_id, action: p.action, title: (p.draft ?? p.base)?.title, statements: p.draft?.statements.length,
+      evidence_level: p.draft && levels.get(p.draft.id),
+    })) : await each(seen.parts.filter((p) => !only || p.scenario_id === only), async (p) => ({
       id: p.scenario_id, action: p.action, reason: p.reason || undefined,
-      proposed: p.draft && (await showWithEvidence(tx, graph, p.draft)),
+      proposed: p.draft && { state: p.draft.state, ...(await showWithEvidence(tx, graph, p.draft)) },
       now: p.base && { version: p.base.number, state: p.base.state, ...(await showWithEvidence(tx, graph, p.base)) },
     })),
     messages: await messagesAbout(tx, graph, proposal.id),
   };
 }
 
-export async function listProposals(tx: Tx) {
+/** Scenarios that only share a module can be very many. An agent gets the rest in full, and the first of these. */
+function shortImpact(impact: ImpactRow[]) {
+  const weak = impact.filter((i) => i.answer === 'not_assessed' && !i.holds_up_the_proposal);
+  const cut = new Set(weak.slice(PAGE));
+  return {
+    impact: impact.filter((i) => !cut.has(i)),
+    ...(cut.size && { more_that_only_share_a_module: cut.size, how_to_see_them: 'find_scenarios with the module' }),
+  };
+}
+
+/** Open proposals that may concern a person or team. Some may turn out not to. */
+export async function openProposalsNear(tx: Tx, graph: Graph, id: string) {
+  const near = graph.concerns(id);
+  const scenarios = unique([...near.filter((i) => graph.item(i).kind === 'scenario'), ...await scenariosLinkedTo(tx, near, ['process', 'module', 'team'])]);
+  const people = [id, ...graph.peopleOf(id)];
+  return (await rows<{ id: string }>(
+    tx,
+    `select p.id from proposal p join event e on e.id = p.event_id
+     where p.state = 'open' and (e.acts_for = any($1)
+       or exists (select from request r where r.proposal_id = p.id and r.person_id = any($1) and r.ended_event is null)
+       or (p.rollout_of is not null) or exists (select from contract_change c where c.proposal_id = p.id and c.dropped_event is null)
+       or exists (select from proposal_item i where i.proposal_id = p.id and i.dropped_event is null and i.scenario_id = any($2))
+       or exists (select from impact i where i.proposal_id = p.id and i.scenario_id = any($2)))
+     order by p.event_id`,
+    [people, scenarios],
+  )).map((r) => r.id);
+}
+
+/** Each line is examined in full, so a page is shorter than elsewhere. */
+const PROPOSALS = 20;
+
+export async function listProposals(tx: Tx, filter: { state?: 'live' | 'closed'; words?: string; concerns?: string; skip?: number }) {
   const graph = await Graph.load(tx);
-  const list = await rows<Proposal>(
-    tx, 'select p.*, e.agent, e.acts_for from proposal p join event e on e.id = p.event_id order by p.event_id desc',
+  const values: unknown[] = [];
+  const value = (v: unknown) => `$${values.push(v)}`;
+  const where = ['true'];
+  if (filter.state) where.push(`p.state ${filter.state === 'live' ? '' : 'not '}in ('draft', 'open')`);
+  for (const word of filter.words?.split(/\s+/).filter(Boolean) ?? []) where.push(`strpos(lower(p.id || ' ' || i.name), lower(${value(word)})) > 0`);
+  if (filter.concerns) {
+    const { id } = graph.find(filter.concerns, 'person', 'team');
+    const scenarios = await scenariosLinkedTo(tx, graph.concerns(id), ['process', 'module', 'team']);
+    where.push(`(e.acts_for = ${value(id)} or exists (select from proposal_item x
+      where x.proposal_id = p.id and x.dropped_event is null and x.scenario_id = any(${value(scenarios)})))`);
+  }
+  const list = await rows<Proposal & { total: number }>(
+    tx,
+    `select p.*, e.agent, e.acts_for, count(*) over () as total from proposal p join event e on e.id = p.event_id join item i on i.id = p.id
+     where ${where.join(' and ')} order by p.event_id desc, length(p.id) desc, p.id desc limit ${PROPOSALS} offset ${value(filter.skip ?? 0)}`,
+    values,
   );
-  return each(list, async (p) => {
+  const found = await each(list, async (p) => {
     const seen = await examine(tx, graph, p);
     return {
       ...graph.brief(p.id), kind: p.scenario_kind, state: p.state, revision: p.revision, by: who(graph, p),
@@ -343,19 +476,23 @@ export async function listProposals(tx: Tx) {
       cannot_tell: seen.impact.filter((i) => i.answer === 'cannot_tell').length,
     };
   });
+  return { total: list[0]?.total ?? 0, found } satisfies Page<unknown>;
 }
 
 // ---- Drafting ----
 
 export async function startProposal(
   tx: Tx, event: number,
-  input: { title: string; kind: 'existing' | 'change'; why: string; rejected_alternatives?: string; revisit?: string; answers_needs?: string[] },
+  input: {
+    title: string; kind: 'existing' | 'change'; why: string; rejected_alternatives?: string; revisit?: string; revisit_on?: string;
+    answers_needs?: string[]; batch?: boolean;
+  },
 ) {
   const edit = await Editor.open(tx, event);
   const { id } = await edit.add('proposal', input.title);
   await tx.query(
-    'insert into proposal (id, scenario_kind, why, alternatives, revisit, event_id) values ($1, $2, $3, $4, $5, $6)',
-    [id, input.kind, input.why, input.rejected_alternatives ?? '', input.revisit ?? '', event],
+    'insert into proposal (id, scenario_kind, why, alternatives, revisit, event_id, revisit_on, batch) values ($1, $2, $3, $4, $5, $6, $7, $8)',
+    [id, input.kind, input.why, input.rejected_alternatives ?? '', input.revisit ?? '', event, input.revisit_on ?? null, input.batch ?? false],
   );
   for (const need of unique((input.answers_needs ?? []).map((n) => edit.graph.find(n, 'need').id))) {
     await tx.query('insert into proposal_need values ($1, $2, $3)', [id, need, event]);
@@ -363,7 +500,7 @@ export async function startProposal(
   return { proposal: id };
 }
 
-async function openForEditing(tx: Tx, graph: Graph, actor: Actor, ref: string) {
+export async function openForEditing(tx: Tx, graph: Graph, actor: Actor, ref: string) {
   const proposal = await loadProposal(tx, graph, ref);
   if (proposal.state === 'agreed' || proposal.state === 'withdrawn') {
     throw new LoomError(`${proposal.id} is ${proposal.state}. Start a new proposal instead.`);
@@ -374,10 +511,10 @@ async function openForEditing(tx: Tx, graph: Graph, actor: Actor, ref: string) {
   return proposal;
 }
 
-const revise = (tx: Tx, proposal: string) => tx.query('update proposal set revision = revision + 1 where id = $1', [proposal]);
+export const revise = (tx: Tx, proposal: string) => tx.query('update proposal set revision = revision + 1 where id = $1', [proposal]);
 
 export type StatementInput = {
-  then: string; proof?: string; manual?: boolean; recheck?: string; sources?: { reference: string; module?: string; observed?: string }[];
+  then: string; proof?: string; manual?: boolean; recheck?: string; expected_by?: string; looks_wrong?: string; sources?: { reference: string; module?: string; observed?: string }[];
 };
 export type DraftInput = {
   proposal: string; scenario?: string; title: string; situation: string; outcome: StatementInput;
@@ -390,6 +527,7 @@ export async function draftScenario(tx: Tx, event: number, actor: Actor, input: 
   const edit = await Editor.open(tx, event);
   const graph = edit.graph;
   const proposal = await openForEditing(tx, graph, actor, input.proposal);
+  if (proposal.scenario_kind === 'rollout') throw new LoomError(`${proposal.id} is only about the rollout of ${proposal.rollout_of}. Start another proposal to change scenarios.`);
 
   let scenario = input.scenario ? graph.find(input.scenario, 'scenario') : undefined;
   const base = scenario && (await baseOf(tx, scenario.id, proposal.scenario_kind));
@@ -428,12 +566,12 @@ export async function draftScenario(tx: Tx, event: number, actor: Actor, input: 
   if (dev) throw new LoomError(`${dev.name} is a dev team. It is found through the modules. Name only business ops teams that carry out manual steps.`);
   await link('team', teams.map((t) => t.id));
 
-  // Statements that stay the same keep their identity within the proposal, and with it their evidence.
+  // Statements that stay the same keep their identity, also from the version before, and with it their evidence.
   const earlier = await rows(
     tx,
     `select distinct s.* from statement s join version_statement vs on vs.statement_id = s.id join version v on v.id = vs.version_id
-     where v.proposal_id = $1 and v.scenario_id = $2 order by s.id`,
-    [proposal.id, scenario.id],
+     where (v.proposal_id = $1 and v.scenario_id = $2) or v.id = $3 order by s.id`,
+    [proposal.id, scenario.id, base?.id ?? null],
   );
   const evidence: EvidenceInput[] = [];
   const list = [{ when: '', ...input.outcome } as NonNullable<DraftInput['variations']>[number], ...(input.variations ?? [])];
@@ -441,13 +579,13 @@ export async function draftScenario(tx: Tx, event: number, actor: Actor, input: 
   for (const [position, s] of list.entries()) {
     const key = position ? `V${position}` : 'outcome';
     const product = s.only_for_product ? graph.find(s.only_for_product, 'product').id : null;
-    const values = [s.when, s.then, s.proof ?? '', s.manual ?? false, s.recheck ?? '', product];
+    const values = [s.when, s.then, s.proof ?? '', s.manual ?? false, s.recheck ?? '', product, s.expected_by ?? null];
     const same = earlier.find((e) => !used.has(e.id)
-      && JSON.stringify([e.condition, e.result, e.proof, e.manual, e.recheck, e.product_id]) === JSON.stringify(values));
+      && JSON.stringify([e.condition, e.result, e.proof, e.manual, e.recheck, e.product_id, day(e.expected_by)]) === JSON.stringify(values));
     const id = same?.id ?? (await row<{ id: number }>(
       tx,
-      `insert into statement (condition, result, proof, manual, recheck, product_id, event_id)
-       values ($1, $2, $3, $4, $5, $6, $7) returning id`,
+      `insert into statement (condition, result, proof, manual, recheck, product_id, expected_by, event_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8) returning id`,
       [...values, event],
     ))!.id;
     used.add(id);
@@ -457,30 +595,48 @@ export async function draftScenario(tx: Tx, event: number, actor: Actor, input: 
       evidence.push({ statement: key, kind: 'source', result: 'matches', seen_on: input.seen_on, ...source });
     }
   }
+  await tx.query('insert into version_search select * from version_text where version_id = $1', [version]);
   const [content] = await contents(tx, 'select * from version_now where id = $1', [version]);
   await addEvidence(tx, event, graph, content, evidence);
+  for (const [position, s] of list.entries()) {
+    if (s.looks_wrong) await markAsWrong(tx, event, content, position ? `V${position}` : 'outcome', s.looks_wrong);
+  }
 
   for (const body of input.questions ?? []) {
     await tx.query("insert into message (about, kind, body, event_id) values ($1, 'question', $2, $3)", [scenario.id, body, event]);
   }
   for (const question of input.settles_questions ?? []) {
-    const open = (await openQuestions(tx)).find((q) => q.id === question && q.about === scenario!.id);
+    const open = (await openQuestions(tx, [scenario.id])).find((q) => q.id === question);
     if (!open) throw new LoomError(`${scenario.id} has no open question ${question}.`);
     await tx.query("insert into question_closing (question_id, how, event_id) values ($1, 'answered_in_scenario', $2)", [question, event]);
   }
   await revise(tx, proposal.id);
-  return { scenario: scenario.id, ...(await summary(tx, proposal.id)) };
+  // Wording alone does not show an overlap, but the closest scenarios are nearly always among the first three.
+  const known = [scenario.id, ...content.refers_to];
+  const closest = base ? [] : (await findScenarios(tx, { words: `${input.title} ${input.situation} ${input.outcome.then}` })).found
+    .filter((s) => !known.includes(s.id) && s.state !== 'retired').slice(0, 3);
+  return {
+    scenario: scenario.id, ...(await summary(tx, proposal.id, scenario.id)),
+    ...(closest.length && { check_that_these_describe_something_else: closest.map((s) => ({ id: s.id, name: s.title })) }),
+  };
 }
 
 /** What the author has to know after each edit. */
-async function summary(tx: Tx, id: string) {
+export async function summary(tx: Tx, id: string, scenario?: string) {
   const graph = await Graph.load(tx);
   const proposal = await loadProposal(tx, graph, id);
   const seen = await examine(tx, graph, proposal);
+  // Open questions are only counted: repeating them after every edit would bury the rest.
+  const questions = seen.problems.filter((p) => p.question);
+  const others = seen.problems.filter((p) => !p.question);
+  const toAssess = seen.impact.filter((i) => i.answer === 'not_assessed' || i.outdated);
+  const mine = scenario ? others.filter((p) => p.about === scenario || p.other === scenario || p.about === id) : others;
   return {
-    proposal: id, state: proposal.state, revision: proposal.revision, problems: seen.problems,
+    proposal: id, state: proposal.state, revision: proposal.revision, open_questions: questions.length, problems: mine,
+    ...(mine.length < others.length && { problems_of_other_scenarios: others.length - mine.length }),
     ...(proposal.scenario_kind === 'change' && {
-      to_assess: seen.impact.filter((i) => i.answer === 'not_assessed' || i.outdated).map((i) => ({ ...i.scenario, because: i.because })),
+      to_assess: toAssess.slice(0, PAGE).map((i) => ({ ...i.scenario, because: i.because })),
+      ...(toAssess.length > PAGE && { more_to_assess: toAssess.length - PAGE }),
     }),
   };
 }
@@ -502,7 +658,9 @@ export async function proposeRetiring(tx: Tx, event: number, actor: Actor, input
   return summary(tx, proposal.id);
 }
 
-export async function dropFromProposal(tx: Tx, event: number, actor: Actor, input: { proposal: string; scenario: string }) {
+export async function dropFromProposal(tx: Tx, event: number, actor: Actor, input: { proposal: string; scenario?: string; contract?: string }) {
+  if (input.contract) return dropContractChange(tx, event, actor, { proposal: input.proposal, contract: input.contract });
+  if (!input.scenario) throw new LoomError('Name the scenario or the contract to take out.');
   const graph = await Graph.load(tx);
   const proposal = await openForEditing(tx, graph, actor, input.proposal);
   const { id } = graph.find(input.scenario, 'scenario');
@@ -515,19 +673,24 @@ export async function dropFromProposal(tx: Tx, event: number, actor: Actor, inpu
   return summary(tx, proposal.id);
 }
 
-export async function submitProposal(tx: Tx, actor: Actor, ref: string) {
+export async function submitProposal(tx: Tx, event: number, actor: Actor, ref: string) {
   const graph = await Graph.load(tx);
   const proposal = await openForEditing(tx, graph, actor, ref);
   if (proposal.state === 'open') throw new LoomError(`${proposal.id} is already open.`);
-  if (!(await partsOf(tx, proposal)).length) throw new LoomError(`${proposal.id} contains no scenario.`);
+  const seen = await examine(tx, graph, proposal);
+  if (!seen.parts.length && !seen.changes.length && proposal.scenario_kind !== 'rollout') throw new LoomError(`${proposal.id} contains no scenario and no contract change.`);
   await tx.query("update proposal set state = 'open' where id = $1", [proposal.id]);
-  return { ...(await summary(tx, proposal.id)), approvals_needed: (await examine(tx, graph, proposal)).approvals };
+  await notify(tx, event, seen.approvals.map((a) => a.person.id), proposal.id, 'It waits for your approval.');
+  await notify(tx, event, seen.notified.map((a) => a.person.id), proposal.id, 'It was proposed, and concerns you. Your approval is not needed.');
+  return { ...(await summary(tx, proposal.id)), approvals_needed: seen.approvals };
 }
 
-export async function withdrawProposal(tx: Tx, actor: Actor, input: { proposal: string; reason: string }) {
+export async function withdrawProposal(tx: Tx, event: number, actor: Actor, input: { proposal: string; reason: string }) {
   const graph = await Graph.load(tx);
   const proposal = await openForEditing(tx, graph, actor, input.proposal);
+  const seen = proposal.state === 'open' ? await examine(tx, graph, proposal) : undefined;
   await tx.query("update proposal set state = 'withdrawn', state_reason = $2 where id = $1", [proposal.id, input.reason]);
+  await notify(tx, event, seen ? [...seen.approvals, ...seen.notified].map((a) => a.person.id) : [], proposal.id, `It was withdrawn: ${input.reason}`);
   return { proposal: proposal.id, state: 'withdrawn' };
 }
 
@@ -538,7 +701,7 @@ export type Assessment = {
 export async function assessImpact(tx: Tx, event: number, input: { proposal: string; assessments: Assessment[] }) {
   const graph = await Graph.load(tx);
   const proposal = await loadProposal(tx, graph, input.proposal);
-  if (proposal.scenario_kind === 'existing') throw new LoomError('A proposal for existing behavior changes nothing, so it has no impact.');
+  if (proposal.scenario_kind !== 'change') throw new LoomError('Only a change of scenarios has an impact to assess.');
   if (!['draft', 'open'].includes(proposal.state)) throw new LoomError(`${proposal.id} is ${proposal.state}.`);
   const inside = (await partsOf(tx, proposal)).map((p) => p.scenario_id);
   for (const a of input.assessments) {
@@ -550,7 +713,7 @@ export async function assessImpact(tx: Tx, event: number, input: { proposal: str
       [proposal.id, proposal.revision, id, a.answer, a.answer === 'affected' ? a.effect : null, a.reason, event],
     );
   }
-  return { proposal: proposal.id, revision: proposal.revision, impact: (await examine(tx, graph, proposal)).impact };
+  return { proposal: proposal.id, revision: proposal.revision, ...shortImpact((await examine(tx, graph, proposal)).impact) };
 }
 
 // ---- Only people ----
@@ -620,23 +783,90 @@ export async function dismissOverlap(
   return { proposal: proposal.id, state: (await loadProposal(tx, graph, proposal.id)).state };
 }
 
+/** The people approving decide that a point about completeness is no real problem. Loom does not raise it again. */
+export async function setAside(tx: Tx, event: number, actor: Actor, input: { proposal: string; scenario: string; point: string; reason: string }) {
+  refusedForAgents(actor, 'set a point aside');
+  const graph = await Graph.load(tx);
+  const proposal = await loadProposal(tx, graph, input.proposal);
+  const seen = await requireApprover(tx, graph, actor, proposal);
+  const { id } = graph.find(input.scenario, 'scenario');
+  if (!seen.problems.some((p) => p.about === id && p.point === input.point)) throw new LoomError(`${proposal.id} has no such point about ${id}.`);
+  await tx.query('insert into point_dismissal values ($1, $2, $3, $4, $5)', [id, input.point, actor.actsFor, input.reason, event]);
+  return { proposal: proposal.id, set_aside: input.point };
+}
+
+/** Takes some scenarios out into a proposal of their own, so they can be agreed sooner. */
+export async function splitProposal(tx: Tx, event: number, actor: Actor, input: { proposal: string; scenarios: string[]; title: string }) {
+  const edit = await Editor.open(tx, event);
+  const { graph } = edit;
+  const proposal = await openForEditing(tx, graph, actor, input.proposal);
+  if (proposal.batch) throw new LoomError(`The scenarios of ${proposal.id} are a batch, so they stay together.`);
+  const parts = await partsOf(tx, proposal);
+  const wanted = unique(input.scenarios.map((s) => graph.find(s, 'scenario').id));
+  const moving = parts.filter((p) => wanted.includes(p.scenario_id));
+  if (moving.length !== wanted.length) throw new LoomError(`${proposal.id} does not contain ${wanted.filter((w) => !parts.some((p) => p.scenario_id === w)).join(', ')}.`);
+  if (moving.length === parts.length) throw new LoomError('Leave at least one scenario in the proposal.');
+  const { id } = await edit.add('proposal', input.title);
+  await tx.query(
+    `insert into proposal (id, scenario_kind, why, alternatives, revisit, revisit_on, running_rollout, ends_when, ends_on, overlap, state, event_id)
+     select $2, scenario_kind, why, alternatives, revisit, revisit_on, running_rollout, ends_when, ends_on, overlap, state, $3 from proposal where id = $1`, [proposal.id, id, event],
+  );
+  await tx.query('insert into proposal_need select $2, need_id, $3 from proposal_need where proposal_id = $1', [proposal.id, id, event]);
+  await tx.query(
+    `insert into rollout_step select $2, 1, position, audience_id, pilot, $3 from rollout_step
+     where proposal_id = $1 and revision = (select max(revision) from rollout_step where proposal_id = $1)`, [proposal.id, id, event],
+  );
+  for (const { scenario_id, action, reason, draft } of moving) {
+    await tx.query('update proposal_item set dropped_event = $3 where proposal_id = $1 and scenario_id = $2 and dropped_event is null', [proposal.id, scenario_id, event]);
+    await tx.query('insert into proposal_item (proposal_id, scenario_id, action, reason, event_id) values ($1, $2, $3, $4, $5)', [id, scenario_id, action, reason, event]);
+    if (!draft) continue;
+    const copy = (await row<{ id: number }>(
+      tx, `insert into version (scenario_id, proposal_id, based_on, title, situation, event_id)
+           select scenario_id, $2, based_on, title, situation, $3 from version where id = $1 returning id`, [draft.id, id, event],
+    ))!.id;
+    await tx.query('insert into version_link select $2, kind, item_id, position from version_link where version_id = $1', [draft.id, copy]);
+    await tx.query('insert into version_statement select $2, statement_id, key, position from version_statement where version_id = $1', [draft.id, copy]);
+    await tx.query('insert into version_search select * from version_text where version_id = $1', [copy]);
+  }
+  await revise(tx, proposal.id);
+  if (proposal.state === 'open') {
+    const seen = await examine(tx, graph, await loadProposal(tx, graph, id));
+    await notify(tx, event, seen.approvals.map((a) => a.person.id), id, `It was split off from ${proposal.id}, and waits for your approval.`);
+  }
+  return { split_off: await summary(tx, id), left: await summary(tx, proposal.id) };
+}
+
 /** The last approval, or a person removing the last problem, turns an open proposal into a decision. */
 export async function agreeWhereReady(tx: Tx, event: number) {
-  const open = await rows<{ id: string }>(tx, "select id from proposal where state = 'open' order by event_id");
+  const open = await rows<{ id: string }>(
+    tx,
+    `select id from proposal p where state = 'open'
+       and exists (select from approval a where a.proposal_id = p.id and a.revision = p.revision and a.answer = 'approve') order by event_id`,
+  );
+  let edit = await Editor.open(tx, event);
   for (const { id } of open) {
-    const edit = await Editor.open(tx, event);
     const proposal = await loadProposal(tx, edit.graph, id);
+    // Most still miss an approval, which is quick to see. Only the others are examined.
+    const approved = (await answersTo(tx, proposal)).filter((a) => a.answer === 'approve' && a.revision === proposal.revision).map((a) => a.person_id);
+    const { needed } = await approversOf(tx, edit.graph, proposal, await partsOf(tx, proposal), await changesIn(tx, id));
+    if (![...needed.keys()].every((p) => approved.includes(p))) continue;
     const seen = await examine(tx, edit.graph, proposal);
-    if (seen.can_be_agreed) await agree(edit, proposal, seen.parts);
+    if (!seen.can_be_agreed) continue;
+    await agree(edit, proposal, seen.parts);
+    await notify(tx, event, [...seen.approvals.map((a) => a.person.id), ...seen.notified.map((n) => n.person.id), proposal.acts_for].filter((p) => edit.graph.item(p).kind === 'person'), id, 'It is agreed.');
+    await tellStakeholders(tx, event, edit.graph, id, proposal.scenario_kind === 'existing' ? `${id} answers it, and it works this way already.` : `It was agreed in ${id}, and waits to be delivered.`);
+    edit = await Editor.open(tx, event);
   }
 }
 
 async function agree(edit: Editor, proposal: Proposal, parts: Part[]) {
   const { tx, event } = edit;
   const decision = await edit.add('decision', edit.graph.item(proposal.id).name);
+  const revisit = [day(proposal.revisit_on), proposal.revisit].filter(Boolean).join(', ');
   await tx.query('insert into decision values ($1, $2, $3, $4, $5, $6, $7, $8)', [
-    decision.id, proposal.id, proposal.revision, edit.graph.item(proposal.id).name, proposal.why, proposal.alternatives, proposal.revisit, event,
+    decision.id, proposal.id, proposal.revision, edit.graph.item(proposal.id).name, proposal.why, proposal.alternatives, revisit, event,
   ]);
+  await putContractsIntoEffect(tx, event, proposal.id);
   const setState = (version: number, state: string) =>
     tx.query('insert into version_state (version_id, state, event_id) values ($1, $2, $3)', [version, state, event]);
   for (const { scenario_id, draft } of parts) {
@@ -647,7 +877,8 @@ async function agree(edit: Editor, proposal: Proposal, parts: Part[]) {
     // A change waits to be delivered, next to the version in effect. Existing behavior is in effect already.
     const replaced = proposal.scenario_kind === 'existing' ? 'in_effect' : 'agreed';
     const old = await rows(tx, 'select id from version_now where scenario_id = $1 and state = $2', [scenario_id, replaced]);
-    for (const v of old) await setState(v.id, 'superseded');
+    const running = await audiencesOf(tx, old.map((v) => v.id));
+    for (const v of old) await setState(v.id, proposal.running_rollout === 'continues' && running.get(v.id)!.on.length ? 'overtaken' : 'superseded');
     await tx.query('insert into decision_version values ($1, $2, $3)', [decision.id, draft.id, next]);
     await setState(draft.id, proposal.scenario_kind === 'existing' ? 'in_effect' : 'agreed');
     await edit.correct(edit.graph.item(scenario_id), { name: draft.title });
@@ -659,25 +890,4 @@ async function agree(edit: Editor, proposal: Proposal, parts: Part[]) {
        select proposal_id from proposal_item where dropped_event is null and scenario_id = any($1))`,
     [parts.map((p) => p.scenario_id)],
   );
-}
-
-/** Records that people now get what an agreed change says. Loom only notes it, and never switches anything. */
-export async function putIntoEffect(tx: Tx, event: number, actor: Actor, ref: string) {
-  refusedForAgents(actor, 'record that a change is in effect');
-  const graph = await Graph.load(tx);
-  const proposal = await loadProposal(tx, graph, ref);
-  if (proposal.state !== 'agreed' || proposal.scenario_kind !== 'change') throw new LoomError(`${proposal.id} is not an agreed change.`);
-  const setState = (version: number, state: string) =>
-    tx.query('insert into version_state (version_id, state, event_id) values ($1, $2, $3)', [version, state, event]);
-  let changed = 0;
-  for (const { scenario_id, action, draft } of await partsOf(tx, proposal)) {
-    if (action !== 'retire' && draft?.state !== 'agreed') continue;
-    const replaced = action === 'retire' ? ['agreed', 'in_effect'] : ['in_effect'];
-    const old = await rows(tx, 'select id from version_now where scenario_id = $1 and state = any($2)', [scenario_id, replaced]);
-    for (const v of old) await setState(v.id, action === 'retire' ? 'retired' : 'superseded');
-    if (draft) await setState(draft.id, 'in_effect');
-    changed += draft ? 1 : old.length;
-  }
-  if (!changed) throw new LoomError(`Nothing in ${proposal.id} waits to come into effect.`);
-  return { proposal: proposal.id, scenarios_changed: changed };
 }

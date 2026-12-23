@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "loom": {
+      "type": "http",
+      "url": "${LOOM_URL:-http://127.0.0.1:4200/mcp}",
+      "headers": { "X-Loom-Agent": "Claude", "X-Loom-For": "${LOOM_FOR:-PE-1}" }
+    }
+  }
+}

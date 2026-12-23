@@ -79,7 +79,7 @@ export async function describeShop(world: World) {
     fictional: false, name: 'Returns', owners: ['Olga Owner'], carried_out_by: ['Warehouse'], serves: ['Web shop', 'Shop tills'],
   });
   const people: Record<string, string> = {};
-  for (const p of await agent('find_items', { kind: 'person' })) people[p.name.split(' ')[0]] = p.id;
+  for (const p of (await agent('find_items', { kind: 'person' })).found) people[p.name.split(' ')[0]] = p.id;
   return { agent, people };
 }
 

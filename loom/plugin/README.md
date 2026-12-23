@@ -1,0 +1,26 @@
+# Loom plugin for Claude Code
+
+Connects Claude Code to Loom and adds a skill for each kind of work.
+
+| Skill | Use it to |
+| --- | --- |
+| [/loom:describe](skills/describe/SKILL.md) | Describe software that exists as scenarios |
+| [/loom:propose](skills/propose/SKILL.md) | Turn a wish or an idea into a proposal |
+| [/loom:impact](skills/impact/SKILL.md) | Find the scenarios that a code change or a proposal affects |
+| [/loom:build](skills/build/SKILL.md) | Build an agreed change |
+| [/loom:prove](skills/prove/SKILL.md) | Run software before and after a change, and record the evidence |
+| [/loom:review](skills/review/SKILL.md) | See what waits for you, and prepare a decision |
+
+Approving, objecting, and confirming are done by people in the UI. No skill does it.
+
+## Using it
+
+Loom has to be [running](../README.md). In the folder of the software you work on:
+
+```sh
+LOOM_FOR=PE-4 claude --plugin-dir ~/Projects/sdlc-loom-prototype/loom/plugin
+```
+
+`LOOM_FOR` is the ID of the person or team the agent acts for. `LOOM_URL` is only needed if Loom runs elsewhere.
+
+`/loom:impact` works better with [sem](https://github.com/Ataraxy-Labs/sem) (`brew install sem-cli`), but does not need it.

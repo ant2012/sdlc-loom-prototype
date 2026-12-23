@@ -1,6 +1,6 @@
 # Loom
 
-A working Loom: database, rules, API, and MCP server. The [design](../docs/design.md) explains the model and the tools.
+A working Loom: database, rules, API, MCP server, and UI. The [architecture](../docs/architecture.md) explains how it fits together.
 
 ## Running it
 
@@ -9,15 +9,29 @@ Needs Node 24 or later and Docker.
 ```sh
 npm install
 npm run db                       # Postgres in Docker, port 5433
-npm run setup -- "Your Name"     # tables and the first person, PE-1
-npm start                        # API on port 4100, MCP on port 4200
+npm run setup -- "Your Name"     # tables and the first person, PE-1. Run it again after an update
+npm start                        # UI and API on port 4100, MCP on port 4200
 ```
 
-`npm test` runs the tests on a database of their own. `npm run check` checks the types.
+Then open http://127.0.0.1:4100. There is no login: choose at the bottom left who you are.
+
+`npm run ui:dev` serves the UI on port 4300 and reloads it on every change.
+
+After changing the tables, `npm run db:diagram` draws the [diagrams](../docs/database.md) again.
+
+`npm test` runs the tests on a database of their own. `npm run check` checks the types. `npm run test:big` fills a database with an invented large company and measures every page. With `LOOM_KEEP=1` it stays, to look at in the UI:
+
+```sh
+LOOM_DATABASE_URL=postgres://loom:loom@127.0.0.1:5433/loom_big npm start
+```
 
 `docker compose down -v` deletes everything Loom holds.
 
 ## Connecting an agent
+
+For Claude Code, use the [plugin](plugin/README.md). It connects to Loom and brings skills for describing, proposing, building, proving, and reviewing.
+
+For other agents:
 
 ```json
 {
@@ -39,11 +53,20 @@ There is no login. An agent that can run commands on this computer could also re
 
 | File | Holds |
 | --- | --- |
-| [db/schema.sql](db/schema.sql) | Tables |
+| [db](db) | Tables. [schema.sql](db/schema.sql) is the base. The other files can be run again on an existing database |
 | [src/db.ts](src/db.ts) | Transactions, who acts for whom, and the check for production data |
 | [src/graph.ts](src/graph.ts) | Items, links, and who is responsible |
 | [src/company.ts](src/company.ts) | Organization, products, systems, processes |
+| [src/tree.ts](src/tree.ts) | The company as trees |
 | [src/scenarios.ts](src/scenarios.ts) | Scenarios and evidence |
 | [src/proposals.ts](src/proposals.ts) | Proposals, approvals, impact, decisions |
-| [src/talk.ts](src/talk.ts) | Messages, user needs, overview, what needs attention |
+| [src/contracts.ts](src/contracts.ts) | Versions of contracts, and changes to them |
+| [src/people.ts](src/people.ts) | Delegating, asking, leaving, notifications |
+| [src/needs.ts](src/needs.ts) | User needs |
+| [src/delivery.ts](src/delivery.ts) | Rollout, module versions, switching on and off, giving up |
+| [src/work.ts](src/work.ts) | Tickets |
+| [src/watch.ts](src/watch.ts) | Everything Loom points out |
+| [src/talk.ts](src/talk.ts) | Messages, overview, what needs attention |
 | [src/mcp.ts](src/mcp.ts), [src/api.ts](src/api.ts) | The two ways in |
+| [plugin](plugin) | Skills and connection for Claude Code |
+| [ui](ui) | The UI, which uses only the API |

@@ -1,0 +1,101 @@
+# Runs for every pull request, and on main only for content that no pull request has tested.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A new commit in a pull request stops the run for the one before. Runs on main are never stopped.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+      checks: read
+    outputs:
+      run: ${{ steps.plan.outputs.run }}
+    steps:
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: repos/${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          run=true
+          if [ "$EVENT" = push ]; then
+            # Already tested: a merged pull request has the same files, and its last commit passed.
+            tree=$(gh api "$REPO/commits/$SHA" --jq .commit.tree.sha)
+            for head in $(gh api "$REPO/commits/$SHA/pulls" --jq '.[] | select(.merged_at) | .head.sha'); do
+              same=$(gh api "$REPO/commits/$head" --jq .commit.tree.sha)
+              passed=$(gh api "$REPO/commits/$head/check-runs?check_name=ci" --jq '[.check_runs[] | select(.conclusion == "success" and .app.slug == "github-actions")] | length')
+              if [ "$same" = "$tree" ] && [ "$passed" -gt 0 ]; then run=false; fi
+            done
+          fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+
+  loom:
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: loom
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: loom/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm run ui
+      - run: npm run db
+      - run: npm test
+
+  docs:
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Links between files
+        uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
+        with:
+          args: --offline --include-fragments --no-progress --exclude-path node_modules './**/*.md'
+      - name: Diagrams
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: "1"
+        run: |
+          echo '{"executablePath": "/usr/bin/google-chrome", "args": ["--no-sandbox"]}' > "$RUNNER_TEMP/chrome.json"
+          npm install --silent --no-save --prefix "$RUNNER_TEMP/mermaid" @mermaid-js/mermaid-cli@12.2.0
+          git grep -l '^```mermaid' -- '*.md' | while read -r file; do
+            echo "$file"
+            "$RUNNER_TEMP/mermaid/node_modules/.bin/mmdc" -q -p "$RUNNER_TEMP/chrome.json" -i "$file" -o "$RUNNER_TEMP/out.md"
+          done
+
+  # The one check that main requires.
+  ci:
+    needs: [plan, loom, docs]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - run: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') }}

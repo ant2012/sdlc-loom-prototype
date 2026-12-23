@@ -1,0 +1,61 @@
+// The company as trees. A branch is read only when someone opens it.
+import { LoomError, type Tx } from './db.ts';
+import { Graph, PAGE, unique, type Brief, type Item, type ItemKind, type Page } from './graph.ts';
+import { coverageOf, findScenarios, type Coverage } from './scenarios.ts';
+
+export type Branch = Brief & {
+  kind: ItemKind; can_open: boolean; note?: string; coverage?: Coverage; missing?: string[];
+};
+
+const views = {
+  business: ['domain', 'process', 'product'],
+  systems: ['system'],
+  people: ['team', 'person'],
+} satisfies Record<string, ItemKind[]>;
+
+/** Items that are not below another one. */
+function top(graph: Graph, view: keyof typeof views): Item[] {
+  const isTop = (i: Item) => (i.kind === 'person' ? !graph.teamsOf(i.id).length : !graph.to(i.id, 'parent_of').length);
+  return views[view].flatMap((kind) => [...graph.items.values()].filter((i) => i.kind === kind && isTop(i)));
+}
+
+const rank = (graph: Graph, id: string) => (graph.item(id).kind === 'process' ? 0 : 1);
+
+function below(graph: Graph, item: Item): string[] {
+  switch (item.kind) {
+    // Processes hold the scenarios, so they come first. A product is a leaf: its processes are in the tree already.
+    case 'domain': return graph.from(item.id, 'parent_of').toSorted((a, b) => rank(graph, a) - rank(graph, b));
+    case 'system': return graph.from(item.id, 'consists_of');
+    case 'team': return unique([...graph.to(item.id, 'leads'), ...graph.to(item.id, 'member_of')]);
+    default: return [];
+  }
+}
+
+export async function readTree(tx: Tx, input: { view?: string; under?: string; skip?: number }): Promise<Page<Branch>> {
+  const graph = await Graph.load(tx);
+  const skip = input.skip ?? 0;
+  const parent = input.under ? graph.find(input.under) : undefined;
+  if (parent?.kind === 'process' || parent?.kind === 'module') {
+    const { total, found } = await findScenarios(tx, { [parent.kind]: parent.id, skip });
+    return { total, found: found.map((s) => ({ id: s.id, name: s.title, kind: 'scenario', can_open: false, note: s.state === 'in_effect' ? undefined : s.state })) };
+  }
+  if (!parent && !(input.view! in views)) throw new LoomError(`"view" is one of: ${Object.keys(views).join(', ')}.`);
+  const list = parent ? below(graph, parent).map((id) => graph.item(id)) : top(graph, input.view as keyof typeof views);
+  const page = list.slice(skip, skip + PAGE);
+  const coverage = await coverageOf(tx, graph, page);
+  return {
+    total: list.length,
+    found: page.map((i) => {
+      const covered = coverage.get(i.id);
+      const scenarios = covered ? covered.approved + covered.waiting_for_approval : 0;
+      const missing = graph.gaps([i]).map((g) => g.missing);
+      return {
+        id: i.id, name: i.name, kind: i.kind,
+        can_open: i.kind === 'process' || i.kind === 'module' ? scenarios > 0 : below(graph, i).length > 0,
+        ...(parent?.kind === 'team' && graph.from(i.id, 'leads').includes(parent.id) && { note: 'lead' }),
+        ...(covered && { coverage: covered }),
+        ...(missing.length && { missing }),
+      };
+    }),
+  };
+}

@@ -1,7 +1,10 @@
 import { LoomError, refusedForAgents, row, rows, type Actor, type Tx } from './db.ts';
-import { Editor, Graph, unique } from './graph.ts';
-import { agreeWhereReady, examine, loadProposal } from './proposals.ts';
-import { currentContents, evidenceLevels, openQuestions, who, type EvidenceLevel } from './scenarios.ts';
+import { Graph, PAGE, unique } from './graph.ts';
+import { readNeeds } from './needs.ts';
+import { notify, readNotifications } from './people.ts';
+import { agreeWhereReady, examine, loadProposal, openProposalsNear } from './proposals.ts';
+import { coverageOf, currentContents, evidenceLevels, openQuestions, scenariosLinkedTo, who, type EvidenceLevel } from './scenarios.ts';
+import { listPoints } from './watch.ts';
 
 export async function askQuestion(tx: Tx, event: number, input: { about: string; question: string; to?: string }) {
   const graph = await Graph.load(tx);
@@ -11,6 +14,7 @@ export async function askQuestion(tx: Tx, event: number, input: { about: string;
     tx, "insert into message (about, kind, body, asked_to, event_id) values ($1, 'question', $2, $3, $4) returning id",
     [about.id, input.question, to, event],
   );
+  if (to) await notify(tx, event, graph.peopleOf(to), about.id, `You were asked: ${input.question}`);
   return { question: added!.id, about: about.id };
 }
 
@@ -44,56 +48,39 @@ export async function giveOpinion(tx: Tx, event: number, input: { proposal: stri
   return { proposal: id };
 }
 
-export async function recordNeed(tx: Tx, event: number, input: { title: string; stakeholder: string; words: string; why: string }) {
-  const edit = await Editor.open(tx, event);
-  const stakeholder = edit.graph.find(input.stakeholder, 'person', 'team');
-  const { id } = await edit.add('need', input.title);
-  await tx.query('insert into need values ($1, $2, $3, $4, $5)', [id, stakeholder.id, input.words, input.why, event]);
-  return { need: id };
-}
-
-/** User needs that no open or agreed proposal answers. Silence never declines a need. */
-async function openNeeds(tx: Tx, graph: Graph) {
-  const list = await rows(
-    tx,
-    `select n.id, n.stakeholder from need n where not exists (
-       select from proposal_need pn join proposal p on p.id = pn.proposal_id where pn.need_id = n.id and p.state in ('open', 'agreed'))
-     order by n.event_id`,
-  );
-  return list.map((n) => ({ ...graph.brief(n.id), stakeholder: graph.brief(n.stakeholder) }));
-}
-
 export async function overview(tx: Tx, actor?: Actor) {
   const graph = await Graph.load(tx);
   const count: Record<string, number> = {};
   for (const { kind } of graph.items.values()) count[kind] = (count[kind] ?? 0) + 1;
-  const scenarios = (await currentContents(tx)).filter((c) => !['withdrawn', 'retired'].includes(c.state));
+  const known = [...graph.items.values()].filter((i) => i.kind === 'scenario').map((i) => i.id);
+  const scenarios = (await currentContents(tx, known)).filter((c) => !['withdrawn', 'retired'].includes(c.state));
   const levels = await evidenceLevels(tx, scenarios);
   const by = <K extends string>(values: K[]) => values.reduce((n, v) => ({ ...n, [v]: (n[v] ?? 0) + 1 }), {} as Record<K, number>);
-  const uncovered = await rows(tx, 'select item_id, description from uncovered_part order by id');
-  const coverage = [...graph.items.values()].filter((i) => ['process', 'product', 'system', 'module'].includes(i.kind)).map((i) => {
-    const mine = scenarios.filter((c) =>
-      i.kind === 'process' ? c.processes.includes(i.id)
-        : i.kind === 'module' ? c.modules.includes(i.id)
-          : i.kind === 'system' ? c.modules.some((m) => graph.to(m, 'consists_of').includes(i.id))
-            : c.processes.some((p) => graph.from(p, 'serves').includes(i.id)));
-    return {
-      ...graph.brief(i.id), kind: i.kind,
-      approved: mine.filter((c) => c.state !== 'proposed').length,
-      waiting_for_approval: mine.filter((c) => c.state === 'proposed').length,
-      not_covered: uncovered.filter((u) => u.item_id === i.id).map((u) => u.description),
-    };
-  });
+  const gaps = graph.gaps();
+  const parts = ['product', 'process', 'system', 'module'].flatMap((kind) => [...graph.items.values()].filter((i) => i.kind === kind));
+  const shown = parts.slice(0, PAGE);
+  const covered = await coverageOf(tx, graph, shown);
+  const needs = (await readNeeds(tx, graph)).filter((n) => n.state === 'unanswered');
+  const { kinds } = await listPoints(tx, {});
   return {
     ...(actor && { you_act_for: graph.brief(actor.actsFor), as: actor.agent }),
     items: count,
     scenarios: by(scenarios.map((c) => c.state)),
     evidence: by(scenarios.map((c) => levels.get(c.id)!)) as Partial<Record<EvidenceLevel, number>>,
     open_questions: (await openQuestions(tx)).length,
-    open_needs: await openNeeds(tx, graph),
-    nobody_is_responsible: graph.gaps(),
-    coverage,
+    unanswered_needs: needs.slice(0, PAGE).map((n) => ({ id: n.id, name: n.name, stakeholder: n.stakeholder })),
+    ...(needs.length > PAGE && { more_unanswered_needs: needs.length - PAGE }),
+    pointed_out: kinds,
+    nobody_is_responsible: gaps.slice(0, PAGE),
+    ...(gaps.length > PAGE && { more_that_nobody_is_responsible_for: gaps.length - PAGE }),
+    coverage: shown.map((i) => ({ ...graph.brief(i.id), kind: i.kind, ...covered.get(i.id)! })),
+    ...(parts.length > PAGE && { more_coverage: `${parts.length - PAGE} more parts. find_items shows the coverage of each.` }),
   };
+}
+
+export async function gaps(tx: Tx, filter: { skip?: number }) {
+  const all = (await Graph.load(tx)).gaps();
+  return { total: all.length, found: all.slice(filter.skip ?? 0, (filter.skip ?? 0) + PAGE) };
 }
 
 /** What waits for a person, or for the leads of a team. */
@@ -101,19 +88,30 @@ export async function attention(tx: Tx, ref: string) {
   const graph = await Graph.load(tx);
   const me = graph.find(ref, 'person', 'team');
   const people = me.kind === 'team' ? unique([me.id, ...graph.peopleOf(me.id)]) : [me.id];
+  const near = graph.concerns(me.id);
   const mine = (id: string) => graph.owners(id).some((p) => people.includes(p));
-  const contents = (await currentContents(tx)).filter((c) => ['proposed', 'agreed', 'in_effect'].includes(c.state));
+  const contents = (await currentContents(tx, [
+    ...near.filter((i) => graph.item(i).kind === 'scenario'), ...await scenariosLinkedTo(tx, near, ['process', 'module', 'team']),
+  ])).filter((c) => ['proposed', 'agreed', 'in_effect'].includes(c.state));
   const responsible = (c: (typeof contents)[number]) =>
     mine(c.scenario_id) || c.processes.some((p) => mine(p) || graph.from(p, 'serves').some(mine))
-    || [...c.modules.flatMap((m) => graph.teamsBehind(m)), ...c.teams].some((t) => graph.to(t, 'leads').some((p) => people.includes(p)));
+    || [...c.modules.flatMap((m) => graph.teamsBehind(m)), ...c.teams].some((t) => graph.leadsOf(t).some((l) => people.includes(l.approves)));
 
-  const to_approve = [], to_confirm = [], objections = [], for_information = [];
-  for (const { id } of await rows<{ id: string }>(tx, "select id from proposal where state = 'open' order by event_id")) {
+  const asked = new Set((await rows(tx, "select proposal_id from request where person_id = any($1) and what = 'opinion' and ended_event is null", [people])).map((r) => r.proposal_id));
+  const to_approve = [], to_confirm = [], opinions = [], objections = [], for_information = [];
+  for (const id of await openProposalsNear(tx, graph, me.id)) {
     const proposal = await loadProposal(tx, graph, id);
     const seen = await examine(tx, graph, proposal);
     const line = { ...graph.brief(id), by: who(graph, proposal), in_the_way: seen.problems.filter((p) => p.holds_up_the_proposal).length };
     if (seen.approvals.some((a) => people.includes(a.person.id) && a.answer === 'missing')) to_approve.push(line);
+    else if (asked.has(id)) opinions.push(line);
     else if (seen.notified.some((n) => people.includes(n.person.id))) for_information.push(line);
+    for (const c of seen.changes) {
+      for (const u of c.users) {
+        const leads = graph.teamsBehind(u.module).flatMap((t) => graph.leadsOf(t, u.module).map((l) => l.approves));
+        if (u.answer === 'not_affected' && !u.confirmed_by && leads.some((l) => people.includes(l))) to_confirm.push({ proposal: line, contract: graph.brief(c.contract_id), module: graph.brief(u.module), reason: u.reason });
+      }
+    }
     for (const i of seen.impact) {
       if (i.waiting_for?.some((p) => people.includes(p.id))) to_confirm.push({ proposal: line, scenario: i.scenario, reason: i.reason, by: i.by });
     }
@@ -122,18 +120,20 @@ export async function attention(tx: Tx, ref: string) {
     }
   }
 
-  const levels = await evidenceLevels(tx, contents);
   const teams = me.kind === 'team' ? [me.id] : graph.teamsOf(me.id);
+  const byScenario = new Map(contents.map((c) => [c.scenario_id, c]));
   const questions = (await openQuestions(tx)).filter((q) => {
     if (q.asked_to) return people.includes(q.asked_to) || teams.includes(q.asked_to);
-    const content = contents.find((c) => c.scenario_id === q.about);
+    const content = byScenario.get(q.about);
     return content ? responsible(content) : mine(q.about);
   });
   return {
     for: graph.brief(me.id),
-    to_approve, to_confirm, objections,
+    teams: teams.map((t) => graph.brief(t)),
+    to_approve, to_confirm, asked_for_an_opinion: opinions, objections,
+    pointed_out: await listPoints(tx, { concerns: me.id }),
+    notifications: me.kind === 'person' ? await readNotifications(tx, me.id) : [],
     questions: questions.map((q) => ({ id: q.id, about: graph.brief(q.about), question: q.body, by: who(graph, q) })),
-    contradicted: contents.filter((c) => levels.get(c.id) === 'contradicted' && responsible(c)).map((c) => graph.brief(c.scenario_id)),
     teams_without_lead: teams.filter((t) => !graph.to(t, 'leads').length).map((t) => graph.brief(t)),
     for_information,
   };

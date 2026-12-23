@@ -1,0 +1,6 @@
+{
+  "name": "loom",
+  "version": "0.1.0",
+  "description": "Work with Loom: describe existing software as scenarios, propose changes, assess their impact, build and prove them, and prepare decisions.",
+  "author": { "name": "SDLC Loom Prototype" }
+}
