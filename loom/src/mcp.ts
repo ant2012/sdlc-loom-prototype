@@ -11,6 +11,7 @@ import { Graph } from './graph.ts';
 import * as needs from './needs.ts';
 import * as proposals from './proposals.ts';
 import * as scenarios from './scenarios.ts';
+import { BEST, onlySituations, shortPart, shortRow, shortScenario } from './short.ts';
 import * as talk from './talk.ts';
 import { listPoints } from './watch.ts';
 import { listSources } from './sources.ts';
@@ -38,6 +39,8 @@ const fictional = z.boolean().describe('True if these are invented and not real'
 
 const skip = z.int().min(0).optional().describe('Lists come 50 at a time, with the total. Say how many to skip to see the next ones');
 
+const inFull = (about: string) => z.boolean().optional().describe(`${about}. Rarely needed, and long`);
+
 const statement = {
   then: text('What happens, in business language'),
   proof: optional('How this will be proven. Required for a change'),
@@ -64,7 +67,7 @@ export function buildServer(pool: pg.Pool, actor: Actor) {
 
   const answer = async (run: () => Promise<unknown>) => {
     try {
-      return { content: [{ type: 'text' as const, text: JSON.stringify(await run(), null, 1) }] };
+      return { content: [{ type: 'text' as const, text: JSON.stringify(await run()) }] };
     } catch (error) {
       if (!(error instanceof LoomError)) console.error(error);
       const message = error instanceof LoomError ? error.message : 'Loom failed. Nothing was saved.';
@@ -87,19 +90,31 @@ export function buildServer(pool: pg.Pool, actor: Actor) {
   look('find_items', 'Find people, teams, products, processes, systems, modules, and other items. For products, processes, systems, and modules it shows how many scenarios describe them.', {
     kind: z.enum(itemKinds).optional(), words: optional('All of these words appear in the name or description'), skip,
   }, company.findItems);
-  look('find_scenarios', 'Find scenarios. With words, the best matches come first. Use it before drafting, to avoid describing a behavior twice.', {
+  look('find_scenarios', `Find scenarios. With words, the ${BEST} best matches come first: name a process or module as well to narrow it down. Use it before drafting, to avoid describing a behavior twice.`, {
     words: optional('Any words about the situation or outcome'), process: ref('process').optional(), product: ref('product').optional(),
     module: ref('module').optional(), state: z.enum(['proposed', 'agreed', 'in_effect', 'retired', 'withdrawn']).optional(),
     team: ref('team that delivers or carries it out').optional(),
     looks_wrong: z.boolean().optional().describe('True for only those with a statement that looks wrong'), skip,
-  }, scenarios.findScenarios);
+    in_full: inFull('Also why each statement looks wrong, and the names of processes and modules'),
+  }, async (tx, { in_full, ...filter }) => {
+    const { total, found } = await scenarios.findScenarios(tx, { ...filter, ...(filter.words && { limit: BEST }) });
+    return { total, found: in_full ? found : found.map(shortRow) };
+  });
   look('read_item', 'Read one item with its links and messages. For scenarios and proposals use their own tools.', { item: ref('item') },
     (tx, i) => company.readItem(tx, i.item));
-  look('read_scenario', 'Read one scenario: the version that counts now, evidence, open questions, earlier versions, and decisions.', { scenario: ref('scenario') },
-    (tx, i) => scenarios.readScenario(tx, i.scenario));
+  look('read_scenario', 'Read one scenario: the version that counts now, evidence, open questions, earlier versions, and decisions.', {
+    scenario: ref('scenario'), in_full: inFull('Also the content of earlier versions, and who recorded each evidence and when'),
+    only_situations: z.boolean().optional().describe('Only the situation and the cases, without what happens, to work out an answer of your own first'),
+  }, async (tx, i) => {
+    const shown = await scenarios.readScenario(tx, i.scenario);
+    if (i.only_situations) return onlySituations(shown);
+    return i.in_full ? shown : shortScenario(shown);
+  });
   look('read_proposal', 'Read a proposal: its list of scenarios, the impact on others, what is in the way, and who has approved. Name one of its scenarios to read its content next to what counts now.', {
     proposal: ref('proposal'), scenario: ref('scenario to read in full').optional(),
-  }, (tx, i) => proposals.readProposal(tx, i.proposal, i.scenario ? { only: i.scenario } : { brief: true }));
+  }, async (tx, i) => (i.scenario
+    ? shortPart(await proposals.readProposal(tx, i.proposal, { only: i.scenario }))
+    : proposals.readProposal(tx, i.proposal, { brief: true })));
   look('list_attention', 'What waits for the person or team you act for: approvals, confirmations, objections, questions, notifications, and what Loom points out to them.', {},
     (tx) => talk.attention(tx, actor.actsFor));
   look('list_points', `Everything Loom points out: drift, evidence to renew, conflicts, rollouts that differ from what was approved, tickets that do not match, needs without an answer, and more.
@@ -207,7 +222,7 @@ For a changed statement, what you leave out stays too, with its sources. If you 
     proposal: ref('proposal'), scenario: ref('scenario'), title: optional('New title'), situation: optional('New situation'),
     change: z.array(z.strictObject({
       statement: text('"outcome", "V1", "V2", and so on'), when: optional('The case'), ...statement, then: optional('What happens, in business language'),
-      looks_wrong: z.string().optional().describe('Why it looks wrong. Empty to take an earlier mark back. Leave it out to keep that'),
+      looks_wrong: z.string().optional().describe('Why it looks wrong. It replaces an earlier mark of yours, and empty takes that back. Leave it out to keep it'),
       only_for_product: optional('If only one product behaves this way'),
     })).optional(),
     add: z.array(z.strictObject({ when: text('The case'), ...statement, only_for_product: optional('If only one product behaves this way') })).optional().describe('New variations. They come last'),
@@ -269,7 +284,7 @@ Loom lists scenarios that are linked. Add any other you find: effects outside th
   }, async (tx, event, i) => {
     const graph = await Graph.load(tx);
     const content = await scenarios.contentOf(tx, graph, i.scenario, i.proposal);
-    await scenarios.addEvidence(tx, event, graph, content, i.evidence);
+    await scenarios.addEvidence(tx, event, graph, content, i.evidence, true);
     const judged = (await scenarios.judge(tx, [content])).get(content.id)!;
     return { scenario: content.scenario_id, evidence_level: judged.level, not_seen_yet: [...judged.missing, ...judged.expected, ...judged.overdue].map((s) => s.key) };
   });

@@ -310,7 +310,7 @@ export type ScenarioRow = {
 };
 
 export type ScenarioFilter = {
-  words?: string; process?: string; product?: string; module?: string; team?: string; concerns?: string; state?: string; looks_wrong?: boolean; skip?: number;
+  words?: string; process?: string; product?: string; module?: string; team?: string; concerns?: string; state?: string; looks_wrong?: boolean; skip?: number; limit?: number;
 };
 
 export async function findScenarios(tx: Tx, filter: ScenarioFilter): Promise<Page<ScenarioRow>> {
@@ -343,7 +343,7 @@ export async function findScenarios(tx: Tx, filter: ScenarioFilter): Promise<Pag
   const page = await rows<{ scenario_id: string; total: number }>(
     tx,
     `select n.scenario_id, count(*) over () as total from ${from} where ${where.join(' and ')} order by ${order}
-     limit ${PAGE} offset ${value(filter.skip ?? 0)}`,
+     limit ${value(filter.limit ?? PAGE)} offset ${value(filter.skip ?? 0)}`,
     values,
   );
   const content = new Map((await currentContents(tx, page.map((p) => p.scenario_id))).map((c) => [c.scenario_id, c]));
@@ -401,11 +401,12 @@ export async function markAsWrong(tx: Tx, event: number, content: Content, key: 
   if (!statement) {
     throw new LoomError(`${content.scenario_id} has no statement "${key}". It has: ${content.statements.map((s) => s.key).join(', ')}.`);
   }
-  // A revision repeats its marks. One is enough, and one that a person has closed does not come back with the same words.
+  // A revision repeats its marks. One is enough, and one that a person has closed does not come back with the same words. One that its author took back does.
   const known = await row(
     tx,
     `select m.id from looks_wrong m join statement s on s.id = m.statement_id
-     where m.scenario_id = $1 and s.condition = $2 and s.result = $3 and m.why = $4`,
+     where m.scenario_id = $1 and s.condition = $2 and s.result = $3 and m.why = $4
+       and not exists (select from looks_wrong_closing c join event e on e.id = c.event_id where c.mark_id = m.id and e.agent is not null)`,
     [content.scenario_id, statement.condition, statement.result, why],
   );
   if (!known) {
@@ -423,6 +424,20 @@ export async function contentOf(tx: Tx, graph: Graph, scenario: string, proposal
   return content;
 }
 
+/** An author can reword or take back a mark as long as nobody has agreed to the statement. After that, only a person decides. */
+export async function takeBackMarks(tx: Tx, event: number, actor: Actor, content: Content, statement: Statement, keep: string) {
+  const agreed = (await versionsOf(tx, content.scenario_id)).filter((v) => v.number !== null)
+    .some((v) => v.statements.some((s) => s.condition === statement.condition && s.result === statement.result));
+  const old = statement.wrong.filter((m) => m.why !== keep);
+  const others = old.filter((m) => agreed || m.acts_for !== actor.actsFor);
+  if (!keep && others.length) {
+    throw new LoomError(`The mark on "${statement.key}" stays: ${agreed ? 'the statement was agreed with it' : 'someone else made it'}. A person can say that it is meant to be so.`);
+  }
+  for (const m of old.filter((o) => !others.includes(o))) {
+    await tx.query('insert into looks_wrong_closing values ($1, $2, $3)', [m.id, keep ? 'Reworded by its author' : 'Taken back by its author', event]);
+  }
+}
+
 export async function closeMark(tx: Tx, event: number, actor: Actor, input: { mark: number; note: string }) {
   refusedForAgents(actor, 'decide that something only looks wrong');
   const open = await row(tx, 'select id from looks_wrong m where id = $1 and not exists (select from looks_wrong_closing c where c.mark_id = m.id)', [input.mark]);
@@ -436,7 +451,8 @@ export type EvidenceInput = {
   result: 'matches' | 'differs' | 'cannot_tell'; observed?: string; seen_on: string; seen_in?: string;
 };
 
-export async function addEvidence(tx: Tx, event: number, graph: Graph, content: Content, list: EvidenceInput[]) {
+/** With `again`, someone looked a second time, so a note of their own counts even if the link is known. */
+export async function addEvidence(tx: Tx, event: number, graph: Graph, content: Content, list: EvidenceInput[], again = false) {
   for (const e of list) {
     const statement = content.statements.find((s) => s.key.toLowerCase() === e.statement.toLowerCase());
     if (!statement) {
@@ -454,8 +470,8 @@ export async function addEvidence(tx: Tx, event: number, graph: Graph, content: 
     const known = await row(
       tx,
       `select id from evidence where statement_id = $1 and kind = 'source' and $2 = 'source' and reference = $3
-       and result = $4 and seen_on = $5 and for_item is not distinct from $6`,
-      [statement.id, e.kind, e.reference, e.result, e.seen_on, seenIn],
+       and result = $4 and seen_on = $5 and for_item is not distinct from $6 and ($7 = '' or observed = $7)`,
+      [statement.id, e.kind, e.reference, e.result, e.seen_on, seenIn, again ? e.observed ?? '' : ''],
     );
     if (known) continue;
     await tx.query(

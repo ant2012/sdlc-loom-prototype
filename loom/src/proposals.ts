@@ -5,7 +5,7 @@ import { audiencesOf, deliveryOf, rolloutOf, stepsOf } from './delivery.ts';
 import { tellStakeholders } from './needs.ts';
 import { isAsked, notify } from './people.ts';
 import {
-  addEvidence, baseOf, basesOf, contents, currentContents, evidenceLevels, findScenarios, markAsWrong, messagesAbout, openQuestions, scenariosLinkedTo, showWithEvidence, who,
+  addEvidence, baseOf, basesOf, contents, currentContents, evidenceLevels, findScenarios, markAsWrong, messagesAbout, openQuestions, scenariosLinkedTo, showWithEvidence, takeBackMarks, who,
   type Content, type EvidenceInput,
 } from './scenarios.ts';
 
@@ -714,12 +714,17 @@ export async function reviseStatements(tx: Tx, event: number, actor: Actor, inpu
   });
   const [after] = await contents(tx, 'select * from version_now where scenario_id = $1 and proposal_id = $2 order by id desc limit 1', [id, proposal.id]);
   await addEvidence(tx, event, graph, after, kept);
+  for (const s of now.statements) {
+    const c = changes.get(s.key);
+    if (c?.looks_wrong !== undefined && (c.then ?? s.result) === s.result && (c.when ?? s.condition) === s.condition) await takeBackMarks(tx, event, actor, now, s, c.looks_wrong);
+  }
   for (const [position, s] of statements.entries()) for (const why of s.marks) await markAsWrong(tx, event, after, position ? `V${position}` : 'outcome', why);
   // The number of sources shows the author that they were kept, so nobody sends them again.
   const read = new Map((await rows<{ statement_id: number; sources: number }>(
     tx, "select statement_id, count(*) as sources from evidence where kind = 'source' and statement_id = any($1) group by 1", [after.statements.map((s) => s.id)],
   )).map((r) => [r.statement_id, r.sources]));
-  return { ...answer, statements: after.statements.map((s) => ({ statement: s.key, ...(s.condition && { when: s.condition }), sources: read.get(s.id) ?? 0 })) };
+  // What stands in the way is looked at again, because the sources that stay were added only now.
+  return { ...answer, ...(await summary(tx, proposal.id, id)), statements: after.statements.map((s) => ({ statement: s.key, ...(s.condition && { when: s.condition }), sources: read.get(s.id) ?? 0 })) };
 }
 
 /** What the author has to know after each edit. */

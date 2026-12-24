@@ -11,8 +11,9 @@ Do this in a fresh context, not in the conversation that wrote the scenarios.
 
 ## Choose
 
-1. `find_scenarios` of the process, with `looks_wrong` first. `read_scenario` for each.
-2. Take the statements that would do most harm if they were wrong: money, goods, access to other people's data, and what cannot be undone. Take a few without a mark too, above all those that say something is refused, stopped, or fails with a message. A missing fault is harder to see than a wrong one.
+1. `find_scenarios` of the process. It names the statements that look wrong, but not why. Take some from every process you were asked about.
+2. `read_scenario` with `only_situations` for each. It leaves out what happens, so that you do not see the first answer. Read the whole scenario only when you compare.
+3. Take the statements that would do most harm if they were wrong: money, goods, access to other people's data, and what cannot be undone. Take a few without a mark too, above all those that say something is refused, stopped, or fails with a message. A missing fault is harder to see than a wrong one.
 
 ## Answer it yourself
 
@@ -28,6 +29,7 @@ For each statement:
 | --- | --- |
 | The same | `matches`, with your lines |
 | Different, and the code settles it | `differs`, with what happens instead |
+| Partly the same | `differs`, with the part that is wrong |
 | The code does not settle it | `cannot_tell`, with what is unclear |
 
 ## Settle

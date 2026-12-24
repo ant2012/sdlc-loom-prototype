@@ -115,7 +115,7 @@ One list shows everything that does not fit together, with the people who can do
 A scenario describes what the software does, also when that is a mistake. So a statement can be marked as looking wrong, with the reason.
 
 - The mark does not hold up an approval. People approve that the description is right, not that the behavior is good.
-- It stays until the statement changes, or a person says that it is meant to be like this.
+- It stays until the statement changes, or a person says that it is meant to be like this. Until people have agreed to the statement, its author can also reword the mark or take it back.
 - Agents and people see all marks with a filter on scenarios. The company page counts them.
 
 ## Agents
