@@ -14,7 +14,7 @@ The system is [Solidus](https://github.com/solidusio/solidus), an open-source on
 | Question | Result |
 | --- | --- |
 | Can an agent draft useful scenarios from code alone? | Mostly yes. It described the whole shop in 101 scenarios. Of 24 serious faults it claimed, 22 were confirmed by running the software. A wide look misses details that a narrow one finds. See [ingestion](docs/ingestion.md). |
-| Can it tell which scenarios a change affects? | Mostly yes. It found 14 of 17 affecting changes, with 6 false alarms, in a sample of 108. See the [impact test](docs/impact-test.md). |
+| Can it tell which scenarios a change affects? | Mostly yes. It found 14 of 17 affecting changes, with 6 false alarms, in a sample of 108. See the [impact test](docs/impact-test.md). In a [harder test](docs/hard-impact-test.md) for the whole shop, two runs found 28 and 26 of 29, with 5 and 4 false alarms. |
 
 ## The working Loom
 

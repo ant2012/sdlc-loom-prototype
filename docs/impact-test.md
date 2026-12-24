@@ -81,7 +81,7 @@ The [five faults](https://github.com/ant2012/sdlc-loom-prototype/blob/79854239aa
 
 ## Limits
 
-- The same agent drafted the scenarios, predicted, and judged the result. Nobody else has checked it.
+- The same agent drafted the scenarios, predicted, and judged the result. Nobody else has checked it. In the [harder test](hard-impact-test.md), a single judge missed a third of the effects, so some may be missing here too.
 - The agent may know some of these changes from its training.
 - Two more doubts got lost with the missed one (9dac52d and e3feaea). Both would have been false alarms.
 - The groups were sampled at different rates, so the totals do not describe all 857 changes.

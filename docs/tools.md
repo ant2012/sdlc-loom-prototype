@@ -1,13 +1,13 @@
 # Open-source tools for Loom
 
-Looked up and tried on 23 December 2026.
+Looked up and tried on 23 December 2026. sem and CodeGraph were tried again on 24 December, in the [harder impact test](hard-impact-test.md).
 
 ## Decided
 
 | Tool | Decision | Why |
 | --- | --- | --- |
-| [sem](https://github.com/Ataraxy-Labs/sem) | Use it when an agent reads a change | Shows which methods changed. Fast, and in Homebrew |
-| [CodeGraph](https://github.com/colbymchenry/codegraph) | Not now | Found what sem found, with more false alarms |
+| [sem](https://github.com/Ataraxy-Labs/sem) | Optional | Shows which methods changed. Fast, and in Homebrew. But agents find the affected scenarios just as well without it |
+| [CodeGraph](https://github.com/colbymchenry/codegraph) | Not now | Agents with it found no more than without |
 | [Graphify](https://github.com/Graphify-Labs/graphify), community version | Not now | Its calls found nothing that the method comparison alone did not find |
 | [pgvector](https://github.com/pgvector/pgvector) | Not now | Word search already finds nearly everything at this size |
 
@@ -29,6 +29,8 @@ For all 108 changes of the [impact test](impact-test.md): which scenarios does e
 - **No map replaces reading the change.**
 
 Calls were followed two steps back, on the code just before each change. The [scripts](https://github.com/ant2012/sdlc-loom-prototype/tree/79854239aa5a7213a2a54258189fec100a788b55/probes/tool-comparison) repeat the measurement. How much a map helps an agent explore code for drafting was not measured.
+
+This table compares the maps alone. In the [harder impact test](hard-impact-test.md), agents read 72 other changes with and without them, for the whole shop. Of 54 effects, they found 49 and 44 without a map, 46 with sem, and 42 with CodeGraph. The differences are hardly larger than between two runs of the same agent.
 
 ## Finding the same scenario in other words
 
