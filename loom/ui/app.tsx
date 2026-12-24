@@ -13,7 +13,7 @@ import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupConte
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Changed, copied, file, linkTo, Me, useApi, useKept, when } from '@/lib/api';
-import { Finder, Person } from '@/parts';
+import { Finder, Mark, Person } from '@/parts';
 import { Attention, Teams, waiting } from '@/pages/attention';
 import { Company, Thing } from '@/pages/company';
 import { Needs, Points } from '@/pages/more';
@@ -42,7 +42,7 @@ function Menu({ page, count, name, choose }: { page: string; count: number; name
   return (
     <Sidebar collapsible="icon">
       <SidebarHeader><SidebarMenu><SidebarMenuItem><SidebarMenuButton asChild size="lg"><a href="#/">
-        <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground"><svg viewBox="0 0 24 24" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M5 4v16M12 4v16M19 4v16M3 8h6M15 8h6M8 14h8" /></svg></span>
+        <Mark className="size-8! shrink-0" />
         <span className="font-mono text-base font-semibold tracking-tight">Loom</span></a></SidebarMenuButton></SidebarMenuItem></SidebarMenu></SidebarHeader>
       <SidebarContent><SidebarGroup><SidebarGroupContent><SidebarMenu className="gap-1">{nav.map(([to, label, Icon]) => {
         const here = page === to || (to === 'company' && page === 'items');

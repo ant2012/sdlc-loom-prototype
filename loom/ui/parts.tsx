@@ -26,6 +26,14 @@ import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { call, Changed, copied, linkTo, Me, useApi, useSettled, words, type Brief, type usePages } from '@/lib/api';
 
+/** The sign of Loom: two threads that run side by side and never mix. */
+export const Mark = ({ className }: { className?: string }) => (
+  <svg viewBox="0 0 24 24" className={className} aria-hidden="true">
+    <path className="fill-mark-bad" d="M0.6 3.97a3.37 3.37 0 1 1 6.74 0a3.37 3.37 0 1 1 -6.74 0ZM16.66 3.97a3.37 3.37 0 1 1 6.74 0a3.37 3.37 0 1 1 -6.74 0ZM8.63 12a3.37 3.37 0 1 1 6.74 0a3.37 3.37 0 1 1 -6.74 0ZM0.6 20.03a3.37 3.37 0 1 1 6.74 0a3.37 3.37 0 1 1 -6.74 0ZM16.66 20.03a3.37 3.37 0 1 1 6.74 0a3.37 3.37 0 1 1 -6.74 0ZM3.97 3.97L7.34 3.97A4.66 4.66 0 0 0 12 8.63L12 12L8.63 12A4.66 4.66 0 0 0 3.97 7.34ZM12 12L15.37 12A4.66 4.66 0 0 0 20.03 16.66L20.03 20.03L16.66 20.03A4.66 4.66 0 0 0 12 15.37Z" />
+    <path className="fill-mark-seen" d="M8.63 3.97a3.37 3.37 0 1 1 6.74 0a3.37 3.37 0 1 1 -6.74 0ZM0.6 12a3.37 3.37 0 1 1 6.74 0a3.37 3.37 0 1 1 -6.74 0ZM16.66 12a3.37 3.37 0 1 1 6.74 0a3.37 3.37 0 1 1 -6.74 0ZM8.63 20.03a3.37 3.37 0 1 1 6.74 0a3.37 3.37 0 1 1 -6.74 0ZM12 3.97L15.37 3.97A4.66 4.66 0 0 0 20.03 8.63L20.03 12L16.66 12A4.66 4.66 0 0 0 12 7.34ZM3.97 12L7.34 12A4.66 4.66 0 0 0 12 16.66L12 20.03L8.63 20.03A4.66 4.66 0 0 0 3.97 15.37Z" />
+  </svg>
+);
+
 // ---- Page ----
 
 export function Page({ path = [], title, tags, lead, aside, decides, children }: {
