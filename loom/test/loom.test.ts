@@ -271,9 +271,14 @@ test('an agent reads a proposal in parts, and edits do not repeat its questions'
   const full = await agent('read_proposal', { proposal, scenario: shelf.id });
   assert.equal(full.scenarios[0].proposed.statements.length, 2);
   assert.match(JSON.stringify(full.problems), /Why/);
+  const asked = async () => (await world.person(people.Olga)(`/attention/${people.Olga}`)).questions.find((q: any) => q.proposal?.id === proposal);
+  const { id } = await asked();
   await agent('withdraw_proposal', { proposal, reason: 'Only a test' });
-  const { questions } = await world.person(people.Olga)(`/attention/${people.Olga}`);
-  await world.person(people.Olga)(`/questions/${questions.at(-1).id}/close`, { how: 'does_not_matter' });
+  assert.equal(await asked(), undefined, 'conversations end with their proposal');
+  await assert.rejects(world.person(people.Olga)(`/questions/${id}/close`, { how: 'does_not_matter' }), refused(/no open question/));
+  await assert.rejects(agent('ask_question', { about: proposal, question: 'Why not?' }), refused(/is withdrawn, so its conversations are closed/));
+  await assert.rejects(agent('give_opinion', { proposal, opinion: 'A pity.' }), refused(/conversations are closed/));
+  assert.equal((await world.person(people.Olga)(`/proposals/${proposal}`)).messages[0].state, 'left_open', 'but they can still be read');
 });
 
 test('only the author changes a proposal', async () => {
@@ -296,8 +301,8 @@ test('a user need stays open until a proposal answers it', async () => {
 });
 
 test('production data is refused', async () => {
-  const { found: [shelf] } = await agent('find_scenarios', { words: 'shelf' });
-  const ask = (question: string) => agent('ask_question', { about: shelf.id, question });
+  const proposal = await startChange('Ask');
+  const ask = (question: string) => agent('ask_question', { about: proposal, question });
   await assert.rejects(ask('Why did jane.doe@gmail.com wait?'), refused(/email address/));
   await assert.rejects(ask('Card 4111 1111 1111 1111 failed'), refused(/card number/));
   await ask('Is user@example.com in the tests, at commit 6c76fc5b7f and order 1234567890123?');
@@ -337,9 +342,22 @@ test('the company can be opened as a tree', async () => {
   assert.deepEqual([before.found[0].kind, before.found[0].name, before.found[0].can_open], ['contract', 'Tree API', false], 'the contracts of a module come before its scenarios');
   assert.equal(before.found.length, before.total);
   assert.ok(before.found.slice(1).every((s: any) => s.kind === 'scenario'));
+  const way = async (path: string) => (await world.person('PE-1')(path)).above.map((i: any) => i.name);
+  assert.deepEqual(await way(`/items/${before.found[0].id}`), ['Shop', 'Payments'], 'a contract is in its module, and that in its system');
+  assert.deepEqual(await way(`/items/${shop.id}`), [], 'nothing is above a system');
+  const [returns] = await tree('view=business');
+  const [scenario] = await tree(`under=${returns.id}`);
+  assert.deepEqual(await way(`/scenarios/${scenario.id}`), [returns.name], 'without a domain, a process is at the top');
+  await agent('describe_organization', { fictional: true, domains: [{ name: 'After the sale' }] });
+  await agent('describe_process', { fictional: true, name: 'Repairs', domain: 'After the sale' });
+  const [domain] = (await tree('view=business')).filter((i: any) => i.kind === 'domain');
+  const [repairs] = await tree(`under=${domain.id}`);
+  assert.deepEqual(await way(`/items/${repairs.id}`), ['After the sale'], 'a process is in its domain');
   const people = await tree('view=people');
   assert.ok(people.some((i: any) => i.name === 'Olga Owner'), 'people without a team are at the top');
   assert.deepEqual((await tree(`under=${people.find((i: any) => i.name === 'Warehouse').id}`)).map((p: any) => [p.name, p.note]), [['Wanda Warehouse', 'lead']]);
+  const [wanda] = await tree(`under=${people.find((i: any) => i.name === 'Warehouse').id}`);
+  assert.deepEqual(await way(`/items/${wanda.id}`), ['Warehouse'], 'a person is in their team');
   await assert.rejects(tree('view=nothing'), refused(/"view" is one of/));
 });
 
@@ -516,8 +534,11 @@ test('the proposed scenarios include new versions of those in effect, one for ea
   assert.ok((await get('/scenarios')).found.filter((s: any) => s.id === one.id).every((s: any) => s.state === 'in_effect' && !s.proposal));
   const talked = async () => (await get('/scenarios?state=in_effect')).found.find((s: any) => s.id === one.id).conversations ?? { all: 0, open: 0 };
   const before = await talked();
-  await agent('ask_question', { about: one.id, question: 'Which way?' });
-  assert.deepEqual(await talked(), { all: before.all + 1, open: before.open + 1 });
+  await agent('ask_question', { about: one.id, proposal: made[0], question: 'Which way?' });
+  await agent('ask_question', { about: made[1], question: 'Why at all?' });
+  assert.deepEqual(await talked(), { all: before.all + 2, open: before.open + 2 }, 'a scenario counts what is asked about open changes to it');
+  for (const proposal of made) await agent('withdraw_proposal', { proposal, reason: 'Only a test' });
+  assert.deepEqual(await talked(), before, 'and no longer once they are closed');
 });
 
 test('each proposed version of a scenario is discussed on its own, and holds up only its proposal', async () => {
@@ -545,18 +566,24 @@ test('each proposed version of a scenario is discussed on its own, and holds up 
   assert.deepEqual((await get('/proposals?words=Go%20left')).found[0].conversations, { all: 2, open: 1 });
   assert.equal((await get('/questions')).found.find((q: any) => q.id === question).proposal.id, a);
 
-  const { question: general } = await agent('ask_question', { about: one.id, question: 'Why move at all?' });
-  assert.ok((await held(a)).includes(general) && (await held(b)).includes(general), 'one about the scenario itself holds up both');
+  await assert.rejects(agent('ask_question', { about: one.id, question: 'Why move at all?' }), refused(new RegExp(`What counts now of ${one.id} is decided. Name the proposal that you mean: .*${a}, ${b}`)));
+  const { question: general } = await agent('ask_question', { about: b, question: 'Why move at all?' });
+  assert.deepEqual([(await held(a)).includes(general), (await held(b)).includes(general)], [false, true], 'one about a proposal holds up only that');
   await assert.rejects(agent('ask_question', { about: one.id, question: 'Which?', proposal: (await agent('start_proposal', { title: 'Empty', kind: 'change', why: 'Nothing yet.' })).proposal }), refused(/has no version of/));
   const process = one.processes.split(', ')[0];
+  await assert.rejects(agent('ask_question', { about: process, question: 'Who does it?' }), refused(/not about a process/));
   const { links } = await get(`/items/${process}`);
   const above = links.find((l: any) => (l.kind === 'parent_of' && l.to.id === process) || (l.kind === 'serves' && l.from.id === process));
   const whole = above.kind === 'serves' ? above.to.id : above.from.id;
   const leaf = (await get(`/tree?under=${process}`)).found.find((s: any) => s.id === one.id).conversations;
   const inside = async (id: string) => (await get(`/items?words=${id}`)).found.find((i: any) => i.id === id).conversations;
   const [branch, top] = [await inside(process), await inside(whole)];
-  assert.ok(leaf.open >= 2 && leaf.all >= 3, 'a scenario in the tree counts all its versions');
+  assert.ok(leaf.open >= 2 && leaf.all >= 3, 'a scenario in the tree counts all open changes to it');
   assert.ok(branch.all >= leaf.all && top.all >= branch.all && top.open >= branch.open, 'and a branch what is inside');
+  const module = (await get(`/scenarios/${one.id}`)).modules[0].id;
+  const system = (await get(`/items/${module}`)).above[0].id;
+  const [part, outer] = [await inside(module), await inside(system)];
+  assert.ok(part.open >= leaf.open && outer.open >= part.open, 'also through its module and system');
   for (const q of [question, general]) await get(`/questions/${q}/close`, { how: 'does_not_matter' });
 });
 

@@ -4,7 +4,7 @@ import { rolloutPoints, unprovenAnswers, type Point } from './delivery.ts';
 import { Graph, PAGE, unique, type Page } from './graph.ts';
 import { readNeeds } from './needs.ts';
 import { day } from './proposals.ts';
-import { activeConflicts, contents, judge, peopleBehind, withTalk, type Content } from './scenarios.ts';
+import { activeConflicts, contents, judge, peopleBehind, type Content } from './scenarios.ts';
 import { ticketPoints } from './work.ts';
 
 export type Shown = { kind: string; about?: { id: string; name: string }; text: string; people: { id: string; name: string }[]; ticket?: string; conflict?: number };
@@ -127,9 +127,9 @@ export async function listDecisions(tx: Tx, filter: { skip?: number }): Promise<
      left join lateral (select * from decision_review r where r.decision_id = d.id order by id desc limit 1) r on true
      order by d.event_id desc, d.id limit ${PAGE} offset $1`, [filter.skip ?? 0],
   );
-  return { total: list[0]?.total ?? 0, found: await withTalk(tx, list.map((d) => ({
+  return { total: list[0]?.total ?? 0, found: list.map((d) => ({
     ...graph.brief(d.id), proposal: graph.brief(d.proposal_id), decided_at: d.at, still_stands: d.state === 'agreed', scenarios: d.scenarios, ...(d.due && { look_again_on: day(d.due) }),
-  }))) };
+  })) };
 }
 
 export async function readDecision(tx: Tx, graph: Graph, id: string) {

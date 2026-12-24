@@ -11,7 +11,7 @@ Goal: software that does what the agreed scenarios say, and nothing else that pe
 2. Read each of its scenarios in full, next to what counts now. Read those they refer to as well.
 3. Write a test for every statement that is new or changed, from its proof. See each one fail before you build.
 4. Build it. The statements that stay the same are the limits.
-5. If a scenario turns out to be unclear, wrong, or not possible, do not decide it in the code. Ask with `ask_question`, or prepare a new proposal, and tell the user.
+5. If a scenario turns out to be unclear, wrong, or not possible, do not decide it in the code. What was agreed can no longer be asked about: prepare a new proposal, ask there with `ask_question` what is unclear, and tell the user.
 6. When the tests pass, follow /loom:impact with the real code change. It may do more than was agreed.
 7. Follow /loom:prove, and record the evidence for the proposal.
 

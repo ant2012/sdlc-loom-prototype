@@ -45,7 +45,7 @@ A module without a team belongs to the team of its system. All others who own, d
 | --- | --- |
 | An approval is missing, or there is an objection | no |
 | Nobody can approve something the scenario depends on | no |
-| A question is open about the proposal, about a scenario in it, or about its version of one | no, but it can be closed as "does not matter" |
+| A question is open about the proposal, or about its version of a scenario | no, but it can be closed as "does not matter" |
 | No process or no module | no |
 | A manual step that no team carries out | no |
 | A change does not say how a statement will be proven | no |

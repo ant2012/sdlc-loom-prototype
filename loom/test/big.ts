@@ -63,7 +63,7 @@ insert into version_statement (version_id, statement_id, key, position)
   select v.id, s.id, case when k = 0 then 'outcome' else 'V' || k end, k
   from version v, generate_series(0, 6) k, lateral (select (v.id - 1) * 7 + k + 1 as id) s;
 insert into evidence (statement_id, kind, reference, result, seen_on, event_id) select id, 'source', 'code.rb:1', 'matches', '1', 1 from statement;
-insert into message (about, kind, body, event_id) select 'SC-B' || n * 13, 'question', 'Is this right? ' || words(n, 5), 1 from generate_series(1, 300) n;
+insert into message (about, kind, body, event_id) select 'PP-B' || 1 + n % 200, 'question', 'Is this right? ' || words(n, 5), 1 from generate_series(1, 300) n;
 insert into module_version (module_id, name, event_id) select 'MO-B' || n, 'r2', 1 from generate_series(1, 1500, 5) n;
 insert into item (id, kind, name, event_id) select 'UN-B' || n, 'need', 'Need ' || n, 1 from generate_series(1, 1000) n;
 insert into need (id, stakeholder, words, why, event_id, about) select 'UN-B' || n, 'PE-B' || n, words(n, 12), 'Invented', 1, 'BP-B' || (1 + n % 200) from generate_series(1, 1000) n;

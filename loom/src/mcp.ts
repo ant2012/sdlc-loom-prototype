@@ -343,8 +343,8 @@ Evidence belongs to a version, so it has to be renewed for every scenario that y
   change('relate_need', 'Say that a user need asks for the same as another one, contradicts another need or a scenario, or is answered by a proposal that is not agreed yet.', {
     need: ref('user need'), other: ref('other user need, scenario, or proposal'), kind: z.enum(['similar', 'contradicts', 'answered_by']), why: text('Why'),
   }, (tx, event, i) => needs.relateNeed(tx, event, actor, i));
-  change('ask_question', 'Ask about any item. An open question about a scenario holds up every proposal for it. With a proposal, the question is about the scenario as this proposal would change it, and holds up only this one.', {
-    about: ref('item'), proposal: ref('proposal whose version of the scenario you mean').optional(), question: text('The question'), to: ref('person or team who should answer').optional(),
+  change('ask_question', 'Ask about an open proposal, or about its version of a scenario. While the question is open, it holds up this proposal, and no other. What is in effect cannot be asked about: mark what looks wrong, record a need, or start a proposal.', {
+    about: ref('proposal, or scenario in one'), proposal: ref('proposal whose version of the scenario you mean. Only a scenario that is not in effect yet can go without').optional(), question: text('The question'), to: ref('person or team who should answer').optional(),
   }, talk.askQuestion);
   change('answer_question', 'Answer an open question. It stays open until a person closes it, or a revised scenario settles it.', {
     question: z.int().describe('Number of the question'), answer: text('The answer'),

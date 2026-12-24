@@ -10,7 +10,7 @@ Answers are short, because agents pay for every word they read. `read_scenario` 
 | `get_overview` | What Loom knows, what is missing, and who the agent acts for |
 | `find_items` | Find people, teams, products, processes, systems, modules, and so on, and how well they are covered |
 | `find_scenarios` | Find scenarios by words, process, product, module, team, or state. With words, the ten best matches. "Proposed" lists every version in an open proposal |
-| `read_item` | One item with its links and messages |
+| `read_item` | One item with its links |
 | `read_scenario` | One scenario with its evidence and open questions |
 | `read_proposal` | A proposal with its impact, problems, and approvals, or one of its scenarios in full |
 | `list_attention` | What waits for the person or team the agent acts for |
@@ -48,7 +48,7 @@ Answers are short, because agents pay for every word they read. `read_scenario` 
 | `mark_as_wrong` | Mark something the software does, but probably should not |
 | `record_user_need` | Record what a stakeholder asks for, in their words |
 | `relate_need` | A need is similar to another, contradicts something, or is answered by a proposal that was there first |
-| `ask_question` | Ask about anything in the model |
+| `ask_question` | Ask about an open proposal, or about its version of a scenario |
 | `answer_question` | Answer a question |
 | `give_opinion` | Give an opinion on a proposal |
 

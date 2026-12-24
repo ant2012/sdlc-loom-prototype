@@ -101,10 +101,10 @@ function Thread({ title, state, list, end, children }: { title: ReactNode; state
 const opinionsIn = (list: Message[]) => [...Map.groupBy(list.filter((m) => m.kind === 'opinion'), (m) => m.scenario?.id ?? '').values()];
 const conversations = (list: Message[]) => list.filter((m) => m.kind === 'question').length + opinionsIn(list).length;
 
-/** In a list: how many conversations an item has, highlighted while a question is open. */
+/** In a list: how many conversations there are about open changes to an item, highlighted while a question is open. */
 export function Talk({ about: { conversations: n }, inside }: { about: { conversations?: { all: number; open: number } }; inside?: boolean }) {
   if (!n) return null;
-  const text = `${many(n.all, 'conversation')}, ${n.open ? `${many(n.open, 'question')} open` : 'nothing open'}${inside ? '. Here and in everything inside' : ''}`;
+  const text = `${many(n.all, 'conversation')}, ${n.open ? `${many(n.open, 'question')} open` : 'nothing open'}. ${inside ? 'About open proposals that change something here' : 'About open proposals'}`;
   return <Tooltip><TooltipTrigger asChild><Badge variant={n.open ? 'warn' : 'quiet'}><MessagesSquare aria-hidden="true" /><span aria-hidden="true">{n.all}</span><span className="sr-only">{text}</span></Badge></TooltipTrigger><TooltipContent>{text}</TooltipContent></Tooltip>;
 }
 
@@ -113,22 +113,23 @@ export const ToConversations = ({ list }: { list: Message[] }) => (list.length ?
   <Button variant="link" size="sm" className="h-auto p-0 text-link" onClick={() => document.getElementById('conversations')?.scrollIntoView({ behavior: 'smooth' })}>
     <MessagesSquare />{many(conversations(list), 'conversation')}</Button>) : null);
 
-/** With `proposal`, about a scenario as this proposal would change it. */
-export function Messages({ list, about, proposal, done }: { list: Message[]; about: string; proposal?: string; done: () => void }) {
+/** About a proposal, or with `proposal` about a scenario as it would change it. They end with the proposal. After that, they are only to read. */
+export function Messages({ list, about, proposal, closed, done }: { list: Message[]; about: string; proposal?: string; closed?: boolean; done: () => void }) {
+  if (closed && !list.length) return null;
   const whole = about.startsWith('PP-');
   // On the page of a proposal, those about one of its versions say which.
   const on = (m: Message) => whole && m.scenario && <> about <a className="text-link underline-offset-4 hover:underline" href={versionOf(m.scenario.id, about)}>{m.scenario.name}</a></>;
   const questions = list.filter((m) => m.kind === 'question');
   const open = questions.filter((q) => q.state === 'open');
   return (
-    <div id="conversations" className="scroll-mt-20"><Section title="Conversations" count={conversations(list)}>
+    <div id="conversations" className="scroll-mt-20"><Section title={closed ? 'Conversations before the decision' : 'Conversations'} count={closed ? undefined : conversations(list)}>
       <First list={[...open, ...questions.filter((q) => q.state !== 'open')]} n={4}>{(some: Message[]) => some.map((q) => {
         const answers = list.filter((m) => m.reply_to === q.id);
         return (
           <Thread key={q.id} title={<>Question{on(q)}{answers.length > 0 && `, ${many(answers.length, 'answer')}`}</>} state={q.state} list={[q, ...answers]}
             end={q.state !== 'open' && (
               <div className="grid gap-2">
-                <Marker variant="separator" className="text-xs"><MarkerContent className="shrink! text-balance">Closed as {words(q.state!)}{q.closed_by && ` by ${q.closed_by.name}`}{q.closed_at && `, ${when(q.closed_at)}`}</MarkerContent></Marker>
+                <Marker variant="separator" className="text-xs"><MarkerContent className="shrink! text-balance">{q.state === 'left_open' ? 'Left open when the proposal was closed' : `Closed as ${words(q.state!)}`}{q.closed_by && ` by ${q.closed_by.name}`}{q.closed_at && `, ${when(q.closed_at)}`}</MarkerContent></Marker>
                 {q.note && <Marker className="justify-center text-xs"><MarkerContent className="max-w-prose text-center text-balance"><Linked>{q.note}</Linked></MarkerContent></Marker>}</div>)}>
             {q.state === 'open' && <>
               <Write label="Answer" path={`/questions/${q.id}/answers`} field="answer" done={done} />
@@ -143,14 +144,14 @@ export function Messages({ list, about, proposal, done }: { list: Message[]; abo
         const of = some[0]!.proposal?.id ?? about;
         return (
           <Thread key={some[0]!.id} title={<>{many(some.length, 'opinion')}{on(some[0]!)}</>} list={some}>
-            {of.startsWith('PP-') && <Write label="Say what you think" path={`/proposals/${of}/opinions`} field="opinion" body={{ scenario: some[0]!.scenario?.id }} done={done} />}</Thread>
+            {!closed && of.startsWith('PP-') && <Write label="Say what you think" path={`/proposals/${of}/opinions`} field="opinion" body={{ scenario: some[0]!.scenario?.id }} done={done} />}</Thread>
         );
       })}
-      <Buttons>
+      {!closed && <Buttons>
         <Action icon={CircleQuestionMark} label="Ask a question" path={`/items/${about}/questions`} body={{ proposal }} reason="question" required done={done}
-          about={proposal ? `About this version only. While the question is open, it holds up ${proposal}, and no other proposal.` : about.startsWith('SC-') ? 'About the scenario itself. While the question is open, it holds up every proposal for it. To ask about a proposed version, open that version.' : undefined} />
+          about={proposal ? `About this version only. While the question is open, it holds up ${proposal}, and no other proposal.` : 'While the question is open, it holds up this proposal.'} />
         {proposal && !opinionsIn(list).length && <Action icon={MessageCircle} label="Say what you think" path={`/proposals/${proposal}/opinions`} body={{ scenario: about }} reason="opinion" required done={done} />}
-      </Buttons>
+      </Buttons>}
     </Section></div>
   );
 }

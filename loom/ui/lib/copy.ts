@@ -63,5 +63,6 @@ export async function answerFrom(files: Files, path: string): Promise<any> {
     found = found.filter((x) => has(`${x.id} ${x.name} ${name === 'items' ? x.description ?? '' : ''}`)).map((x) => ({ x, n: rank(x) })).toSorted((a, b) => (name === 'items' ? a.n - b.n : 0)).map((r) => r.x);
   }
   const skip = Number(q.skip ?? 0);
-  return { ...more, total: found.length, found: found.slice(skip, skip + 50) };
+  // The API has shorter pages of proposals, see PROPOSALS there.
+  return { ...more, total: found.length, found: found.slice(skip, skip + (name === 'proposals' ? 20 : 50)) };
 }

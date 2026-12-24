@@ -62,7 +62,7 @@ export function Proposal({ id }: { id: string }) {
       const waits = p.scenarios.some((s: any) => (s.action === 'retire' ? s.now : ['agreed', 'overtaken', 'switched_off'].includes(s.proposed.state)));
       const mine = p.approvals.find((a: any) => a.person.id === me);
       return (
-        <Page path={[<a href="#/proposals">Proposals</a>, p.id]} title={p.name} decides
+        <Page path={[{ name: 'Proposals', to: '#/proposals' }, { name: p.id, id: p.id }]} title={p.name} decides
           tags={<><State value={p.state} /><Badge variant="quiet"><Glyph is={stateIcons[p.kind]} className="text-current" />{kinds[p.kind]}</Badge><span className="text-muted-foreground">revision {p.revision}, by {p.by}</span><ToConversations list={p.messages} /></>}
           lead={<div className="grid gap-2"><p><Linked>{p.why}</Linked></p>
             {p.goes_beyond_the_rollout_of && <Said label="Goes beyond the rollout of"><Ref to={p.goes_beyond_the_rollout_of} /></Said>}
@@ -97,7 +97,7 @@ export function Proposal({ id }: { id: string }) {
           })}</div></Section>}
           {p.delivery?.length > 0 && <Delivery list={p.delivery} proposal={p.id} done={done} />}
           {p.kind === 'change' && p.scenarios.length > 0 && <Impact p={p} me={me} done={done} />}
-          <Messages list={p.messages} about={p.id} done={done} />
+          <Messages list={p.messages} about={p.id} closed={!['draft', 'open'].includes(p.state)} done={done} />
         </Page>
       );
     }}</Loaded>

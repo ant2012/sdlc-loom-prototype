@@ -247,8 +247,7 @@ async function problemsOf(
   for (const gap of unique(gaps)) stop(proposal.id, gap);
 
   for (const q of await openQuestions(tx, [proposal.id, ...parts.map((p) => p.scenario_id)])) {
-    // One about the version of another proposal does not concern this one.
-    if (q.proposal_id && q.proposal_id !== proposal.id) continue;
+    if (q.about !== proposal.id && q.proposal_id !== proposal.id) continue;
     stop(q.about, `Question ${q.id} is open: ${q.body}`, { question: q.id });
   }
 
@@ -659,7 +658,7 @@ export async function draftScenario(tx: Tx, event: number, actor: Actor, input: 
     await tx.query("insert into message (about, proposal_id, kind, body, event_id) values ($1, $2, 'question', $3, $4)", [scenario.id, proposal.id, body, event]);
   }
   for (const question of input.settles_questions ?? []) {
-    const open = (await openQuestions(tx, [scenario.id])).find((q) => q.id === question && [null, proposal.id].includes(q.proposal_id));
+    const open = (await openQuestions(tx, [scenario.id])).find((q) => q.id === question && q.proposal_id === proposal.id);
     if (!open) throw new LoomError(`${scenario.id} has no open question ${question}.`);
     await tx.query("insert into question_closing (question_id, how, event_id) values ($1, 'answered_in_scenario', $2)", [question, event]);
   }

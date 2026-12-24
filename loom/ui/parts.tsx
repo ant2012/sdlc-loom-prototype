@@ -1,18 +1,19 @@
 // Loom's own pieces, made of the components of shadcn/ui.
-import { useContext, useEffect, useState, type ReactNode } from 'react';
-import { CalendarIcon, ChevronsUpDown, CircleAlert, Info, SearchIcon, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { Fragment, useContext, useEffect, useState, type ReactNode } from 'react';
+import { CalendarIcon, ChevronsUpDown, CircleAlert, Info, MoreHorizontal, SearchIcon, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { cn } from 'cn';
 import { toast } from 'sonner';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Avatar as Round, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
-import { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb';
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb';
 import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { Card, CardContent } from '@/components/ui/card';
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from '@/components/ui/command';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Empty, EmptyDescription, EmptyHeader } from '@/components/ui/empty';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
@@ -40,15 +41,40 @@ export const Mark = ({ className }: { className?: string }) => (
 
 // ---- Page ----
 
+/** One step of the way to a page. The last one is the page itself, and has no address. */
+export type Step = { name: string; to?: string; id?: string };
+export const companyStep: Step = { name: 'Company', to: '#/company' };
+/** The way to an item through the company, as the trees show it. */
+export const wayTo = (above: Brief[], id: string): Step[] => [companyStep, ...above.map((a) => ({ ...a, to: linkTo(a.id) })), { name: id, id }];
+
+/** The whole way. On a small screen, only its start, the step above, and the page. The rest opens from the dots. */
+function Crumbs({ path }: { path: Step[] }) {
+  const inside = path.slice(1, -2);
+  const link = (s: Step) => <BreadcrumbLink href={s.to} className="flex items-center gap-1.5">{s.id && <Glyph is={iconOf(s.id)} />}{s.name}</BreadcrumbLink>;
+  return (
+    <Breadcrumb><BreadcrumbList>{path.map((s, n) => (
+      <Fragment key={n}>
+        {n > 0 && <BreadcrumbSeparator className={cn(inside.includes(s) && 'max-md:hidden')} />}
+        {n === path.length - 1 ? <BreadcrumbItem><BreadcrumbPage className={cn('flex items-center gap-1.5', s.id && 'font-mono text-xs')}>{s.id && <Glyph is={iconOf(s.id)} />}{s.name}</BreadcrumbPage></BreadcrumbItem>
+          : <BreadcrumbItem className={cn(inside.includes(s) && 'max-md:hidden')}>{link(s)}</BreadcrumbItem>}
+        {n === 0 && inside.length > 0 && <>
+          <BreadcrumbSeparator className="md:hidden" />
+          <BreadcrumbItem className="md:hidden"><DropdownMenu>
+            <DropdownMenuTrigger asChild><Button variant="ghost" size="icon-sm" aria-label={`Show ${inside.map((i) => i.name).join(', ')}`}><MoreHorizontal aria-hidden="true" /></Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-auto">{inside.map((i) => <DropdownMenuItem key={i.to} asChild><a href={i.to}>{i.id && <Glyph is={iconOf(i.id)} />}{i.name}</a></DropdownMenuItem>)}</DropdownMenuContent>
+          </DropdownMenu></BreadcrumbItem></>}
+      </Fragment>
+    ))}</BreadcrumbList></Breadcrumb>
+  );
+}
+
 export function Page({ path = [], title, tags, lead, aside, decides, wide, children }: {
-  path?: ReactNode[]; title: string; tags?: ReactNode; lead?: ReactNode; aside?: ReactNode; decides?: boolean; wide?: ReactNode; children: ReactNode;
+  path?: Step[]; title: string; tags?: ReactNode; lead?: ReactNode; aside?: ReactNode; decides?: boolean; wide?: ReactNode; children: ReactNode;
 }) {
   return (
     <div className="grid grid-cols-1 gap-7">
       <header className="grid grid-cols-1 gap-3">
-        {path.length > 0 && <Breadcrumb><BreadcrumbList>{path.map((p, n) => (
-          <BreadcrumbItem key={n}>{n > 0 && <BreadcrumbSeparator className="[&>svg]:size-3.5" />}{n === path.length - 1 ? <BreadcrumbPage className="flex items-center gap-1.5 font-mono text-xs">{typeof p === 'string' && <Glyph is={iconOf(p)} />}{p}</BreadcrumbPage> : p}</BreadcrumbItem>
-        ))}</BreadcrumbList></Breadcrumb>}
+        {path.length > 0 && <Crumbs path={path} />}
         <h1 className="max-w-3xl font-mono text-2xl leading-tight font-semibold tracking-tighter text-balance md:text-[1.7rem]">{title}</h1>
         {tags && <Tags>{tags}</Tags>}
         {lead && <div className="max-w-[72ch] text-base text-muted-foreground">{lead}</div>}
