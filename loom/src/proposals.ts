@@ -608,6 +608,9 @@ export async function draftScenario(tx: Tx, event: number, actor: Actor, input: 
     await tx.query('insert into version_statement values ($1, $2, $3, $4)', [version, id, key, position]);
     for (const source of s.sources ?? []) {
       if (!input.seen_on) throw new LoomError('Say in "seen_on" which version of the software the sources belong to.');
+      if (!proposal.source_base && /^[^:\s]+#L\d/.test(source.reference)) {
+        throw new LoomError(`"${source.reference}" is only a path, and ${proposal.id} has no source_base. Send the whole link, to a fixed version.`);
+      }
       const reference = proposal.source_base && !source.reference.includes('://') ? proposal.source_base + source.reference.replace(/^\//, '') : source.reference;
       evidence.push({ statement: key, kind: 'source', result: 'matches', seen_on: input.seen_on, ...source, reference });
     }
@@ -712,7 +715,11 @@ export async function reviseStatements(tx: Tx, event: number, actor: Actor, inpu
   const [after] = await contents(tx, 'select * from version_now where scenario_id = $1 and proposal_id = $2 order by id desc limit 1', [id, proposal.id]);
   await addEvidence(tx, event, graph, after, kept);
   for (const [position, s] of statements.entries()) for (const why of s.marks) await markAsWrong(tx, event, after, position ? `V${position}` : 'outcome', why);
-  return { ...answer, statements: after.statements.map((s) => ({ statement: s.key, ...(s.condition && { when: s.condition }) })) };
+  // The number of sources shows the author that they were kept, so nobody sends them again.
+  const read = new Map((await rows<{ statement_id: number; sources: number }>(
+    tx, "select statement_id, count(*) as sources from evidence where kind = 'source' and statement_id = any($1) group by 1", [after.statements.map((s) => s.id)],
+  )).map((r) => [r.statement_id, r.sources]));
+  return { ...answer, statements: after.statements.map((s) => ({ statement: s.key, ...(s.condition && { when: s.condition }), sources: read.get(s.id) ?? 0 })) };
 }
 
 /** What the author has to know after each edit. */

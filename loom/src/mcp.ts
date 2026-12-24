@@ -203,7 +203,7 @@ Leave out "scenario" for a new one. The answer lists what still stands in the wa
     checked: checkedCases,
   }, (tx, event, i) => proposals.draftScenario(tx, event, actor, i));
   change('revise_statements', `Change, add, or remove single statements of a scenario, in the proposal that adds it or in a new one. Everything you do not name stays as it is.
-For a changed statement, what you leave out stays too, with its sources. Evidence from running it does not: record it again.`, {
+For a changed statement, what you leave out stays too, with its sources. If you name sources, they replace the earlier ones when the words change, and are added to them when the words stay. Evidence from running it does not stay when the words change: record it again.`, {
     proposal: ref('proposal'), scenario: ref('scenario'), title: optional('New title'), situation: optional('New situation'),
     change: z.array(z.strictObject({
       statement: text('"outcome", "V1", "V2", and so on'), when: optional('The case'), ...statement, then: optional('What happens, in business language'),

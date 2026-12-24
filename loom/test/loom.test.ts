@@ -371,6 +371,8 @@ test('existing behavior is not submitted before every kind of case was looked fo
   const shown = await agent('read_scenario', { scenario });
   assert.deepEqual(shown.checked, checked);
   assert.deepEqual(shown.statements[0].evidence.map((e: any) => e.reference), ['https://example.org/v1/app/lamp.rb#L5', 'https://example.org/other.rb']);
+  const { proposal: bare } = await agent('start_proposal', { title: 'Describe buoys', kind: 'existing', why: 'x' });
+  await assert.rejects(agent('draft_scenario', { proposal: bare, ...lamp }), refused(/whole link/));
   await agent('submit_proposal', { proposal });
   await assert.rejects(agent('draft_scenario', { proposal, ...lamp, title: 'Another lamp' }), refused(/checked/));
 
@@ -489,7 +491,8 @@ test('single statements can be changed without sending the whole scenario', asyn
   const evidence = ['V1', 'V2'].map((statement) => ({ statement, kind: 'run', reference: 'a check', result: 'matches', seen_on: '3.2.0' }));
   await agent('record_evidence', { scenario, proposal, evidence });
 
-  await agent('revise_statements', { proposal, scenario, change: [{ statement: 'v1', then: 'Clerk one looks for it twice.' }] });
+  const answer = await agent('revise_statements', { proposal, scenario, change: [{ statement: 'v1', then: 'Clerk one looks for it twice.' }] });
+  assert.equal(answer.statements.find((s: any) => s.statement === 'V1').sources, 1);
   const now = await shown();
   assert.deepEqual([now.V1.when, now.V1.then], ['Parcel one is lost', 'Clerk one looks for it twice.']);
   assert.deepEqual(now.V1.evidence.map((e: any) => [e.kind, e.reference]), [['source', 'parcel.rb:one']], 'sources stay, runs do not');
