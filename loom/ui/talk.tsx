@@ -1,6 +1,6 @@
 // Conversations about an item: each question with its answers, and what people think of a proposal.
 import { useContext, useState, type ReactNode } from 'react';
-import { Bot, MessagesSquare, Send } from 'lucide-react';
+import { Bot, CircleQuestionMark, MessageCircle, MessagesSquare, Send } from 'lucide-react';
 import { cn } from 'cn';
 import { toast } from 'sonner';
 import { AvatarGroup } from '@/components/ui/avatar';
@@ -12,6 +12,7 @@ import { Marker, MarkerContent } from '@/components/ui/marker';
 import { Message as Chat, MessageAvatar, MessageContent, MessageGroup, MessageHeader } from '@/components/ui/message';
 import { Badge } from '@/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { stateIcons } from '@/icons';
 import { call, Changed, copied, many, Me, versionOf, when, words, type Brief } from '@/lib/api';
 import { Action, Buttons, Failed, First, Linked, Person, Section, State } from '@/parts';
 
@@ -132,8 +133,8 @@ export function Messages({ list, about, proposal, done }: { list: Message[]; abo
             {q.state === 'open' && <>
               <Write label="Answer" path={`/questions/${q.id}/answers`} field="answer" done={done} />
               <Buttons>
-                <Action label="Close as answered" about={q.text} path={`/questions/${q.id}/close`} body={{ how: 'answered' }} reason="note" done={done} />
-                <Action label="It does not matter" about={q.text} path={`/questions/${q.id}/close`} body={{ how: 'does_not_matter' }} reason="note" done={done} />
+                <Action icon={stateIcons.answered} label="Close as answered" about={q.text} path={`/questions/${q.id}/close`} body={{ how: 'answered' }} reason="note" done={done} />
+                <Action icon={stateIcons.does_not_matter} label="It does not matter" about={q.text} path={`/questions/${q.id}/close`} body={{ how: 'does_not_matter' }} reason="note" done={done} />
               </Buttons></>}
           </Thread>
         );
@@ -146,9 +147,9 @@ export function Messages({ list, about, proposal, done }: { list: Message[]; abo
         );
       })}
       <Buttons>
-        <Action label="Ask a question" path={`/items/${about}/questions`} body={{ proposal }} reason="question" required done={done}
+        <Action icon={CircleQuestionMark} label="Ask a question" path={`/items/${about}/questions`} body={{ proposal }} reason="question" required done={done}
           about={proposal ? `About this version only. While the question is open, it holds up ${proposal}, and no other proposal.` : about.startsWith('SC-') ? 'About the scenario itself. While the question is open, it holds up every proposal for it. To ask about a proposed version, open that version.' : undefined} />
-        {proposal && !opinionsIn(list).length && <Action label="Say what you think" path={`/proposals/${proposal}/opinions`} body={{ scenario: about }} reason="opinion" required done={done} />}
+        {proposal && !opinionsIn(list).length && <Action icon={MessageCircle} label="Say what you think" path={`/proposals/${proposal}/opinions`} body={{ scenario: about }} reason="opinion" required done={done} />}
       </Buttons>
     </Section></div>
   );

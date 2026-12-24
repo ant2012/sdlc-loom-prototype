@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Item } from '@/components/ui/item';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { linkTo, many, useKept } from '@/lib/api';
-import { Box, Choice, More, Out, Quiet, Ref, Section } from '@/parts';
+import { Box, Choice, More, Out, Quiet, Ref, Section, Wrong } from '@/parts';
 
 // ---- Mermaid ----
 
@@ -142,7 +142,7 @@ function Way({ s, of }: { s: any; of: string }) {
                 <p className="text-[15px] leading-relaxed"><strong className="font-semibold">{x.who}</strong> {x.does}{x.to && <> <span className="whitespace-nowrap text-muted-foreground"><ArrowRight className="inline size-3.5 align-[-2px]" aria-label="to" /> {x.to}</span></>}</p>
                 {here.length > 0 && <div className="grid grid-cols-1 content-start justify-items-start gap-1.5">
                   {shown ? <ul className="grid w-full grid-cols-1 gap-1.5">{here.map((c: any) => <Case key={c.key} s={c} of={of} />)}</ul>
-                    : <Button variant="outline" size="sm" onClick={() => setOpen([...open, x.step])}>{many(here.length, 'other case')}{wrong > 0 && <Badge variant="bad">{wrong} look{wrong === 1 && 's'} wrong</Badge>}</Button>}
+                    : <Button variant="outline" size="sm" onClick={() => setOpen([...open, x.step])}>{many(here.length, 'other case')}{wrong > 0 && <Wrong inside n={wrong} />}</Button>}
                 </div>}
               </div>
             </li>

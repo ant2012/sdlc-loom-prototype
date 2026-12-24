@@ -76,6 +76,9 @@ export const words = (value: string) => value.replaceAll('_', ' ');
 export const when = (at: string) => new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 export const many = (n: number, one: string, more = `${one}s`) => `${n.toLocaleString()} ${n === 1 ? one : more}`;
 
+const plurals: Record<string, string> = { process: 'processes', person: 'people' };
+export const plural = (kind: string) => plurals[kind] ?? `${kind}s`;
+
 const pages: Record<string, string> = { SC: 'scenarios', PP: 'proposals' };
 export const linkTo = (id: string) => `#/${pages[id.split('-')[0]!] ?? 'items'}/${id}`;
 /** A scenario as a proposal would change it. */

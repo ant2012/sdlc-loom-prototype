@@ -332,6 +332,11 @@ test('the company can be opened as a tree', async () => {
   const modules = await tree(`under=${shop.id}`);
   assert.deepEqual(modules.map((m: any) => m.name), ['Payments', 'Stock']);
   assert.ok((await tree(`under=${modules[0].id}`)).every((s: any) => s.kind === 'scenario' && !s.can_open));
+  await agent('describe_systems', { systems: [{ name: 'Shop', modules: [{ name: 'Payments', exposes: [{ name: 'Tree API' }] }] }] });
+  const before = await world.person('PE-1')(`/tree?under=${modules[0].id}`);
+  assert.deepEqual([before.found[0].kind, before.found[0].name, before.found[0].can_open], ['contract', 'Tree API', false], 'the contracts of a module come before its scenarios');
+  assert.equal(before.found.length, before.total);
+  assert.ok(before.found.slice(1).every((s: any) => s.kind === 'scenario'));
   const people = await tree('view=people');
   assert.ok(people.some((i: any) => i.name === 'Olga Owner'), 'people without a team are at the top');
   assert.deepEqual((await tree(`under=${people.find((i: any) => i.name === 'Warehouse').id}`)).map((p: any) => [p.name, p.note]), [['Wanda Warehouse', 'lead']]);
