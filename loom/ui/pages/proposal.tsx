@@ -1,0 +1,212 @@
+import { useContext, useState } from 'react';
+import { Badge } from '@/components/ui/badge';
+import { Progress } from '@/components/ui/progress';
+import { linkTo, many, Me, useApi, useKept, usePages, useSettled } from '@/lib/api';
+import { Bars, Known, Steps } from '@/charts';
+import { Action, Box, Buttons, Choice, Dot, Fact, Filters, First, Fold, Loaded, More, Page, Pages, Person, Quiet, Quote, Ref, Refs, Row, Rows, SearchBox, Section, State } from '@/parts';
+import { Checked, Delivery, Difference, Messages, Statements, Tickets } from './scenario';
+
+const live = (p: any) => ['draft', 'open'].includes(p.state);
+const kinds: Record<string, string> = { change: 'change', existing: 'existing behavior', rollout: 'rollout' };
+
+export function Proposals() {
+  const me = useContext(Me);
+  const [text, setText] = useState('');
+  const [state, setState] = useState('live');
+  const [whose, setWhose] = useKept('loom-proposals', 'all');
+  const typed = useSettled(text);
+  const from = usePages(`/proposals?${new URLSearchParams({ state, ...(typed && { words: typed }), ...(whose === 'mine' && { concerns: me }) })}`);
+  // Whom the proposals on the page wait for.
+  const missing = Map.groupBy(from.found.filter((p) => p.state === 'open').flatMap((p) => p.approvals_missing as any[]), (a) => a.id);
+  const waits = [...missing].map(([key, list]) => ({ key, label: list[0].name, n: list.length, to: linkTo(key) })).toSorted((a, b) => b.n - a.n);
+  return (
+    <Page title="Proposals" lead="What should be added, changed, or retired, and where each one stands."
+      aside={from.loading ? <span /> : waits.length > 0 && <Box><Fact title={`Who ${from.total > from.found.length ? `the ${from.found.length} shown` : 'they'} wait for`}><Bars list={waits} /></Fact></Box>}>
+      <div className="grid min-w-0 grid-cols-1 gap-4">
+        <Filters>
+          <SearchBox label="Search proposals" hint="Part of a name or ID" value={text} set={setText} />
+          <Choice label="Whose" options={[['all', 'all'], ['mine', 'concern me']]} value={whose} set={setWhose} />
+          <Choice label="State" options={[['live', 'open'], ['closed', 'decided']]} value={state} set={setState} />
+        </Filters>
+        <Pages from={from} none={state === 'live' ? 'No open proposal here.' : 'Nothing decided here.'}>{(list) => (
+          <><Quiet>{many(from.total, 'proposal')}</Quiet><Rows>{list.map((p) => (
+            <Row key={p.id} to={linkTo(p.id)} title={p.name} note={`${p.id}, ${kinds[p.kind]}${p.kind !== 'rollout' ? `, ${many(p.scenarios.length, 'scenario')}` : ''}, by ${p.by}`}
+              tags={<>
+                {live(p) && p.cannot_tell > 0 && <Badge variant="warn">{p.cannot_tell} cannot tell</Badge>}
+                {live(p) && p.in_the_way > 0 && <Badge variant="bad">{p.in_the_way} in the way</Badge>}
+                {p.state === 'open' ? <Steps n={p.approvals_needed - p.approvals_missing.length} of={p.approvals_needed} /> : <State value={p.state} />}</>} />))}</Rows></>
+        )}</Pages>
+      </div>
+    </Page>
+  );
+}
+
+const Said = ({ label, children }: { label: string; children: React.ReactNode }) => <p className="text-[15px] text-foreground"><strong className="font-medium">{label}</strong> {children}</p>;
+
+export function Proposal({ id }: { id: string }) {
+  const me = useContext(Me);
+  const from = useApi(`/proposals/${id}`);
+  const told = useApi(`/summary?about=${id}`).data;
+  const done = from.reload;
+  return (
+    <Loaded from={from}>{(p) => {
+      // What the impact section shows is not repeated among the other problems.
+      const impacted = p.impact.map((i: any) => i.scenario.id);
+      const problems = p.problems.filter((x: any) => !x.question && !impacted.includes(x.about));
+      const waits = p.scenarios.some((s: any) => (s.action === 'retire' ? s.now : ['agreed', 'overtaken', 'switched_off'].includes(s.proposed.state)));
+      const mine = p.approvals.find((a: any) => a.person.id === me);
+      return (
+        <Page path={[<a href="#/proposals">Proposals</a>, p.id]} title={p.name} decides
+          tags={<><State value={p.state} /><Badge variant="quiet">{kinds[p.kind]}</Badge><span className="text-muted-foreground">revision {p.revision}, by {p.by}</span></>}
+          lead={<div className="grid gap-2"><p>{p.why}</p>
+            {p.goes_beyond_the_rollout_of && <Said label="Goes beyond the rollout of"><Ref to={p.goes_beyond_the_rollout_of} /></Said>}
+            {p.batch && <Said label="Together:">its scenarios are switched on at the same time.</Said>}
+            {p.rejected_alternatives && <Said label="Rejected:">{p.rejected_alternatives}</Said>}
+            {p.revisit && <Said label="Look at it again:">{p.revisit}</Said>}
+            {p.state_reason && <Said label="Withdrawn:">{p.state_reason}</Said>}</div>}
+          aside={<Decide p={p} mine={mine} waits={waits} done={done} />}>
+          {problems.length > 0 && <Section title="To sort out" count={problems.length}>
+            <Rows>{problems.map((x: any, i: number) => (
+              <Row key={i}><p className="text-[15px]"><Dot tone={x.holds_up_the_proposal ? 'bad' : undefined} />{x.text}</p>
+                <Quiet>{x.about}{x.holds_up_the_proposal ? ', holds up the proposal' : ', worth a look'}</Quiet>
+                {x.can_be_set_aside && mine && p.state === 'open' && <Buttons>{x.other
+                  ? <Action label="Not a real overlap" about={x.text} path={`/proposals/${id}/no-overlap`} body={{ scenario: x.about, other: x.other }} reason="reason" required done={done} />
+                  : <Action label="Not a real problem" about={x.text} path={`/proposals/${id}/set-aside`} body={{ scenario: x.about, point: x.point }} reason="reason" required done={done} />}</Buttons>}</Row>
+            ))}</Rows>
+          </Section>}
+          {(p.rollout || p.rollout_ends || p.running_rollout) && <Rollout p={p} />}
+          {p.contract_changes && <Contracts p={p} me={me} done={done} />}
+          {told?.statements > 0 && <Section title="How it is known" count={told.statements}><Box><Known s={told} /></Box></Section>}
+          {p.scenarios.length > 0 && <Section title={p.kind === 'change' ? 'What changes' : 'What it describes'} count={p.scenarios.length}><div className="grid gap-2.5">{p.scenarios.map((s: any) => {
+            const wrong = (s.proposed ?? s.now)?.statements.filter((x: any) => x.looks_wrong?.length).length;
+            return (
+              <Fold key={s.id} open={p.scenarios.length < 4} title={(s.proposed ?? s.now)?.title}
+                tags={<>{wrong > 0 && <Badge variant="bad">{wrong > 1 ? `${wrong} look` : 'looks'} wrong</Badge>}<Badge variant="quiet">{{ add: 'new', change: 'changed', retire: 'retired' }[s.action as string]}</Badge></>}>
+                {s.reason && <p>{s.reason}</p>}
+                {s.proposed && s.now ? <Difference now={s.now} proposed={s.proposed} /> : <><p className="text-[15px] text-muted-foreground">{(s.proposed ?? s.now)?.situation}</p><Statements list={(s.proposed ?? s.now)?.statements ?? []} /></>}
+                <Checked list={s.proposed?.checked} />
+                <p><Ref plain to={{ id: s.id, name: `Open ${s.id}` }} /></p>
+              </Fold>
+            );
+          })}</div></Section>}
+          {p.delivery?.length > 0 && <Delivery list={p.delivery} proposal={p.id} done={done} />}
+          {p.kind === 'change' && p.scenarios.length > 0 && <Impact p={p} me={me} done={done} />}
+          <Messages list={p.messages} about={p.id} done={done} />
+        </Page>
+      );
+    }}</Loaded>
+  );
+}
+
+const Approval = ({ a, p, done }: { a: any; p: any; done: () => void }) => (
+  <li className="flex gap-2.5"><Person name={a.person.name} state={a.answer} /><div className="grid min-w-0 gap-1"><Ref plain to={a.person} />
+    {a.reason && <Quiet>“{a.reason}”</Quiet>}
+    <More label="Why they are asked"><ul className="grid gap-1 text-muted-foreground">{a.because.map((b: string) => <li key={b}>{b}</li>)}</ul></More>
+    {p.state === 'open' && a.because.some((b: string) => b.startsWith('was asked by')) && <Action label="Stop asking" path={`/proposals/${p.id}/stop-asking`} body={{ person: a.person.id, what: 'approval' }} done={done} />}</div></li>
+);
+
+function Decide({ p, mine, waits, done }: { p: any; mine: any; waits: boolean; done: () => void }) {
+  const answer = `/proposals/${p.id}/answer`;
+  const given = p.approvals.filter((a: any) => a.answer === 'approved').length;
+  const stops = p.problems.filter((x: any) => x.holds_up_the_proposal).length;
+  const on = { path: `/proposals/${p.id}/switch`, done };
+  return (
+    <Box className="[&>div]:gap-4">
+      <div className="grid gap-2.5"><h2 className="font-mono text-sm font-semibold">{p.state === 'open' ? `${given} of ${p.approvals.length} approved` : p.state === 'draft' ? 'Not submitted yet' : p.state === 'agreed' ? 'Agreed' : 'Withdrawn'}</h2>
+        <Progress aria-label="Approved" value={(given / Math.max(p.approvals.length, 1)) * 100} /></div>
+      {stops > 0 && <p className="text-bad-foreground">{many(stops, 'thing')} in the way. It cannot be agreed until {stops > 1 ? 'they are' : 'it is'} sorted out.</p>}
+      {p.state === 'open' && (
+        <>
+          <p>{mine ? { missing: 'Your approval is needed.', approved: 'You approved this revision.', objected: 'You object, which holds up the proposal.' }[mine.answer as string] : 'Your approval is not needed.'}</p>
+          <Buttons>
+            {mine && mine.answer !== 'approved' && <Action main label="Approve" about={`You approve revision ${p.revision} as it is now. This cannot be taken back, but every new revision asks you again.`} path={answer} body={{ revision: p.revision, answer: 'approve' }} done={done} />}
+            {mine && mine.answer !== 'objected' && <Action label="Object" about="It cannot be agreed while you object." path={answer} body={{ revision: p.revision, answer: 'object' }} reason="reason" required done={done} />}
+            {mine?.answer === 'objected' && <Action label="Take back" path={answer} body={{ revision: p.revision, answer: 'withdraw_objection' }} done={done} />}
+            <Action label="Give an opinion" path={`/proposals/${p.id}/opinions`} reason="opinion" required done={done} />
+            <Action label="Ask someone" path={`/proposals/${p.id}/ask`} fields={[{ name: 'person', label: 'Who', kind: 'person' }, { name: 'what', label: 'For what', options: [['opinion', 'their opinion'], ['approval', 'their approval as well']] }]} done={done} />
+            {p.approvals.some((a: any) => a.answer === 'missing') && <Action label="Remind" path={`/proposals/${p.id}/remind`} done={done} />}
+          </Buttons>
+        </>
+      )}
+      {p.state === 'agreed' && p.kind === 'change' && waits && (
+        <><p>Once people really get this behavior, record it.</p><Buttons>
+          <Action main label="On for everyone" body={{ on: true }} {...on} />
+          <Action label="On for some" body={{ on: true }} fields={[{ name: 'audience', label: 'Which audience', kind: 'audience' }]} {...on} />
+          <Action label="Give up the change" path={`/proposals/${p.id}/give-up`} reason="reason" required done={done} />
+        </Buttons></>
+      )}
+      {p.delivery?.some((d: any) => d.on_for.everyone || d.on_for.only) && <Buttons>
+        <Action label="Switched off" about="For everyone, or choose an audience." body={{ on: false }} fields={[{ name: 'audience', label: 'Only for', kind: 'audience', optional: true }]} {...on} /></Buttons>}
+      {p.decisions.length > 0 && <Fact title="Decision"><Refs plain list={p.decisions} /></Fact>}
+      {p.tickets.length > 0 && <Tickets list={p.tickets} />}
+      {p.asked_for_an_opinion.length > 0 && <Fact title="Asked for an opinion"><Refs plain list={p.asked_for_an_opinion} /></Fact>}
+      {(['objected', 'missing', 'approved'] as const).map((answer) => {
+        // Yourself first, then the others.
+        const people = p.approvals.filter((a: any) => a.answer === answer).sort((a: any, b: any) => Number(b === mine) - Number(a === mine));
+        if (!people.length) return null;
+        const list = <First list={people} n={5}>{(some) => <ul className="grid gap-3">{some.map((a) => <Approval key={a.person.id} a={a} p={p} done={done} />)}</ul>}</First>;
+        return answer === 'approved' && people.length > 5
+          ? <More key={answer} label={`${people.length} approved`}>{list}</More>
+          : <Fact key={answer} title={{ objected: 'Object', missing: 'Have not answered', approved: 'Approved' }[answer]}>{list}</Fact>;
+      })}
+      {p.notified.length > 0 && <More label={`${p.notified.length} more ${p.notified.length > 1 ? 'are' : 'is'} notified`}><First list={p.notified} n={20}>{(some) => <ul className="grid gap-1">{some.map((n) => <li key={n.person.id}>{n.person.name} <span className="text-muted-foreground">{n.because[0]}</span></li>)}</ul>}</First></More>}
+      {p.answers_needs.map((n: any) => <Quote key={n.id} by={n.stakeholder.name}>{n.words}</Quote>)}
+      {p.other_proposals_for_the_same_scenarios.length > 0 && <Fact title="Alternatives open now"><Refs list={p.other_proposals_for_the_same_scenarios} /></Fact>}
+    </Box>
+  );
+}
+
+const Next = ({ children }: { children: React.ReactNode }) => <p className="font-medium">{children}</p>;
+
+function Impact({ p, me, done }: { p: any; me: string; done: () => void }) {
+  const clear = p.impact.filter((i: any) => i.answer === 'not_affected' && !i.holds_up_the_proposal);
+  const weak = p.impact.filter((i: any) => i.answer === 'not_assessed' && !i.holds_up_the_proposal);
+  const rest = p.impact.filter((i: any) => !clear.includes(i) && !weak.includes(i));
+  const line = (i: any) => (
+    <Row key={i.scenario.id} tags={<State value={i.answer} />}>
+      <p className="text-[15px]"><Ref plain to={i.scenario} /></p>
+      {i.reason && <p>{i.effect && <strong className="font-medium">{i.effect === 'new_case' ? 'New case. ' : 'A statement is no longer true. '}</strong>}{i.reason}</p>}
+      {i.answer === 'affected' && <Next>It has to join this proposal.</Next>}
+      {i.outdated && <Next>Assessed for an earlier revision. It has to be assessed again.</Next>}
+      {i.waiting_for?.length > 0 && <Next>Waiting for {i.waiting_for.map((w: any) => w.name).join(', ')} to confirm.</Next>}
+      {i.waiting_for?.some((w: any) => w.id === me) && p.state === 'open' && <Buttons><Action main label="Confirm: not affected" path={`/proposals/${p.id}/not-affected`} body={{ scenario: i.scenario.id }} done={done} /></Buttons>}
+      <More label={`${i.scenario.id}: why it is listed`}><Quiet>It {i.because.join(', and ')}. {i.by && `Assessed by ${i.by}. `}{i.without_evidence && 'There is no evidence for this answer.'}</Quiet></More>
+    </Row>
+  );
+  const folded = (list: any[], title: string) => list.length > 0 && <Fold title={title}><First list={list} n={20}>{(some) => <Rows flat>{some.map(line)}</Rows>}</First></Fold>;
+  return (
+    <Section title="Impact on other scenarios" count={rest.length}>
+      {rest.length ? <First list={rest} n={20}>{(some) => <Rows>{some.map(line)}</Rows>}</First> : <Quiet>No other scenario needs attention.</Quiet>}
+      {folded(clear, `${clear.length} more look${clear.length === 1 ? 's' : ''} not affected`)}
+      {folded(weak, `${weak.length} only share a module, and nobody has looked at them`)}
+    </Section>
+  );
+}
+
+function Rollout({ p }: { p: any }) {
+  return (
+    <Section title="Who gets it, and when"><Box>
+      {p.rollout && <ol className="grid list-inside list-decimal gap-1.5 marker:text-muted-foreground">{p.rollout.map((s: any, n: number) => <li key={n}>{s.audience === 'everyone' ? 'Everyone' : <Ref plain to={s.audience} />}{s.pilot && <Badge variant="quiet" className="ml-2">pilot</Badge>}</li>)}</ol>}
+      {p.rollout_ends && <Said label="Ends:">{p.rollout_ends}</Said>}
+      {p.people_in_two_audiences && <Said label="Someone in two audiences:">{p.people_in_two_audiences}</Said>}
+      {p.running_rollout && <p>The rollout of the earlier version {p.running_rollout === 'ends' ? 'ends when this is agreed' : 'continues until this replaces it'}.</p>}
+    </Box></Section>
+  );
+}
+
+function Contracts({ p, me, done }: { p: any; me: string; done: () => void }) {
+  return (
+    <Section title="Contracts that change" count={p.contract_changes.length}>{p.contract_changes.map((c: any) => (
+      <Box key={c.contract.id}>
+        <p className="text-[15px] font-medium"><Ref plain to={c.contract} />, version {c.new_version}</p><p>{c.promise}</p>{c.why && <Quiet>{c.why}</Quiet>}
+        <Rows flat>{c.users.map((u: any) => (
+          <Row key={u.module.id} tags={<State value={u.answer} />}><p><Ref plain to={u.module} /></p>{u.reason && <p>{u.reason}</p>}
+            {u.waiting_for && <Next>Waiting for {u.waiting_for.map((w: any) => w.name).join(', ') || 'a team lead, but there is none'} to confirm.</Next>}
+            {u.confirmed_by && <Quiet>Confirmed by {u.confirmed_by.name}. There is no evidence for it.</Quiet>}
+            {p.state === 'open' && !u.confirmed_by && p.approvals.some((a: any) => a.person.id === me) && <Buttons><Action label="My module is not affected" path={`/proposals/${p.id}/module-not-affected`} body={{ contract: c.contract.id, module: u.module.id }} reason="reason" required done={done} /></Buttons>}
+          </Row>
+        ))}</Rows>
+      </Box>
+    ))}</Section>
+  );
+}

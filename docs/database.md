@@ -71,6 +71,9 @@ erDiagram
     item ||--o{ version : scenario_id
     proposal ||--o{ version : proposal_id
     version |o--o{ version : based_on
+    version ||--o{ version_alike : version_a
+    version ||--o{ version_alike : version_b
+    version ||--o{ version_check : version_id
     version ||--o{ version_link : version_id
     item ||--o{ version_link : item_id
     version ||--o| version_search : version_id
@@ -115,6 +118,11 @@ erDiagram
         text key
         int4 position
     }
+    version_check {
+        int8 version_id PK, FK
+        text looked_for PK
+        text finding
+    }
     evidence {
         int8 id PK
         int8 statement_id FK
@@ -143,6 +151,10 @@ erDiagram
         int8 version_id PK, FK
         text opening
         tsvector words
+    }
+    version_alike {
+        int8 version_a PK, FK
+        int8 version_b PK, FK
     }
 ```
 
@@ -188,6 +200,7 @@ erDiagram
         date ends_on "optional"
         date revisit_on "optional"
         text overlap
+        text source_base
     }
     proposal_item {
         int8 id PK

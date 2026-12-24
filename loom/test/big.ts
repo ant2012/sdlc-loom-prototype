@@ -6,7 +6,7 @@ import { databaseUrl, openPool } from '../src/db.ts';
 import { serve } from '../src/main.ts';
 import { setup } from '../src/setup.ts';
 
-const LIMIT = 1000; // milliseconds
+const LIMIT = 600; // milliseconds. More is felt as a delay
 const name = 'loom_big';
 const admin = openPool();
 await admin.query(`drop database if exists ${name}`);
@@ -87,6 +87,10 @@ const measure = async (what: string, path: string, person?: string, body?: unkno
   if (!response?.ok || time > LIMIT) slow += 1;
   console.log(`${what.padEnd(34)} ${response ? `${time.toFixed(0).padStart(6)} ms ${(size / 1000).toFixed(0).padStart(6)} kB` : '   no answer in 20 s'}${response?.ok ? '' : ' FAILED'}`);
 };
+await measure('Numbers for the charts', '/summary');
+await measure('Numbers for one team', '/summary?about=TE-B20');
+await measure('Open questions', '/questions');
+await measure('Known gaps', '/not-covered');
 await measure('One scenario', '/scenarios/SC-B2000');
 await measure('Scenarios', '/scenarios');
 await measure('Scenarios, by words', '/scenarios?words=customer%20gets%20store%20credit');

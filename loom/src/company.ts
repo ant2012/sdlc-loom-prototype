@@ -101,13 +101,15 @@ export async function describeSystems(tx: Tx, event: number, input: { systems: (
   for (const { item, input: m } of modules) {
     for (const c of m.exposes ?? []) await edit.link('exposes', item, report.note(await edit.describe('contract', c.name, c)));
   }
+  const not_covered = [];
   for (const { item, system, input: m } of modules) {
     if (m.team) await edit.link('delivers', graph.find(m.team, 'team'), item);
     for (const d of m.depends_on ?? []) await edit.link('depends_on', item, findModule(d, system));
     for (const c of m.uses ?? []) await edit.link('uses', item, graph.find(c, 'contract'));
-    await addUncovered(tx, event, item.id, m.not_covered);
+    const saved = await addUncovered(tx, event, item, m.not_covered);
+    if (saved) not_covered.push(saved);
   }
-  return { ...report, gaps: graph.gaps(report.items) };
+  return { ...report, ...(not_covered.length && { not_covered }), gaps: graph.gaps(report.items) };
 }
 
 export async function describeProcess(
@@ -129,14 +131,20 @@ export async function describeProcess(
     await edit.link('delivers', team, process);
   }
   for (const p of input.serves ?? []) await edit.link('serves', process, graph.find(p, 'product'));
-  await addUncovered(tx, event, process.id, input.not_covered);
-  return { ...report, gaps: graph.gaps(report.items) };
+  const not_covered = await addUncovered(tx, event, process, input.not_covered);
+  return { ...report, ...(not_covered && { not_covered: [not_covered] }), gaps: graph.gaps(report.items) };
 }
 
-async function addUncovered(tx: Tx, event: number, item: string, parts: string[] = []) {
+/** Answers what was saved, so that an agent does not have to look it up. */
+async function addUncovered(tx: Tx, event: number, item: Item, parts: string[] = []) {
+  if (!parts.length) return;
+  let added = 0;
   for (const part of parts) {
-    await tx.query('insert into uncovered_part (item_id, description, event_id) values ($1, $2, $3) on conflict do nothing', [item, part, event]);
+    const saved = await tx.query('insert into uncovered_part (item_id, description, event_id) values ($1, $2, $3) on conflict do nothing', [item.id, part, event]);
+    added += saved.rowCount ?? 0;
   }
+  const [{ total }] = await rows<{ total: number }>(tx, 'select count(*) as total from uncovered_part where item_id = $1', [item.id]);
+  return { id: item.id, added, already_there: parts.length - added, total };
 }
 
 export async function correctItem(

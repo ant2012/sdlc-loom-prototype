@@ -15,6 +15,8 @@ npm start                        # UI and API on port 4100, MCP on port 4200
 
 Then open http://127.0.0.1:4100. There is no login: choose at the bottom left who you are.
 
+`npm run site` writes a read-only copy of the running Loom to `dist/site`, which any web server can show. `LOOM_HOLD_BACK=<file>` leaves out what the file lists, one per line: a statement (`SC-12 V3`), what the author of a scenario looked for (`SC-12`), an open question (`question 7`), or a note at a source (`note` and its exact words). Use it for possible security holes, and keep the file out of the repository.
+
 `npm run ui:dev` serves the UI on port 4300 and reloads it on every change.
 
 After changing the tables, `npm run db:diagram` draws the [diagrams](../docs/database.md) again.
@@ -66,7 +68,10 @@ There is no login. An agent that can run commands on this computer could also re
 | [src/delivery.ts](src/delivery.ts) | Rollout, module versions, switching on and off, giving up |
 | [src/work.ts](src/work.ts) | Tickets |
 | [src/watch.ts](src/watch.ts) | Everything Loom points out |
+| [src/sources.ts](src/sources.ts) | Files that scenarios cite, and those that none does |
+| [src/summary.ts](src/summary.ts) | Numbers for the charts |
+| [src/export.ts](src/export.ts) | Writes everything the UI reads into files, for a copy without a server |
 | [src/talk.ts](src/talk.ts) | Messages, overview, what needs attention |
 | [src/mcp.ts](src/mcp.ts), [src/api.ts](src/api.ts) | The two ways in |
 | [plugin](plugin) | Skills and connection for Claude Code |
-| [ui](ui) | The UI, which uses only the API |
+| [ui](ui) | The UI, which uses only the API: [pages](ui/pages), [charts](ui/charts.tsx), shared [parts](ui/parts.tsx), and copied [shadcn/ui components](ui/components/ui) |

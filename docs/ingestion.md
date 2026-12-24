@@ -4,6 +4,8 @@ An agent described all of Solidus 3.2.0 in Loom, from the code alone and only th
 
 ## Three drafts
 
+Returns and refunds were later [described again](#returns-described-again-one-process-at-a-time), to test the improvements. Then the [whole shop](#the-whole-shop-described-again-area-by-area) was.
+
 | | By hand, in files | First run in Loom | Second run in Loom |
 | --- | --- | --- | --- |
 | What it covers | Returns and refunds | Returns and refunds | The whole shop |
@@ -67,6 +69,118 @@ With these and the corrected SC-149, Loom has 466 outcomes and variations, 84 of
 
 Solidus itself later fixed some of the faults: an item of another order (`2741034`), paying twice by clicking twice (`4ab7c51`), and shipments whose items were all cancelled (`86202cf`).
 
+## How the second run went
+
+From the transcripts of both runs:
+
+| | First run | Second run |
+| --- | --- | --- |
+| Time | 13 minutes for 1 process | 28 minutes for 28 processes |
+| Variations per scenario | 6.0 | 3.5 |
+| Conversation summarized because it was full | once | twice |
+
+- **The checklist got lost.** The skill lists the cases where variations hide. The agent read it once, at the start, and neither summary kept it. Returns were described right after the first summary.
+- **The code was open, but not questioned.** The agent read the files with the missed faults, in about a minute.
+- **Steps were skipped.** It searched for existing scenarios once, not before each draft.
+- **Some reading was cut off.** 17 of 101 outputs reached the size limit.
+- **More calls at once would not have helped.** It already sent up to 11 drafts together. Links to the source made up 18% of what it wrote for drafts.
+- **Only the MCP tools were tried.** The plugin was not installed: the agent read a copy of one skill as a file. It did not use sem.
+
+What changed because of this:
+
+| Change | Against |
+| --- | --- |
+| `start_proposal` returns the kinds of cases, and an existing scenario cannot be submitted without a finding for each | A lost checklist |
+| The skill describes each process in a fresh context | Later processes described thinly |
+| The skill looks for faults in a pass of its own | Code that is read but not questioned |
+| `list_sources` names files that no scenario cites | The agent read its own transcript to find them |
+| A proposal can hold the start of all source links | Writing the same address 800 times |
+
+## Returns described again, one process at a time
+
+To test these changes, two agents described only "Returns and refunds" again, each in an empty Loom, with the plugin installed. They worked from the code without tests, documentation, or results of earlier runs. One of them could also use sem. The list for scoring was fixed before anyone read the results.
+
+| | Second run | Without sem | With sem |
+| --- | --- | --- | --- |
+| Nine faults marked by the first run | 2 found, 1 in part | 7 found, 1 in part | 8 found, 1 in part |
+| Five faults of the first draft | not scored | 4 found, 1 in part | 5 found |
+| Scenarios for returns and refunds | 11 | 19 | 17 |
+| Variations per scenario | 3.5 for the whole shop | 8.2 | 8.5 |
+| Marked "looks wrong" | 74 for the whole shop | 41 | 43 |
+| Time | 28 minutes for 28 processes | 14.1 minutes | 13.6 minutes |
+| Cost | not recorded | 6.25 USD | 6.97 USD |
+| Calls of tools | not counted | 218 | 143 |
+| Text that the tools returned | not counted | 607,000 characters | 907,000 characters |
+
+- **One process per agent works.** Most of what the whole-shop run missed is found. The new checklist and the narrow task changed together, so their shares are unknown.
+- **sem made no clear difference.** The agent used it 7 times and then read the code, because sem does not see callbacks and changes of state. One fault more in one run can be chance. sem stays optional for describing.
+- **Two readings can disagree.** One agent wrote that store credit for a guest fails with a message. The other asked. Running it showed that the reimbursement counts as paid, the email is sent, and the guest gets nothing.
+
+Both agents could not reach Loom for some minutes, and both were interrupted once. The interruption is not in the times, the minutes without Loom are.
+
+## Proving eight claims with the plugin
+
+Another agent got the `prove` skill, a container with Solidus, and eight doubtful claims of the run with sem. It wrote 28 cases that go through the pages of the back office and the API. It took 7 minutes and 2.49 USD. The cases were run again and read by the agent that wrote this page, with the same results.
+
+Six of the eight hold, two are partly right. It corrected these two, and made two that hold more exact.
+
+| Claim | Result |
+| --- | --- |
+| A guest who is due store credit gets nothing | Holds. The reimbursement still counts as paid, and the email names the amount. |
+| A refused refund counts as paid on the second try | Holds. The provider is not asked again. |
+| Cancelling fails at the second payment | Holds. The first payment is given back without a record, and the next try asks for it again. |
+| Cancelling an order paid by check | Holds. Nothing shows that the shop owes the money. |
+| Renaming one refund reason stops all refunds for returns | Holds. Store credit still works. |
+| One of two pieces is cancelled, the other returned | Holds. 5 instead of 10 is paid back. |
+| An amount for a free item breaks the reimbursement | Partly. The page for editing and the payout fail, but the amount can be set back with a request. The error comes from SQLite, so another database may behave differently. |
+| A customer can take over a piece of another customer's order | Partly. It works until the piece is received. |
+
+The cases only print what happens, so they count as runs, not tests. They are not kept in this repository.
+
+| The agent reported | What was done |
+| --- | --- |
+| It is not clear whether to correct a scenario before or after recording evidence | The skill says: before |
+| Control cases are not mentioned, but were needed | They are a step in the skill |
+| It is not clear when a check becomes a test, or that the database can matter | The skill says both |
+| Nothing shows which statements have been run | `record_evidence` names those not seen yet, and says what "full" needs |
+| A small change needs the whole scenario | Kept, as [below](#looms-tools) |
+
+## The whole shop described again, area by area
+
+Eight agents completed the scenarios that were already in Loom, one agent for each area of the shop, with the plugin and without sem. Again they had only the code. Nothing was run.
+
+| | Before | After |
+| --- | --- | --- |
+| Scenarios | 101 | 114 |
+| Outcomes and variations | 466 | 1,207 |
+| Marked "looks wrong" | 84 | 374 |
+
+It took 4 to 7 USD and 8 to 13 minutes for each area, 46 USD in all.
+
+- **Depth came from the narrow task.** There are only 13 new scenarios, but more than twice as many variations in the ones that were there.
+- **It also corrected what was there.** Most areas had statements that were wrong, such as a default store that cannot be deleted. In fact it can.
+- **This is no fair test of finding faults.** The nine faults of the first run had been added to Loom before.
+
+## Challenged by a second reader
+
+Eight more agents then checked the claims that would do most harm if they were wrong, with the `challenge` skill. They chose the claims themselves, with some that had no mark. It cost 20 USD and took 18 minutes, two agents at a time.
+
+| | Checked | Wrong or too broad |
+| --- | --- | --- |
+| Marked "looks wrong" | 69 | 19 |
+| Without a mark | 54 | 21 |
+| Together | 123 | 40 |
+
+- **The faults are mostly real.** None of the marked statements turned out to be right behavior. The corrections are about when it happens and how far it goes.
+- **Statements without a mark need a second reader more.** "It is refused" was often true for the page, but not for a program, or only in the default settings.
+- **It finds what is missing.** 18 variations were added, 16 of them marked.
+- **It depends on the area.** 9 of 16 claims changed for the running of the shop, 1 of 15 for returns, which had been described most often.
+- **It was not blind.** Loom showed the claim together with its reasons, so every agent saw the first answer before giving its own.
+
+Loom now has 1,225 outcomes and variations, 393 of them marked. About nine of ten have had no second reader, and the 8 questions that the challenge raised can only be settled by running the software.
+
+Statements that may be security holes are not listed here, and are left out of the [published copy](https://ant2012.github.io/sdlc-loom-prototype/). They are unproven.
+
 ## First run compared with the first draft
 
 Of the 84 outcomes and variations drafted by hand, the first run found 80, missed 2, and left 1 as a question. It contradicted 1, and was right.
@@ -81,8 +195,6 @@ The first draft had been [compared with the tests and guides of Solidus](https:/
 - Database migrations and sample data
 - Some small linking models, and most of the JavaScript of the back office
 
-PP-174 and PP-175 were read only once.
-
 ## Loom's tools
 
 | The agent reported | What was done |
@@ -93,6 +205,14 @@ PP-174 and PP-175 were read only once.
 | It was not clear that new "not covered" notes are added to the old ones | The tools say so |
 | The closest scenarios named for a new draft are mostly about something else | Kept. Reading three titles is cheap, and an overlap found late is not |
 | A small change needs the whole scenario | Kept. People approve whole scenarios, and Loom shows them next to the earlier version |
+| Searches and scenarios are long, and repeat the same names | Agents get [short answers](mcp-tools.md). A search is 11 times shorter on average |
+| `describe_process` does not say if a "not covered" note was saved | It does, and says how many there are |
+| A reworded statement was reported as having no source | It had kept them. Loom looked too early, and now looks again |
+| A corrected reason for a mark was added next to the old one | It replaces the old one, until people have agreed to the statement |
+| The note of a second reader was lost if the link was known already | It is kept |
+| A second reader sees the first answer | `read_scenario` can show only the situations, and the skill says to start with them |
+| After a correction, nobody sees that a second reader disagreed | Kept. The correction replaces a text that nobody had approved |
+| One "cannot tell" takes the evidence of the whole scenario away | Kept. A doubt should be seen |
 | Every source counts as "matches" | Kept. The scenario was written from it, so only running shows more |
 
 ## Running Solidus
@@ -111,6 +231,8 @@ Later versions run with Ruby 3.3 and Rails 7.2. Those from before autumn 2026 al
 
 - The agent may know Solidus from its training.
 - The agents of the two runs got different tasks and instructions, so the drafts are not a strict comparison.
+- Describing returns again and proving claims are single runs with the same model. The kinds of cases in the checklist were written by someone who knew the faults, but no fault is named in it.
+- The agents that described and challenged are the same model, so they can share a mistake.
 - One agent compared the drafts, chose the claims to run, and judged the results.
 - The claims that were not run are read from code only.
 - No real owner has read the scenarios. People and teams in Loom are invented.

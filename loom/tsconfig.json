@@ -8,7 +8,8 @@
     "skipLibCheck": true,
     "erasableSyntaxOnly": true,
     "allowImportingTsExtensions": true,
-    "noUnusedLocals": true
+    "noUnusedLocals": true,
+    "paths": { "@/*": ["./ui/*"] }
   },
   "include": ["src", "test", "db"]
 }

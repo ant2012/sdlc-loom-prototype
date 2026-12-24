@@ -56,6 +56,8 @@ A module without a team belongs to the team of its system. All others who own, d
 
 Missing variations and vague words such as "correctly" are only pointed out. The people approving can set them aside, and Loom does not raise them again.
 
+For existing behavior, an agent cannot submit a proposal before it has said, for every scenario, what it found for each kind of case: refused, failed, repeated, late, partly, who, settings, and afterwards. The approvers see these answers. Loom asks for this itself, because an agent forgets a skill when its conversation is summarized. That happened in the [second run](ingestion.md#how-the-second-run-went).
+
 Loom finds a possible overlap by comparing the wording. That catches near copies, but not the same behavior in other words. So Loom also names the three closest scenarios for every new draft, and the agent has to read them. The limit is set just above the most alike pair of the 15 [scenarios drafted first](ingestion.md#three-drafts), which do not overlap.
 
 ## Impact
@@ -113,7 +115,7 @@ One list shows everything that does not fit together, with the people who can do
 A scenario describes what the software does, also when that is a mistake. So a statement can be marked as looking wrong, with the reason.
 
 - The mark does not hold up an approval. People approve that the description is right, not that the behavior is good.
-- It stays until the statement changes, or a person says that it is meant to be like this.
+- It stays until the statement changes, or a person says that it is meant to be like this. Until people have agreed to the statement, its author can also reword the mark or take it back.
 - Agents and people see all marks with a filter on scenarios. The company page counts them.
 
 ## Agents

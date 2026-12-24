@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { exportAll, holdBack } from '../src/export.ts';
+import { answerFrom } from '../ui/lib/copy.ts';
 import { readdir, readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
 import { describeDatabase, file } from '../db/diagram.ts';
@@ -8,10 +10,10 @@ import { withdrawAgreed } from '../src/delivery.ts';
 import { upgrade } from '../src/setup.ts';
 import { closeMark } from '../src/scenarios.ts';
 import { closeQuestion } from '../src/talk.ts';
-import { approveAll, describeShop, draft, inEffect, openWorld, Refused, type World } from './world.ts';
+import { approveAll, checked, describeShop, draft, inEffect, openWorld, Refused, type World } from './world.ts';
 
 // Words with an underscore in the skills that are answers, not tools.
-const notTools = ['looks_wrong', 'cannot_tell', 'not_affected', 'new_case', 'statement_no_longer_true', 'settles_questions', 'answers_needs', 'refers_to'];
+const notTools = ['looks_wrong', 'cannot_tell', 'not_affected', 'new_case', 'statement_no_longer_true', 'settles_questions', 'answers_needs', 'refers_to', 'source_base', 'only_situations'];
 
 let world: World;
 let agent: Awaited<ReturnType<World['agent']>>;
@@ -56,7 +58,7 @@ test('an agent must act for someone', async () => {
 
 test('agents have no tool for what only people may do', async () => {
   const { tools } = await (await world.connect('PE-1')).listTools();
-  assert.equal(tools.length, 38);
+  assert.equal(tools.length, 40);
   assert.deepEqual(tools.filter((t) => /approve|object|confirm|close|effect/.test(t.name)), []);
 });
 
@@ -235,7 +237,9 @@ test('evidence is full only when every statement was seen to happen in every mod
   const add = (statement: string, result: string, kind = 'test') => agent('record_evidence', {
     scenario: credit.id, evidence: [{ statement, kind, reference: 'credit_spec.rb', result, seen_on: '3.2.0' }],
   });
-  assert.equal((await add('outcome', 'matches')).evidence_level, 'from_source');
+  const first = await add('outcome', 'matches');
+  assert.equal(first.evidence_level, 'from_source');
+  assert.deepEqual(first.not_seen_yet, ['V1']);
   assert.equal((await add('V1', 'cannot_tell')).evidence_level, 'from_source');
   assert.equal((await add('V1', 'matches')).evidence_level, 'full');
   assert.equal((await add('V1', 'differs', 'run')).evidence_level, 'contradicted');
@@ -352,6 +356,34 @@ test('lists can be limited to what concerns a person or team', async () => {
   assert.deepEqual([await ids(`/scenarios?concerns=${nobody.id}`), await ids(`/proposals?concerns=${nobody.id}`)], [[], []]);
 });
 
+test('existing behavior is not submitted before every kind of case was looked for', async () => {
+  const started = await agent('start_proposal', { title: 'Describe lamps', kind: 'existing', why: 'x', source_base: 'https://example.org/v1/' });
+  assert.deepEqual(Object.keys(started.look_for_in_every_scenario), Object.keys(checked));
+  const { proposal } = started;
+  const lamp = draft({
+    title: 'A lamp turns red', situation: 'Night has fallen in the harbour.', checked: undefined, variations: [],
+    outcome: { then: 'Ships stop.', proof: 'Look', sources: [{ reference: 'app/lamp.rb#L5' }, { reference: 'https://example.org/other.rb' }] },
+  });
+  const { scenario } = await agent('draft_scenario', { proposal, ...lamp });
+  await assert.rejects(agent('submit_proposal', { proposal }), refused(new RegExp(`checked.*${scenario}`)));
+  const { repeated: _, ...incomplete } = checked;
+  await assert.rejects(agent('draft_scenario', { proposal, scenario, ...lamp, checked: incomplete }), refused(/repeated/));
+  await agent('draft_scenario', { proposal, scenario, ...lamp, checked });
+  await agent('draft_scenario', { proposal, scenario, ...lamp, title: 'A lamp turns bright red' }); // It does not have to be repeated.
+  const shown = await agent('read_scenario', { scenario, in_full: true });
+  assert.deepEqual(shown.checked, checked);
+  assert.deepEqual(shown.statements[0].evidence.map((e: any) => e.reference), ['https://example.org/v1/app/lamp.rb#L5', 'https://example.org/other.rb']);
+  const { proposal: bare } = await agent('start_proposal', { title: 'Describe buoys', kind: 'existing', why: 'x' });
+  await assert.rejects(agent('draft_scenario', { proposal: bare, ...lamp }), refused(/whole link/));
+  await agent('submit_proposal', { proposal });
+  await assert.rejects(agent('draft_scenario', { proposal, ...lamp, title: 'Another lamp' }), refused(/checked/));
+
+  const { found } = await agent('list_sources', { words: 'lamp' });
+  assert.deepEqual(found, [{ file: 'https://example.org/v1/app/lamp.rb', scenarios: [scenario], statements: 1 }]);
+  const { no_scenario_cites } = await agent('list_sources', { which_are_missing: ['app/lamp.rb', './app/lamp.rb', 'app/buoy.rb', 'amp.rb'] });
+  assert.deepEqual(no_scenario_cites, ['app/buoy.rb', 'amp.rb']);
+});
+
 test('a gap noted on a module counts for its system', async () => {
   const gap = (not_covered: string[]) => agent('describe_systems', { systems: [{ name: 'Loan desk', modules: [{ name: 'Lending', not_covered }] }] });
   await gap(['Reminders']);
@@ -366,7 +398,7 @@ test('what looks wrong stays marked until it changes or a person closes it', asy
   const odd = { when: 'It is asked for twice', then: 'It is granted twice.', looks_wrong: 'The shop loses money', proof: 'Ask twice', sources: [{ reference: 'gift.rb:9' }] };
   const content = draft({ title: 'A birthday present is granted', situation: 'Somebody has a birthday today.', outcome: { then: 'A present arrives by post.', proof: 'Wait', sources: [{ reference: 'gift.rb:1' }] }, variations: [odd] });
   const scenario = await inEffect(world, agent, content); // The mark did not hold it up.
-  const wrong = async () => (await agent('find_scenarios', { looks_wrong: true })).found.map((s: any) => [s.id, s.looks_wrong.map((w: any) => w.statement)]);
+  const wrong = async () => (await agent('find_scenarios', { looks_wrong: true, in_full: true })).found.map((s: any) => [s.id, s.looks_wrong.map((w: any) => w.statement)]);
   assert.deepEqual(await wrong(), [[scenario, ['V1']]]);
   const returns = (await agent('find_items', { kind: 'process' })).found[0];
   assert.equal(returns.coverage.looks_wrong, 1);
@@ -382,6 +414,9 @@ test('what looks wrong stays marked until it changes or a person closes it', asy
   const { looks_wrong: _, ...same } = odd;
   await change({ situation: 'Somebody had a birthday yesterday.', variations: [same] });
   assert.deepEqual(await wrong(), [[scenario, ['V1']]]);
+  const { proposal: later } = await agent('start_proposal', { title: 'Presents again', kind: 'existing', why: 'x' });
+  await assert.rejects(agent('revise_statements', { proposal: later, scenario, change: [{ statement: 'V1', looks_wrong: '' }] }), /agreed with it/, 'an agent cannot take back what people agreed to');
+  await agent('withdraw_proposal', { proposal: later, reason: 'Only a test' });
   await change({ variations: [{ ...same, then: 'The second time is refused.' }] });
   assert.deepEqual(await wrong(), []);
 
@@ -399,7 +434,7 @@ test('a database made before the search index can be brought up to date', async 
   const find = async () => (await agent('find_scenarios', { words: 'shelf' })).found;
   const before = await find();
   assert.ok(before.length);
-  await world.pool.query('drop view version_text; drop table version_search');
+  await world.pool.query('drop view version_text; drop table version_search, version_alike');
   await upgrade(world.pool);
   await upgrade(world.pool);
   assert.deepEqual(await find(), before);
@@ -417,4 +452,188 @@ test('the skills name only tools that exist', async () => {
     const words = (await readFile(new URL(`${skill}/SKILL.md`, folder), 'utf8')).matchAll(/`([a-z]+_[a-z_]+)`/g);
     for (const [, word] of words) assert.ok([...tools, ...notTools].includes(word!), `${skill} names ${word}`);
   }
+});
+
+test('the numbers for the charts count what is described, how it is known, and what looks wrong', async () => {
+  const get = world.person(people.Dina);
+  const all = await get('/summary');
+  const { seen, read, differs, nothing } = all.known;
+  assert.equal(seen + read + differs + nothing, all.statements);
+  const { found: [one] } = await agent('find_scenarios', { state: 'in_effect' });
+  const process = one.processes.split(', ')[0];
+  const before = await get(`/summary?about=${process}`);
+  await agent('mark_as_wrong', { scenario: one.id, statement: 'outcome', why: 'Only for this count.' });
+  assert.equal((await get(`/summary?about=${process}`)).looks_wrong, before.looks_wrong + 1);
+  assert.equal((await get('/summary')).processes.found.find((p: any) => p.id === process).looks_wrong, before.looks_wrong + 1);
+});
+
+test('the numbers for a part count only its scenarios, and the lists behind the numbers are complete', async () => {
+  const get = world.person(people.Dina);
+  const all = await get('/summary');
+  const { found: [one] } = await agent('find_scenarios', { state: 'in_effect' });
+  const alone = await get(`/summary?about=${one.id}`);
+  assert.equal(alone.scenarios, 1);
+  assert.equal(alone.statements, (await get(`/scenarios/${one.id}`)).statements.length);
+  const { found: domains } = await get('/items?kind=domain');
+  for (const d of domains) assert.ok((await get(`/summary?about=${d.id}`)).statements <= all.statements);
+  assert.ok((await get(`/summary?about=${people.Dina}`)).processes.found.length > 0);
+
+  const { proposal } = await agent('start_proposal', { title: 'Describe labels', kind: 'existing', why: 'It works like this today.' });
+  const { scenario } = await agent('draft_scenario', { proposal, ...draft({ title: 'A label is printed twice', situation: 'The clerk prints it again.' }) });
+  assert.equal((await get(`/summary?about=${proposal}`)).scenarios, 1);
+  await agent('ask_question', { about: scenario, question: 'Is the second label paid?' });
+  const questions = await get('/questions');
+  assert.equal(questions.total, (await get('/summary')).open_questions);
+  assert.ok(questions.found.some((q: any) => q.about.id === scenario));
+  assert.equal((await get('/not-covered')).total, all.not_covered);
+});
+
+test('single statements can be changed without sending the whole scenario', async () => {
+  const { proposal } = await agent('start_proposal', { title: 'Describe parcels', kind: 'existing', why: 'It works like this today.' });
+  const variations = ['one', 'two', 'three'].map((n) => ({ when: `Parcel ${n} is lost`, then: `Clerk ${n} looks for it.`, looks_wrong: `Nobody tells customer ${n}`, sources: [{ reference: `parcel.rb:${n}` }] }));
+  const { scenario } = await agent('draft_scenario', { proposal, ...draft({ title: 'A parcel is lost on its way', situation: 'The carrier lost it.', variations }) });
+  const shown = async () => Object.fromEntries((await agent('read_scenario', { scenario, in_full: true })).statements.map((s: any) => [s.key, s]));
+  const evidence = ['V1', 'V2'].map((statement) => ({ statement, kind: 'run', reference: 'a check', result: 'matches', seen_on: '3.2.0' }));
+  await agent('record_evidence', { scenario, proposal, evidence });
+
+  const answer = await agent('revise_statements', { proposal, scenario, change: [{ statement: 'v1', then: 'Clerk one looks for it twice.' }] });
+  assert.equal(answer.statements.find((s: any) => s.statement === 'V1').sources, 1);
+  const now = await shown();
+  assert.deepEqual([now.V1.when, now.V1.then], ['Parcel one is lost', 'Clerk one looks for it twice.']);
+  assert.deepEqual(now.V1.evidence.map((e: any) => [e.kind, e.reference]), [['source', 'parcel.rb:one']], 'sources stay, runs do not');
+  assert.deepEqual(now.V1.looks_wrong.map((w: any) => w.why), ['Nobody tells customer one']);
+  assert.deepEqual(now.V2.evidence.map((e: any) => e.kind), ['source', 'run'], 'what is not named keeps everything');
+  assert.equal(now.V3.looks_wrong.length, 1);
+
+  await assert.rejects(agent('revise_statements', { proposal, scenario, remove: ['V1'] }), /Send "checked" again/);
+  await assert.rejects(agent('revise_statements', { proposal, scenario, change: [{ statement: 'V9', then: 'x' }] }), /has no statement "V9"/);
+  const { statements } = await agent('revise_statements', {
+    proposal, scenario, remove: ['V1'], checked, seen_on: '3.2.0', change: [{ statement: 'V3', then: 'Nobody looks for it.', looks_wrong: '' }],
+    add: [{ when: 'It turns up again', then: 'It is sent on.', sources: [{ reference: 'parcel.rb:9' }] }],
+  });
+  assert.deepEqual(statements.map((s: any) => s.when), [undefined, 'Parcel two is lost', 'Parcel three is lost', 'It turns up again']);
+  const why = (text: string) => agent('revise_statements', { proposal, scenario, change: [{ statement: 'V1', looks_wrong: text }] });
+  const marks = async () => ((await shown()).V1.looks_wrong ?? []).map((w: any) => w.why);
+  const reworded = await agent('revise_statements', { proposal, scenario, change: [{ statement: 'V1', when: 'Parcel two is gone' }] });
+  assert.doesNotMatch(JSON.stringify(reworded.problems), /no reference/, 'sources that stay are not reported as missing');
+  await why('A better reason');
+  assert.deepEqual(await marks(), ['A better reason'], 'an author can reword a mark');
+  await why('');
+  assert.deepEqual(await marks(), [], 'or take it back');
+  await why('A better reason');
+  assert.deepEqual(await marks(), ['A better reason'], 'or bring it back');
+  const other = await world.agent(people.Dina);
+  await other('mark_as_wrong', { scenario, statement: 'V1', why: 'Dina thinks so' });
+  await assert.rejects(why(''), /someone else made it/);
+
+  const second = { statement: 'V1', kind: 'source', reference: 'parcel.rb:two', result: 'matches', seen_on: (await shown()).V1.evidence[0].seen_on };
+  await agent('record_evidence', { scenario, proposal, evidence: [{ ...second, observed: 'Second reader: the same' }] });
+  await agent('record_evidence', { scenario, proposal, evidence: [second] });
+  assert.deepEqual((await shown()).V1.evidence.map((e: any) => e.observed), [undefined, 'Second reader: the same'], 'a second reader is not lost');
+
+  const blind = await agent('read_scenario', { scenario, only_situations: true });
+  assert.deepEqual(blind.cases[1], { statement: 'V1', when: 'Parcel two is gone' });
+  assert.doesNotMatch(JSON.stringify(blind), /Clerk|reason|parcel\.rb/);
+
+  const last = await shown();
+  assert.equal(last.V2.then, 'Nobody looks for it.');
+  assert.equal(last.V2.looks_wrong, undefined, 'an empty mark takes it back');
+  assert.deepEqual(last.V2.evidence.map((e: any) => e.reference), ['parcel.rb:three']);
+});
+
+test('agents get short answers, and the rest when they ask', async () => {
+  const at = 'https://github.com/o/r/blob/v1/';
+  const { proposal } = await agent('start_proposal', { title: 'Describe kites', kind: 'existing', why: 'x', source_base: at });
+  const variations = [
+    { when: 'There is no wind', then: 'The kite stays down.', looks_wrong: 'Nobody says so', sources: [{ reference: 'kite.rb#L2', observed: 'No message' }] },
+    { when: 'The string breaks', then: 'The kite is gone.', sources: [{ reference: 'https://example.org/string.rb' }] },
+  ];
+  const { scenario } = await agent('draft_scenario', { proposal, ...draft({
+    title: 'A kite is flown', situation: 'Somebody has a kite.', outcome: { then: 'It flies.', sources: [{ reference: 'kite.rb#L1' }] }, variations, seen_on: 'v1',
+  }) });
+  await agent('record_evidence', { scenario, proposal, evidence: [{ statement: 'V2', kind: 'run', reference: 'a check', result: 'differs', seen_on: 'v2' }] });
+
+  const row = (await agent('find_scenarios', { words: 'kite' })).found[0];
+  assert.deepEqual([row.id, row.looks_wrong], [scenario, 'V1']);
+  assert.equal((await agent('find_scenarios', { words: 'kite', in_full: true })).found[0].looks_wrong[0].why, 'Nobody says so');
+
+  const short = await agent('read_scenario', { scenario });
+  const usual = short.evidence_unless_it_says_otherwise;
+  assert.deepEqual([usual.kind, usual.result, usual.seen_on, usual.links_start_with], ['source', 'matches', 'v1', at]);
+  assert.deepEqual(short.statements.map((s: any) => s.evidence), [
+    ['kite.rb#L1'], [{ reference: 'kite.rb#L2', observed: 'No message' }],
+    ['https://example.org/string.rb', { reference: 'a check', kind: 'run', result: 'differs', seen_on: 'v2' }],
+  ], 'what differs is always said');
+  const full = await agent('read_scenario', { scenario, in_full: true });
+  assert.equal(full.statements[0].evidence[0].reference, `${at}kite.rb#L1`);
+
+  const part = await agent('read_proposal', { proposal, scenario });
+  assert.deepEqual([part.id, part.approvals, part.scenarios.length], [proposal, undefined, 1]);
+  assert.deepEqual(part.scenarios[0].proposed.statements, short.statements);
+  assert.ok(part.problems.every((p: any) => p.about === scenario));
+  assert.ok((await agent('read_proposal', { proposal })).approvals, 'the proposal as a whole still says who approves');
+  await agent('withdraw_proposal', { proposal, reason: 'Only a test' });
+});
+
+test('with words, agents get only the best matches, and can go on', async () => {
+  const { proposal } = await agent('start_proposal', { title: 'Describe whales', kind: 'existing', why: 'x', source_base: 'https://example.org/' });
+  for (let i = 0; i < 12; i++) {
+    await agent('draft_scenario', { proposal, ...draft({ title: `Whale number ${i}`, situation: 'A whale passes.', variations: [], outcome: { then: 'It is counted.', sources: [{ reference: 'w.rb' }] } }) });
+  }
+  const first = await agent('find_scenarios', { words: 'whale' });
+  const next = await agent('find_scenarios', { words: 'whale', skip: 10 });
+  assert.deepEqual([first.total, first.found.length, next.found.length], [12, 10, 2]);
+  assert.equal(new Set([...first.found, ...next.found].map((s: any) => s.id)).size, 12);
+  assert.equal((await world.person(people.Dina)('/scenarios?words=whale')).found.length, 12, 'people see all of them');
+  await agent('withdraw_proposal', { proposal, reason: 'Only a test' });
+});
+
+test('describing says which notes about gaps were saved', async () => {
+  const describe = (not_covered?: string[]) => agent('describe_process', { fictional: false, name: 'Returns', not_covered });
+  const first = (await describe(['Lost parcels', 'Gift wrapping'])).not_covered[0];
+  const again = (await describe(['Gift wrapping'])).not_covered[0];
+  assert.deepEqual([first.added, first.already_there], [2, 0]);
+  assert.deepEqual([again.added, again.already_there, again.total], [0, 1, first.total]);
+  assert.equal((await describe()).not_covered, undefined);
+  await agent('correct_item', { item: 'Returns', now_covered: ['Lost parcels', 'Gift wrapping'] });
+});
+
+test('a copy without a server gives the same answers as the API', async () => {
+  const get = world.person(people.Dina);
+  const files = await exportAll(get);
+  const copy = (path: string) => answerFrom(async (name) => files[name]!, path);
+  const { found: items } = await get('/items');
+  const process = items.find((i: any) => i.kind === 'process').id;
+  const same = [
+    '/summary', `/summary?about=${process}`, `/attention/${people.Dina}`, `/items/${process}`, '/tree?view=business', '/questions', '/gaps', '/not-covered',
+    '/items', '/items?kind=person', `/items?words=${process}`, '/scenarios', '/scenarios?state=in_effect', '/scenarios?looks_wrong=yes', `/scenarios?process=${process}`,
+    `/scenarios?concerns=${people.Dina}&state=proposed`, '/proposals?state=live', '/proposals?state=closed', `/proposals?state=live&concerns=${people.Dina}`,
+    '/points', `/points?concerns=${people.Dina}`, '/needs', '/needs?state=unanswered',
+  ];
+  for (const path of same) assert.deepEqual(await copy(path), await get(path), path);
+  const { found: [one] } = await get('/scenarios');
+  assert.ok((await copy(`/scenarios?${new URLSearchParams({ words: one.title })}`)).found.slice(0, 3).some((s: any) => s.id === one.id), 'words find a scenario by its title');
+  const shown = (await get('/scenarios')).found.find((s: any) => s.looks_wrong);
+  const [{ statement, why }] = shown.looks_wrong;
+  const { then } = (await get(`/scenarios/${shown.id}`)).statements.find((s: any) => s.key === statement);
+  const text = JSON.stringify(holdBack(files, [`${shown.id} ${statement}`]));
+  assert.ok(JSON.stringify(files).includes(why) && !text.includes(why) && !text.includes(then), 'a statement can be held back');
+  const withChecks = { scenarios: files.scenarios!, proposals: { a: { scenarios: [{ id: shown.id, proposed: { checked: { who: 'told elsewhere' } } }, { id: 'SC-0', proposed: { checked: { who: 'stays' } } }] } } };
+  const rest = JSON.stringify(holdBack(withChecks, [`${shown.id} ${statement}`]));
+  assert.ok(!rest.includes('told elsewhere') && rest.includes('stays'), 'and so is what was looked for');
+  const notes = JSON.stringify(holdBack(withChecks, [shown.id]));
+  assert.ok(!notes.includes('told elsewhere') && notes.includes('stays'), 'also without holding back a statement');
+  assert.throws(() => holdBack(files, ['SC-1 V99']), /no statement/);
+  const alike = { scenarios: { '/scenarios/SC-1': { id: 'SC-1', statements: [{ key: 'V1', when: 'At night', then: 'Refused.' }, { key: 'V2', when: 'At noon', then: 'Refused.' }] } } };
+  const apart = JSON.stringify(holdBack(alike, ['SC-1 V1']));
+  assert.ok(!apart.includes('At night') && apart.includes('At noon'), 'another statement with the same outcome stays');
+  const noted = { scenarios: { a: { evidence: [{ observed: 'The key is under the mat' }, { observed: 'The door is red' }] } } };
+  const plain = JSON.stringify(holdBack(noted, ['note The key is under the mat']));
+  assert.ok(!plain.includes('mat') && plain.includes('red'), 'and a single note');
+  assert.throws(() => holdBack(noted, ['note Nobody wrote this']), /There is no note/);
+  const asked = { questions: { '/questions': { found: [{ id: 7, question: 'Is the door open?' }, { id: 8, question: 'Is it late?' }] } }, proposals: { a: { problems: [{ text: 'Question 7 is open: Is the door open?' }] } } };
+  const answers = JSON.stringify(holdBack(asked, ['question 7']));
+  assert.ok(!answers.includes('door') && answers.includes('late'), 'a question can be held back everywhere');
+  assert.throws(() => holdBack(asked, ['question 9']), /no open question/);
+  await assert.rejects(copy('/items/BP-99999'), /not part of the copy/);
 });

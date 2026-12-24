@@ -8,6 +8,7 @@ Connects Claude Code to Loom and adds a skill for each kind of work.
 | [/loom:propose](skills/propose/SKILL.md) | Turn a wish or an idea into a proposal |
 | [/loom:impact](skills/impact/SKILL.md) | Find the scenarios that a code change or a proposal affects |
 | [/loom:build](skills/build/SKILL.md) | Build an agreed change |
+| [/loom:challenge](skills/challenge/SKILL.md) | Let a second reader check serious claims, without the first one's reasons |
 | [/loom:prove](skills/prove/SKILL.md) | Run software before and after a change, and record the evidence |
 | [/loom:review](skills/review/SKILL.md) | See what waits for you, and prepare a decision |
 

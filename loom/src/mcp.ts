@@ -11,8 +11,10 @@ import { Graph } from './graph.ts';
 import * as needs from './needs.ts';
 import * as proposals from './proposals.ts';
 import * as scenarios from './scenarios.ts';
+import { BEST, onlySituations, shortPart, shortRow, shortScenario } from './short.ts';
 import * as talk from './talk.ts';
 import { listPoints } from './watch.ts';
+import { listSources } from './sources.ts';
 import { listTickets, readTickets } from './work.ts';
 
 const instructions = `Loom holds what a company's software and people are expected to do, as scenarios that people approve.
@@ -23,7 +25,7 @@ Order of work when describing something that exists: organization, products, sys
 - Refer to items by ID (SC-12) or by exact name. Look before you add: describing tools update an item that already has the same name.
 - A scenario describes one business situation and its outcome in plain business language that every role understands. No class names, screens, or code.
 - Write down what the software does, also where it looks wrong. Mark it with "looks_wrong" instead of correcting it. Such a mark does not hold up the approval; ask a question only if people have to answer it first.
-- A variation is a case in the same situation with a different outcome. Look for refusals, failures, repeated attempts, and settings.
+- A variation is a case in the same situation with a different outcome. Look for each kind of case that "checked" asks about.
 - Each behavior belongs in one scenario. Refer to another scenario instead of repeating it.
 - If you are not sure, say so: ask a question, or answer "cannot_tell". Never leave a doubt out.
 - Never enter production data or copy source code. Link to it.`;
@@ -37,6 +39,8 @@ const fictional = z.boolean().describe('True if these are invented and not real'
 
 const skip = z.int().min(0).optional().describe('Lists come 50 at a time, with the total. Say how many to skip to see the next ones');
 
+const inFull = (about: string) => z.boolean().optional().describe(`${about}. Rarely needed, and long`);
+
 const statement = {
   then: text('What happens, in business language'),
   proof: optional('How this will be proven. Required for a change'),
@@ -45,11 +49,14 @@ const statement = {
   expected_by: date('Only if the evidence can be collected only after the start, as for a pilot or a manual step: by when').optional(),
   looks_wrong: optional('Only if the software should probably not do this: why, and who is harmed. State in "then" what it really does'),
   sources: z.array(z.strictObject({
-    reference: text('Link to the line or document this was taken from'),
+    reference: text('Link to the line or document this was taken from. Only the path, if the proposal has a source_base'),
     module: optional('ID or name of the module, if the scenario has several'),
     observed: optional('A short note on what it shows. No source code'),
   })).optional().describe('Required for existing behavior'),
 };
+
+const checkedCases = z.strictObject(Object.fromEntries(Object.entries(proposals.cases).map(([k, about]) => [k, text(about)])) as Record<keyof typeof proposals.cases, z.ZodString>).optional()
+  .describe('Go through these in the code before you send the scenario. Name the statements that cover each ("V2, V4"), or say why it cannot happen. Required for existing behavior before the proposal is submitted. On a revision, leave it out if nothing changed');
 
 const itemKinds = ['domain', 'product', 'process', 'person', 'team', 'system', 'module', 'contract', 'scenario', 'need', 'proposal', 'decision', 'audience'] as const;
 const linkKinds = ['parent_of', 'member_of', 'leads', 'approves', 'delivers', 'has_stake', 'serves', 'built_on', 'sold_with',
@@ -60,7 +67,7 @@ export function buildServer(pool: pg.Pool, actor: Actor) {
 
   const answer = async (run: () => Promise<unknown>) => {
     try {
-      return { content: [{ type: 'text' as const, text: JSON.stringify(await run(), null, 1) }] };
+      return { content: [{ type: 'text' as const, text: JSON.stringify(await run()) }] };
     } catch (error) {
       if (!(error instanceof LoomError)) console.error(error);
       const message = error instanceof LoomError ? error.message : 'Loom failed. Nothing was saved.';
@@ -83,19 +90,31 @@ export function buildServer(pool: pg.Pool, actor: Actor) {
   look('find_items', 'Find people, teams, products, processes, systems, modules, and other items. For products, processes, systems, and modules it shows how many scenarios describe them.', {
     kind: z.enum(itemKinds).optional(), words: optional('All of these words appear in the name or description'), skip,
   }, company.findItems);
-  look('find_scenarios', 'Find scenarios. With words, the best matches come first. Use it before drafting, to avoid describing a behavior twice.', {
+  look('find_scenarios', `Find scenarios. With words, the ${BEST} best matches come first: name a process or module as well to narrow it down. Use it before drafting, to avoid describing a behavior twice.`, {
     words: optional('Any words about the situation or outcome'), process: ref('process').optional(), product: ref('product').optional(),
     module: ref('module').optional(), state: z.enum(['proposed', 'agreed', 'in_effect', 'retired', 'withdrawn']).optional(),
     team: ref('team that delivers or carries it out').optional(),
     looks_wrong: z.boolean().optional().describe('True for only those with a statement that looks wrong'), skip,
-  }, scenarios.findScenarios);
+    in_full: inFull('Also why each statement looks wrong, and the names of processes and modules'),
+  }, async (tx, { in_full, ...filter }) => {
+    const { total, found } = await scenarios.findScenarios(tx, { ...filter, ...(filter.words && { limit: BEST }) });
+    return { total, found: in_full ? found : found.map(shortRow) };
+  });
   look('read_item', 'Read one item with its links and messages. For scenarios and proposals use their own tools.', { item: ref('item') },
     (tx, i) => company.readItem(tx, i.item));
-  look('read_scenario', 'Read one scenario: the version that counts now, evidence, open questions, earlier versions, and decisions.', { scenario: ref('scenario') },
-    (tx, i) => scenarios.readScenario(tx, i.scenario));
+  look('read_scenario', 'Read one scenario: the version that counts now, evidence, open questions, earlier versions, and decisions.', {
+    scenario: ref('scenario'), in_full: inFull('Also the content of earlier versions, and who recorded each evidence and when'),
+    only_situations: z.boolean().optional().describe('Only the situation and the cases, without what happens, to work out an answer of your own first'),
+  }, async (tx, i) => {
+    const shown = await scenarios.readScenario(tx, i.scenario);
+    if (i.only_situations) return onlySituations(shown);
+    return i.in_full ? shown : shortScenario(shown);
+  });
   look('read_proposal', 'Read a proposal: its list of scenarios, the impact on others, what is in the way, and who has approved. Name one of its scenarios to read its content next to what counts now.', {
     proposal: ref('proposal'), scenario: ref('scenario to read in full').optional(),
-  }, (tx, i) => proposals.readProposal(tx, i.proposal, i.scenario ? { only: i.scenario } : { brief: true }));
+  }, async (tx, i) => (i.scenario
+    ? shortPart(await proposals.readProposal(tx, i.proposal, { only: i.scenario }))
+    : proposals.readProposal(tx, i.proposal, { brief: true })));
   look('list_attention', 'What waits for the person or team you act for: approvals, confirmations, objections, questions, notifications, and what Loom points out to them.', {},
     (tx) => talk.attention(tx, actor.actsFor));
   look('list_points', `Everything Loom points out: drift, evidence to renew, conflicts, rollouts that differ from what was approved, tickets that do not match, needs without an answer, and more.
@@ -105,6 +124,11 @@ It blocks nothing. The answer counts each kind; name one to see only that.`, {
   look('list_needs', 'What stakeholders asked for, and what became of it: unanswered, proposed, agreed, in effect, or declined and why.', {
     state: z.enum(['unanswered', 'answered']).optional(), concerns: ref('person or team').optional(), skip,
   }, needs.listNeeds);
+  look('list_sources', `Which files the scenarios were taken from, and which scenarios cite each.
+To find what is not described yet, give the paths of all files that matter: the answer names those that no scenario cites.`, {
+    module: ref('module').optional(), words: optional('Part of the path or link'),
+    which_are_missing: z.array(text('Path in the repository')).min(1).optional().describe('Paths to look up. The answer is only those that no scenario cites'), skip,
+  }, listSources);
   look('list_tickets', 'Tickets Loom has read from the work tracker, and what they refer to.', { state: z.enum(['open', 'closed']).optional(), skip }, listTickets);
 
   // Describe the company
@@ -173,8 +197,9 @@ It blocks nothing. The answer counts each kind; name one to see only that.`, {
     revisit: optional('A condition for looking at the decision again'), revisit_on: date('Or a day for it').optional(),
     batch: z.boolean().optional().describe('True if its scenarios are split or combined ones, so that nobody gets only some of them'),
     answers_needs: names('IDs of the user needs it answers'),
+    source_base: optional('Start of the links to the software at one version, such as "https://github.com/o/r/blob/v1/". Sources can then be given as a path: "app/order.rb#L5"'),
   }, proposals.startProposal);
-  change('draft_scenario', `Add a scenario to a proposal, change one, or revise it there. Always send the whole scenario.
+  change('draft_scenario', `Add a scenario to a proposal, change one, or revise it there. Always send the whole scenario. For single statements, use revise_statements.
 Leave out "scenario" for a new one. The answer lists what still stands in the way of the proposal, for a change, which other scenarios to assess, and for a new scenario, the closest ones: read them and refer to one instead of repeating it.`, {
     proposal: ref('proposal'), scenario: ref('scenario to change or revise').optional(),
     title: text('A short sentence that says what happens'),
@@ -190,7 +215,22 @@ Leave out "scenario" for a new one. The answer lists what still stands in the wa
     questions: names('Anything unclear, or that looks unintended. It has to be settled before the scenario can be agreed. On a revision, name only new ones: earlier questions stay'),
     settles_questions: z.array(z.int()).optional().describe('Numbers of open questions that this text answers'),
     seen_on: optional('Version of the software the sources belong to'),
+    checked: checkedCases,
   }, (tx, event, i) => proposals.draftScenario(tx, event, actor, i));
+  change('revise_statements', `Change, add, or remove single statements of a scenario, in the proposal that adds it or in a new one. Everything you do not name stays as it is.
+For a changed statement, what you leave out stays too, with its sources. If you name sources, they replace the earlier ones when the words change, and are added to them when the words stay. Evidence from running it does not stay when the words change: record it again.`, {
+    proposal: ref('proposal'), scenario: ref('scenario'), title: optional('New title'), situation: optional('New situation'),
+    change: z.array(z.strictObject({
+      statement: text('"outcome", "V1", "V2", and so on'), when: optional('The case'), ...statement, then: optional('What happens, in business language'),
+      looks_wrong: z.string().optional().describe('Why it looks wrong. It replaces an earlier mark of yours, and empty takes that back. Leave it out to keep it'),
+      only_for_product: optional('If only one product behaves this way'),
+    })).optional(),
+    add: z.array(z.strictObject({ when: text('The case'), ...statement, only_for_product: optional('If only one product behaves this way') })).optional().describe('New variations. They come last'),
+    remove: names('Statements that are not true or not needed, such as "V4"'),
+    questions: names('New open questions'), settles_questions: z.array(z.int()).optional().describe('Numbers of open questions that this answers'),
+    seen_on: optional('Version of the software that new sources belong to'),
+    checked: checkedCases,
+  }, (tx, event, i) => proposals.reviseStatements(tx, event, actor, i));
   change('propose_retiring', 'Add to a proposal that a scenario is no longer wanted.', {
     proposal: ref('proposal'), scenario: ref('scenario'), reason: text('Why'),
   }, (tx, event, i) => proposals.proposeRetiring(tx, event, actor, i));
@@ -232,7 +272,7 @@ Loom lists scenarios that are linked. Add any other you find: effects outside th
     (tx, event, i) => proposals.withdrawProposal(tx, event, actor, i));
 
   // Prove and talk
-  change('record_evidence', 'Record what shows that statements of a scenario are true, or not. Record what differs as well.', {
+  change('record_evidence', 'Record what shows that statements of a scenario are true, or not. Record what differs as well. The level is "full" once every statement was seen in a test, run, or trace, in every module of the scenario.', {
     scenario: ref('scenario'), proposal: ref('proposal, if the evidence is for the version proposed there').optional(),
     evidence: z.array(z.strictObject({
       statement: text('"outcome", "V1", "V2", and so on'), module: optional('The module it was seen in, if the scenario has several'),
@@ -244,8 +284,9 @@ Loom lists scenarios that are linked. Add any other you find: effects outside th
   }, async (tx, event, i) => {
     const graph = await Graph.load(tx);
     const content = await scenarios.contentOf(tx, graph, i.scenario, i.proposal);
-    await scenarios.addEvidence(tx, event, graph, content, i.evidence);
-    return { scenario: content.scenario_id, evidence_level: (await scenarios.evidenceLevels(tx, [content])).get(content.id) };
+    await scenarios.addEvidence(tx, event, graph, content, i.evidence, true);
+    const judged = (await scenarios.judge(tx, [content])).get(content.id)!;
+    return { scenario: content.scenario_id, evidence_level: judged.level, not_seen_yet: [...judged.missing, ...judged.expected, ...judged.overdue].map((s) => s.key) };
   });
   change('record_module_version', `Record a new version of a module: what it implements, whether it is released, and which scenarios it affects.
 Evidence belongs to a version, so it has to be renewed for every scenario that you do not name as "not_affected".`, {
