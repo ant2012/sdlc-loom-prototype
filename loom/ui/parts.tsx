@@ -36,8 +36,8 @@ export const Mark = ({ className }: { className?: string }) => (
 
 // ---- Page ----
 
-export function Page({ path = [], title, tags, lead, aside, decides, children }: {
-  path?: ReactNode[]; title: string; tags?: ReactNode; lead?: ReactNode; aside?: ReactNode; decides?: boolean; children: ReactNode;
+export function Page({ path = [], title, tags, lead, aside, decides, wide, children }: {
+  path?: ReactNode[]; title: string; tags?: ReactNode; lead?: ReactNode; aside?: ReactNode; decides?: boolean; wide?: ReactNode; children: ReactNode;
 }) {
   return (
     <div className="grid grid-cols-1 gap-7">
@@ -49,6 +49,7 @@ export function Page({ path = [], title, tags, lead, aside, decides, children }:
         {tags && <Tags>{tags}</Tags>}
         {lead && <div className="max-w-[72ch] text-base text-muted-foreground">{lead}</div>}
       </header>
+      {wide}
       {aside ? (
         <div className="grid grid-cols-1 items-start gap-7 lg:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="grid min-w-0 grid-cols-1 gap-8">{children}</div>

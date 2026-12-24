@@ -181,6 +181,30 @@ Loom now has 1,225 outcomes and variations, 393 of them marked. About nine of te
 
 Statements that may be security holes are not listed here, and are left out of the [published copy](https://ant2012.github.io/sdlc-loom-prototype/). They are unproven.
 
+## Steps for the whole shop
+
+"Check out and place an order" was the first process to get [steps](rules.md#steps), to see whether diagrams help. The other 103 scenarios followed. Together, 114 scenarios have 552 steps, each with a source.
+
+| | Number |
+|---|--:|
+| Steps in a scenario | 3 to 7 |
+| Variations placed at a step | 1,073 of 1,111 |
+| Of these, going on | 659 |
+| Of these, ending there | 399 |
+| Of these, going back to an earlier step | 15 |
+| Links to what comes next | 123 |
+| Scenarios only about one product | 31 |
+| Variations only about one product | 118 |
+
+- **The order came from the code, not from the scenarios.** The statements say what happens, but rarely what happens first.
+- **What belongs to no step is mostly another action.** Most of the 38 variations without a place are about changing or deleting later what the scenario creates.
+- **Most of what looks wrong does not stop anything.** Of the 376 marked variations that have a place, 265 go on as if all were well, and 110 end there.
+- **Products differ mostly between the API and the administration.** 73 marks are for the API, 68 for the administration, and 8 for the online shop. The storefront is separate software and was not read, so little can be said about it.
+- **Some processes are not a chain.** 17 scenarios lead nowhere and follow nothing. They can happen at any time, and three processes consist only of these, so they have no map.
+- **The large maps are wide.** Three are wider than the page and have to be moved sideways.
+- **Marking a product must not touch the evidence.** At first, Loom dated the evidence anew and named whoever set the mark. Now it keeps who found it and when. The other 103 scenarios were described again from a backup, and a comparison showed that nothing else had changed.
+- **One agent wrote it, and nobody has challenged it yet.** No step was run.
+
 ## First run compared with the first draft
 
 Of the 84 outcomes and variations drafted by hand, the first run found 80, missed 2, and left 1 as a question. It contradicted 1, and was right.

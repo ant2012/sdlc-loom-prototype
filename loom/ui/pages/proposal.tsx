@@ -3,6 +3,7 @@ import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { linkTo, many, Me, useApi, useKept, usePages, useSettled } from '@/lib/api';
 import { Bars, Known, Steps } from '@/charts';
+import { StepsView } from '@/flow';
 import { Action, Box, Buttons, Choice, Dot, Fact, Filters, First, Fold, Loaded, More, Page, Pages, Person, Quiet, Quote, Ref, Refs, Row, Rows, SearchBox, Section, State } from '@/parts';
 import { Checked, Delivery, Difference, Messages, Statements, Tickets } from './scenario';
 
@@ -83,7 +84,7 @@ export function Proposal({ id }: { id: string }) {
               <Fold key={s.id} open={p.scenarios.length < 4} title={(s.proposed ?? s.now)?.title}
                 tags={<>{wrong > 0 && <Badge variant="bad">{wrong > 1 ? `${wrong} look` : 'looks'} wrong</Badge>}<Badge variant="quiet">{{ add: 'new', change: 'changed', retire: 'retired' }[s.action as string]}</Badge></>}>
                 {s.reason && <p>{s.reason}</p>}
-                {s.proposed && s.now ? <Difference now={s.now} proposed={s.proposed} /> : <><p className="text-[15px] text-muted-foreground">{(s.proposed ?? s.now)?.situation}</p><Statements list={(s.proposed ?? s.now)?.statements ?? []} /></>}
+                {s.proposed && s.now ? <Difference now={s.now} proposed={s.proposed} /> : <><p className="text-[15px] text-muted-foreground">{(s.proposed ?? s.now)?.situation}</p>{s.proposed?.steps && <div className="border-b pb-5"><StepsView s={s.proposed} of={s.id} /></div>}<Statements list={(s.proposed ?? s.now)?.statements ?? []} of={s.id} /></>}
                 <Checked list={s.proposed?.checked} />
                 <p><Ref plain to={{ id: s.id, name: `Open ${s.id}` }} /></p>
               </Fold>

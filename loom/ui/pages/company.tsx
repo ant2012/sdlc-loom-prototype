@@ -9,6 +9,7 @@ import { linkTo, many, Me, useApi, useKept, usePages, useSettled, words } from '
 import { Box, Fact, First, Loaded, Page, Pages, Ref, Refs, Row, Rows, SearchBox, Section, Tags } from '@/parts';
 import { ItemFacts } from './more';
 import { numbers } from '@/charts';
+import { ProcessMap } from '@/flow';
 import { Overview } from './overview';
 import { Messages, ScenarioRows } from './scenario';
 
@@ -92,7 +93,7 @@ export function Thing({ id }: { id: string }) {
       const parent = i.links.find((l: any) => ['parent_of', 'consists_of'].includes(l.kind) && l.to.id === i.id)?.from;
       return (
         <Page path={[<a href="#/company">Company</a>, ...(parent ? [<Ref plain to={parent} />] : []), i.id]} title={i.name}
-          tags={<><Badge variant="quiet">{i.team_type ? `${words(i.team_type)} ` : ''}{i.kind}</Badge>{i.fictional && <Badge variant="quiet">invented for the prototype</Badge>}</>} lead={i.need?.words ?? i.description}
+          tags={<><Badge variant="quiet">{i.team_type ? `${words(i.team_type)} ` : ''}{i.kind}</Badge>{i.fictional && <Badge variant="quiet">invented for the prototype</Badge>}</>} lead={i.need?.words ?? i.description} wide={i.flow && <ProcessMap flow={i.flow} />}
           aside={<div className="grid grid-cols-1 gap-4">{told}{groups.size > 0 && <Box className="[&>div]:gap-4">{[...groups].map(([label, links]) => (
             <Fact key={label} title={`${label}${links.length > 8 ? ` (${links.length})` : ''}`}><First list={links}>{(some) => <Refs plain list={some.map((l) => (l.from.id === i.id ? l.to : l.from))} />}</First></Fact>
           ))}</Box>}</div>}>

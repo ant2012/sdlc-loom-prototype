@@ -2,6 +2,7 @@ import { each, LoomError, refusedForAgents, row, rows, type Actor, type Tx } fro
 import { Graph, PAGE, unique, type Brief, type Item, type Page } from './graph.ts';
 import { deliveryOf, unprovenAnswers } from './delivery.ts';
 import { notify } from './people.ts';
+import { loadFlow, type Branch, type Next, type Step } from './steps.ts';
 
 /** Someone thinks the software should not do this. */
 export type Mark = { id: number; why: string; agent: string | null; acts_for: string };
@@ -9,6 +10,8 @@ export type Mark = { id: number; why: string; agent: string | null; acts_for: st
 export type Statement = {
   id: number; key: string; condition: string; result: string; proof: string; manual: boolean; recheck: string; product_id: string | null; expected_by: Date | null;
   wrong: Mark[];
+  /** Where a variation leaves the steps. */
+  branch?: Branch;
 };
 
 export type Content = {
@@ -16,6 +19,7 @@ export type Content = {
   state: string; number: number | null;
   statements: Statement[];
   processes: string[]; modules: string[]; teams: string[]; refers_to: string[];
+  steps: Step[]; next: Next[];
 };
 
 type Evidence = {
@@ -24,6 +28,9 @@ type Evidence = {
 };
 
 export type EvidenceLevel = 'none' | 'from_source' | 'full' | 'outdated' | 'contradicted';
+
+/** The product that a statement is about, if it is only one. On the outcome, it holds for the whole scenario. */
+export const onlyFor = (c: Content, s: Statement) => s.product_id ?? c.statements[0]?.product_id ?? null;
 
 export async function contents(tx: Tx, where: string, values: unknown[]): Promise<Content[]> {
   const versions = await rows(tx, where, values);
@@ -43,12 +50,14 @@ export async function contents(tx: Tx, where: string, values: unknown[]): Promis
   ), (m) => `${m.version_id} ${m.statement_id}`);
   const linksOf = Map.groupBy(links, (l) => l.version_id);
   const statementsOf = Map.groupBy(statements, (s) => s.version_id);
+  const flow = await loadFlow(tx, ids);
   return versions.map((v) => {
     const linked = (kind: string) => (linksOf.get(v.id) ?? []).filter((l) => l.kind === kind).map((l) => l.item_id);
     return {
       ...v,
-      statements: (statementsOf.get(v.id) ?? []).map((s) => ({ ...s, wrong: marks.get(`${v.id} ${s.id}`) ?? [] })) as unknown as Statement[],
+      statements: (statementsOf.get(v.id) ?? []).map((s) => ({ ...s, wrong: marks.get(`${v.id} ${s.id}`) ?? [], branch: flow.branches.get(`${v.id} ${s.id}`) })) as unknown as Statement[],
       processes: linked('process'), modules: linked('module'), teams: linked('team'), refers_to: linked('refers_to'),
+      steps: flow.steps.get(v.id) ?? [], next: flow.next.get(v.id) ?? [],
     };
   });
 }
@@ -160,7 +169,8 @@ export async function judge(tx: Tx, list: Content[]): Promise<Map<number, Judgem
     });
     const covered = (s: Statement, found: { e: Evidence; s: Statement }[]) => {
       const mine = found.filter((f) => f.s === s).map((f) => f.e);
-      const own = s.product_id && areas.some((a) => a.product === s.product_id) ? areas.filter((a) => a.product === s.product_id) : areas;
+      const product = onlyFor(c, s);
+      const own = product && areas.some((a) => a.product === product) ? areas.filter((a) => a.product === product) : areas;
       return mine.length > 0 && own.every((a) => mine.some((e) => {
         if (e.for_item) return e.for_item === a.process || e.for_item === a.product;
         // What was read in the source is the same for all of them.
@@ -227,14 +237,20 @@ export function who(graph: Graph, event: { agent: string | null; acts_for: strin
   return event.agent ? `${event.agent} (agent) for ${name}` : name;
 }
 
+/** Products that these scenarios are about, through their processes or by name. */
+export const productsOf = (graph: Graph, list: Content[]) =>
+  unique(list.flatMap((c) => [...c.processes.flatMap((p) => graph.from(p, 'serves')), ...c.statements.flatMap((s) => s.product_id ?? [])])).map((id) => graph.brief(id));
+
 export function showContent(graph: Graph, c: Content, evidence?: Evidence[]) {
   return {
     title: c.title,
     situation: c.situation,
+    ...(c.steps.length && { steps: c.steps.map((s, i) => ({ step: i + 1, who: s.who, does: s.does, to: s.receiver || undefined, source: s.source || undefined })) }),
     statements: c.statements.map((s) => ({
       key: s.key,
       ...(s.key !== 'outcome' && { when: s.condition }),
       then: s.result,
+      ...(s.branch && { place: { at_step: s.branch.at_step, goes: s.branch.goes, back_to: s.branch.back_to ?? undefined } }),
       ...(s.product_id && { only_for: graph.brief(s.product_id) }),
       proof: s.proof || undefined,
       ...(s.wrong.length && { looks_wrong: s.wrong.map((m) => ({ mark: m.id, why: m.why, by: who(graph, m) })) }),
@@ -249,9 +265,11 @@ export function showContent(graph: Graph, c: Content, evidence?: Evidence[]) {
       }),
     })),
     processes: c.processes.map((id) => graph.brief(id)),
+    ...(c.statements.some((s) => s.product_id) && { products: productsOf(graph, [c]) }),
     modules: c.modules.map((id) => graph.brief(id)),
     teams: c.teams.map((id) => graph.brief(id)),
     refers_to: c.refers_to.map((id) => graph.brief(id)),
+    ...(c.next.length && { leads_to: c.next.map((n) => ({ ...graph.brief(n.scenario_id), when: n.condition || undefined })) }),
   };
 }
 
@@ -285,6 +303,9 @@ export async function readScenario(tx: Tx, ref: string) {
     [id],
   );
   const referring = (await currentContents(tx, await scenariosLinkedTo(tx, [id], ['refers_to']))).filter((c) => c.refers_to.includes(id));
+  const before = (await currentContents(tx, (await rows<{ scenario_id: string }>(
+    tx, 'select distinct v.scenario_id from version_next n join version v on v.id = n.version_id where n.scenario_id = $1', [id],
+  )).map((r) => r.scenario_id))).flatMap((c) => c.next.filter((n) => n.scenario_id === id).map((n) => ({ ...graph.brief(c.scenario_id), when: n.condition || undefined })));
   return {
     id,
     state: now.state,
@@ -294,6 +315,7 @@ export async function readScenario(tx: Tx, ref: string) {
     conflicts: (await activeConflicts(tx, graph, [id])).map(({ people, ...c }) => c),
     not_affected_without_evidence: (await unprovenAnswers(tx, [id])).map((a) => ({ change: graph.brief(a.proposal_id), reason: a.reason })),
     tickets: await rows(tx, 'select t.id, t.title, t.url, t.state from ticket t join ticket_reference r on r.ticket_id = t.id where r.item_id = $1 order by t.id', [id]),
+    ...(before.length && { comes_after: before }),
     referred_to_by: referring.map((c) => graph.brief(c.scenario_id)),
     open_proposals: open.map((p) => ({ ...graph.brief(p.id), action: p.action })),
     history: await each(agreed.filter((v) => v.id !== now.id), async (v) => (
@@ -449,6 +471,8 @@ export async function closeMark(tx: Tx, event: number, actor: Actor, input: { ma
 export type EvidenceInput = {
   statement: string; module?: string; kind: 'source' | 'test' | 'run' | 'trace'; reference: string;
   result: 'matches' | 'differs' | 'cannot_tell'; observed?: string; seen_on: string; seen_in?: string;
+  /** Taken over from before. It keeps who found it and when. */
+  found_by?: number;
 };
 
 /** With `again`, someone looked a second time, so a note of their own counts even if the link is known. */
@@ -477,7 +501,7 @@ export async function addEvidence(tx: Tx, event: number, graph: Graph, content: 
     await tx.query(
       `insert into evidence (statement_id, module_id, kind, reference, result, observed, seen_on, event_id, for_item)
        values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [statement.id, module, e.kind, e.reference, e.result, e.observed ?? '', e.seen_on, event, seenIn],
+      [statement.id, module, e.kind, e.reference, e.result, e.observed ?? '', e.seen_on, e.found_by ?? event, seenIn],
     );
   }
   if (!list.some((e) => e.result === 'differs') || !['agreed', 'in_effect', 'overtaken'].includes(content.state)) return;

@@ -16,7 +16,8 @@ Goal: scenarios that a product owner can read and approve, each traced to the co
 5. For each situation, `find_scenarios`, read the code, go through the cases below, then `draft_scenario`.
 6. Read the closest scenarios that Loom names for the new draft. If one already describes the behavior, refer to it.
 7. Look for faults, as described below.
-8. `read_proposal`, sort out what is in the way, then `submit_proposal`.
+8. `describe_steps` for each scenario, as described below.
+9. `read_proposal`, sort out what is in the way, then `submit_proposal`.
 
 To correct or add a statement later, use `revise_statements` instead of sending the scenario again.
 
@@ -56,12 +57,23 @@ Do this as a pass of its own, when all scenarios of the process are drafted. Whi
 3. Ask each time: what stops this? If nothing does, what is the result for the customer and for the shop?
 4. Add what you find as variations with `looks_wrong`. If the code does not settle it, run it with /loom:prove.
 
+## Steps
+
+People see a scenario as a diagram if you say in what order things happen. Do it last, because a new variation needs a place too.
+
+- Take the order from the code: follow the request from its start. Do not work it out from the statements.
+- Write only what someone in the business would name. Mostly 3 to 8 steps are enough. Leave out what only a developer cares about.
+- Give everyone who takes part the same short name in every scenario. The answer lists the names already used.
+- Place each variation where it first differs, not where people notice it.
+- `leads_to` is what happens next in the process. A scenario that is only needed for understanding belongs in `refers_to`.
+
 ## Rules
 
 - Write plain business language. No class names, screens, or code.
 - Give every statement its own source: a link to the line, at a fixed version.
 - If something looks wrong, describe it as it is and say why in `looks_wrong`: who is harmed, and how. It does not hold up the approval. Ask a question only if people have to answer before they can approve.
 - If the code alone does not settle it, ask a question, or run it with /loom:prove.
+- If the process serves several products and only one can get into a case, name it in `only_for_product`: for example, a check that only the API makes. If the whole scenario is about one product, name it on the outcome.
 - Note known parts you leave out with "not covered".
 
 Finish by telling the user how many scenarios and open questions there are, what looks wrong, which questions matter most, and who has to approve.

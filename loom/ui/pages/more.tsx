@@ -88,7 +88,7 @@ export function ItemFacts({ i, me, done }: { i: any; me: string; done: () => voi
       {i.decision && <Decision d={i.decision} id={i.id} done={done} />}
       {i.contract && <Contract c={i.contract} />}
       {i.products_differ?.length > 0 && <Section title="Where its products differ" count={i.products_differ.length}><First list={i.products_differ}>{(some) => <Rows>{some.map((d, n) => (
-        <Row key={n} to={linkTo(d.scenario.id)} title={`${d.product.name}: ${d.when}`} note={d.then} />))}</Rows>}</First></Section>}
+        <Row key={n} to={linkTo(d.scenario.id)} title={`${d.product.name}: ${d.when || `${d.scenario.name} (all of it)`}`} note={d.then} />))}</Rows>}</First></Section>}
       {left && <Section title="If it is replaced"><Box>
         <p>It delivers {many(left.scenarios_it_delivers, 'scenario')}. {left.of_these_only_here ? `${left.of_these_only_here} of them only here, so they have to move or be retired first.` : 'None of them only here, so it can be switched off.'}</p>
         <First list={left.first}>{(some) => (some.length ? <Refs plain list={some} /> : null)}</First>

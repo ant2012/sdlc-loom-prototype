@@ -5,9 +5,10 @@ import { audiencesOf, deliveryOf, rolloutOf, stepsOf } from './delivery.ts';
 import { tellStakeholders } from './needs.ts';
 import { isAsked, notify } from './people.ts';
 import {
-  addEvidence, baseOf, basesOf, contents, currentContents, evidenceLevels, findScenarios, markAsWrong, messagesAbout, openQuestions, scenariosLinkedTo, showWithEvidence, takeBackMarks, who,
+  addEvidence, baseOf, basesOf, contents, currentContents, evidenceLevels, findScenarios, judge, markAsWrong, messagesAbout, onlyFor, openQuestions, scenariosLinkedTo, showWithEvidence, takeBackMarks, who,
   type Content, type EvidenceInput,
 } from './scenarios.ts';
+import { copyFlow, flowAsSent, partiesNear, sameFlow, saveFlow, type FlowInput } from './steps.ts';
 
 export type Proposal = {
   id: string; scenario_kind: 'existing' | 'change' | 'rollout'; batch: boolean; rollout_of: string | null; running_rollout: 'continues' | 'ends' | null;
@@ -111,12 +112,15 @@ function addApprovers(to: Approvers, scenario: string, draft?: Content, base?: C
   const both = (key: 'processes' | 'modules' | 'teams') => unique([...(draft?.[key] ?? []), ...(base?.[key] ?? [])]);
   const change = draft && base ? compare(draft, base) : undefined;
   const ownersNeeded = !change?.onlyModules;
+  // A scenario about one product concerns the owners of the others only if it was about them before.
+  const about = [draft, base].filter((c) => c !== undefined).map((c) => c.statements[0]?.product_id);
+  const others = (product: string) => about.every(Boolean) && !about.includes(product);
   for (const process of both('processes')) {
     // Those who share the scenario already keep what they have when another process joins or leaves.
     const concerned = ownersNeeded && (!change?.onlyProcesses || change.onlyProcesses.includes(process));
     to.owners(process, concerned);
     for (const product of graph.from(process, 'serves')) {
-      to.owners(product, concerned && (!change?.onlyProducts || change.onlyProducts.includes(product)));
+      to.owners(product, concerned && !others(product) && (!change?.onlyProducts || change.onlyProducts.includes(product)));
     }
     to.stakeholders(process);
   }
@@ -136,12 +140,11 @@ const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((
 function compare(draft: Content, base: Content) {
   const old = base.statements.map(statementText);
   const now = draft.statements.map(statementText);
-  const changed = [
-    ...draft.statements.filter((s) => !old.includes(statementText(s))),
-    ...base.statements.filter((s) => !now.includes(statementText(s))),
-  ];
+  const different = (c: Content, texts: string[]) => c.statements.filter((s) => !texts.includes(statementText(s)));
+  const changed = [...different(draft, old), ...different(base, now)];
+  const products = [draft, base].flatMap((c) => different(c, c === draft ? old : now).map((s) => onlyFor(c, s)));
   const restSame = draft.title === base.title && draft.situation === base.situation
-    && sameSet(draft.teams, base.teams) && sameSet(draft.refers_to, base.refers_to);
+    && sameSet(draft.teams, base.teams) && sameSet(draft.refers_to, base.refers_to) && sameFlow(draft, base);
   const modulesSame = sameSet(draft.modules, base.modules);
   const processesSame = sameSet(draft.processes, base.processes);
   return {
@@ -149,8 +152,8 @@ function compare(draft: Content, base: Content) {
     onlyModules: restSame && processesSame && !changed.length && !modulesSame,
     onlyProcesses: restSame && modulesSame && !changed.length && !processesSame
       ? unique([...draft.processes, ...base.processes]).filter((p) => !(draft.processes.includes(p) && base.processes.includes(p))) : undefined,
-    onlyProducts: restSame && processesSame && modulesSame && changed.length && changed.every((s) => s.product_id)
-      ? unique(changed.map((s) => s.product_id!)) : undefined,
+    onlyProducts: restSame && processesSame && modulesSame && products.length && products.every((p) => p !== null)
+      ? unique(products) : undefined,
   };
 }
 
@@ -269,6 +272,9 @@ async function problemsOf(
     for (const s of draft.statements) {
       const vague = s.result.match(/\b(as expected|as usual|correctly|properly|appropriate(ly)?|as needed|if necessary|and so on|etc)\b/i)?.[0];
       if (vague) point(id, `"${s.key}" says "${vague}". Would two people read that the same way?`);
+    }
+    if (proposal.scenario_kind === 'existing') {
+      for (const [i, s] of draft.steps.entries()) if (!s.source) stop(id, `Step ${i + 1} has no reference to what it was taken from.`);
     }
     if (draft.statements.length > 16) point(id, `It has ${draft.statements.length - 1} variations. Are these several situations?`);
     if (draft.statements.length === 1) point(id, 'It has no variations. Does the outcome never change?');
@@ -529,11 +535,21 @@ export type StatementInput = {
   then: string; proof?: string; manual?: boolean; recheck?: string; expected_by?: string; looks_wrong?: string; sources?: { reference: string; module?: string; observed?: string }[];
 };
 export type DraftInput = {
-  proposal: string; scenario?: string; title: string; situation: string; outcome: StatementInput;
+  proposal: string; scenario?: string; title: string; situation: string; outcome: StatementInput & { only_for_product?: string };
   variations?: (StatementInput & { when: string; only_for_product?: string })[];
   processes: { process: string; position?: number }[]; modules: string[]; teams?: string[]; refers_to?: string[];
   questions?: string[]; settles_questions?: number[]; seen_on?: string; checked?: Checked;
+  /** Without it, the steps of the version before stay. */
+  flow?: FlowInput;
 };
+
+/** A source given as a path starts where the proposal says. */
+function wholeLink(proposal: Proposal, reference: string) {
+  if (!proposal.source_base && /^[^:\s]+#L\d/.test(reference)) {
+    throw new LoomError(`"${reference}" is only a path, and ${proposal.id} has no source_base. Send the whole link, to a fixed version.`);
+  }
+  return proposal.source_base && !reference.includes('://') ? proposal.source_base + reference.replace(/^\//, '') : reference;
+}
 
 export async function draftScenario(tx: Tx, event: number, actor: Actor, input: DraftInput) {
   const edit = await Editor.open(tx, event);
@@ -608,11 +624,7 @@ export async function draftScenario(tx: Tx, event: number, actor: Actor, input: 
     await tx.query('insert into version_statement values ($1, $2, $3, $4)', [version, id, key, position]);
     for (const source of s.sources ?? []) {
       if (!input.seen_on) throw new LoomError('Say in "seen_on" which version of the software the sources belong to.');
-      if (!proposal.source_base && /^[^:\s]+#L\d/.test(source.reference)) {
-        throw new LoomError(`"${source.reference}" is only a path, and ${proposal.id} has no source_base. Send the whole link, to a fixed version.`);
-      }
-      const reference = proposal.source_base && !source.reference.includes('://') ? proposal.source_base + source.reference.replace(/^\//, '') : source.reference;
-      evidence.push({ statement: key, kind: 'source', result: 'matches', seen_on: input.seen_on, ...source, reference });
+      evidence.push({ statement: key, kind: 'source', result: 'matches', seen_on: input.seen_on, ...source, reference: wholeLink(proposal, source.reference) });
     }
   }
   for (const [looked_for, finding] of Object.entries(input.checked ?? {})) {
@@ -624,6 +636,17 @@ export async function draftScenario(tx: Tx, event: number, actor: Actor, input: 
        where version_id = (select max(id) from version where scenario_id = $2 and proposal_id = $3 and id < $1)`,
       [version, scenario.id, proposal.id],
     );
+  }
+  const placeOf = new Map((await rows<{ key: string; statement_id: number }>(tx, 'select key, statement_id from version_statement where version_id = $1 order by position', [version])).map((s) => [s.key, s.statement_id]));
+  if (input.flow) {
+    await saveFlow(tx, graph, version, scenario.id, placeOf, { ...input.flow, steps: input.flow.steps.map((s) => ({ ...s, source: s.source && wholeLink(proposal, s.source) })) });
+  } else {
+    const [before] = await contents(tx, 'select * from version where scenario_id = $1 and (proposal_id = $2 or id = $3) and id < $4 order by proposal_id = $2 desc, id desc limit 1', [scenario.id, proposal.id, base?.id ?? null, version]);
+    if (before) {
+      const keys = new Map([...placeOf].map(([key, id]) => [id, key]));
+      const idOf = new Map(before.statements.map((s) => [s.key, s.id]));
+      await saveFlow(tx, graph, version, scenario.id, placeOf, flowAsSent(before, (key) => keys.get(idOf.get(key)!)));
+    }
   }
   await tx.query('insert into version_search select * from version_text where version_id = $1', [version]);
   const [content] = await contents(tx, 'select * from version_now where id = $1', [version]);
@@ -654,7 +677,7 @@ export async function draftScenario(tx: Tx, event: number, actor: Actor, input: 
 export type ReviseInput = {
   proposal: string; scenario: string; seen_on?: string; title?: string; situation?: string;
   change?: (Partial<StatementInput> & { statement: string; when?: string; only_for_product?: string })[];
-  add?: DraftInput['variations']; remove?: string[]; questions?: string[]; settles_questions?: number[]; checked?: Checked;
+  add?: DraftInput['variations']; remove?: string[]; questions?: string[]; settles_questions?: number[]; checked?: Checked; flow?: FlowInput;
 };
 
 /** Changes single statements. The rest is taken over, so nothing gets lost by repeating it. */
@@ -681,22 +704,29 @@ export async function reviseStatements(tx: Tx, event: number, actor: Actor, inpu
     throw new LoomError('Removing a statement gives the later ones new numbers. Send "checked" again with the new ones.');
   }
 
-  const sources = Map.groupBy(await rows<{ statement_id: number; reference: string; module_id: string | null; observed: string; seen_on: string }>(
+  const sources = Map.groupBy(await rows<{ statement_id: number; reference: string; module_id: string | null; observed: string; seen_on: string; event_id: number }>(
     tx, `select distinct on (statement_id, reference, module_id) * from evidence
          where kind = 'source' and result = 'matches' and statement_id = any($1) order by statement_id, reference, module_id, id desc`,
     [now.statements.map((s) => s.id)],
   ), (e) => e.statement_id);
   const kept: EvidenceInput[] = [];
+  const seen = Map.groupBy((await judge(tx, [now])).get(now.id)!.outdated ? [] : (await rows(
+    tx, "select * from evidence where kind in ('test', 'run') and statement_id = any($1) order by id", [now.statements.map((s) => s.id)],
+  )).map((e) => ({
+    id: e.statement_id as number, kind: e.kind, result: e.result, reference: e.reference, module: e.module_id ?? undefined, observed: e.observed || undefined, seen_on: e.seen_on, seen_in: e.for_item ?? undefined, found_by: e.event_id,
+  })), (e) => e.id);
   const statements = now.statements.filter((s) => !removed.includes(s.key)).map((s, position) => {
     const { statement: _, looks_wrong, ...c } = changes.get(s.key) ?? { statement: s.key };
     const as = position ? `V${position}` : 'outcome';
+    const same = (c.then ?? s.result) === s.result && (c.when ?? s.condition) === s.condition;
     // With other words it is another statement. What was read in the source is taken over unless the author names it anew. What was seen running is not: it has to be seen again.
     if (changes.has(s.key) && !c.sources) {
       for (const e of sources.get(s.id) ?? []) {
-        kept.push({ statement: as, kind: 'source', result: 'matches', reference: e.reference, module: e.module_id ?? undefined, observed: e.observed || undefined, seen_on: e.seen_on });
+        kept.push({ statement: as, kind: 'source', result: 'matches', reference: e.reference, module: e.module_id ?? undefined, observed: e.observed || undefined, seen_on: e.seen_on, found_by: same ? e.event_id : undefined });
       }
     }
-    const same = (c.then ?? s.result) === s.result && (c.when ?? s.condition) === s.condition;
+    // Saying which product it is about does not make it less proven.
+    if (same && changes.has(s.key) && !s.manual) kept.push(...(seen.get(s.id) ?? []).map(({ id: _, ...e }) => ({ ...e, statement: as })));
     return {
       when: s.condition, then: s.result, proof: s.proof, manual: s.manual, recheck: s.recheck, expected_by: (day(s.expected_by) as string | null) ?? undefined,
       only_for_product: s.product_id ?? undefined, ...c,
@@ -704,13 +734,14 @@ export async function reviseStatements(tx: Tx, event: number, actor: Actor, inpu
       marks: looks_wrong !== undefined ? [looks_wrong].filter(Boolean) : same || proposal.scenario_kind === 'existing' ? s.wrong.map((w) => w.why) : [],
     };
   });
-  const [{ marks: _marks, when: _when, only_for_product: _product, ...outcome }, ...variations] = statements;
+  const [{ marks: _marks, when: _when, ...outcome }, ...variations] = statements;
   const places = new Map((await rows(tx, "select item_id, position from version_link where version_id = $1 and kind = 'process'", [now.id])).map((l) => [l.item_id, l.position]));
   const answer = await draftScenario(tx, event, actor, {
     proposal: proposal.id, scenario: id, title: input.title ?? now.title, situation: input.situation ?? now.situation, outcome,
     variations: [...variations.map(({ marks: _, ...v }) => v), ...(input.add ?? [])],
     processes: now.processes.map((process) => ({ process, position: places.get(process) })), modules: now.modules, teams: now.teams, refers_to: now.refers_to,
     questions: input.questions, settles_questions: input.settles_questions, seen_on: input.seen_on, checked: input.checked,
+    flow: input.flow ?? flowAsSent(now, (key) => { const at = now.statements.filter((s) => !removed.includes(s.key)).findIndex((s) => s.key === key); return at > 0 ? `V${at}` : undefined; }),
   });
   const [after] = await contents(tx, 'select * from version_now where scenario_id = $1 and proposal_id = $2 order by id desc limit 1', [id, proposal.id]);
   await addEvidence(tx, event, graph, after, kept);
@@ -725,6 +756,17 @@ export async function reviseStatements(tx: Tx, event: number, actor: Actor, inpu
   )).map((r) => [r.statement_id, r.sources]));
   // What stands in the way is looked at again, because the sources that stay were added only now.
   return { ...answer, ...(await summary(tx, proposal.id, id)), statements: after.statements.map((s) => ({ statement: s.key, ...(s.condition && { when: s.condition }), sources: read.get(s.id) ?? 0 })) };
+}
+
+/** Says in what order things happen. The statements stay as they are. */
+export async function describeSteps(tx: Tx, event: number, actor: Actor, input: { proposal: string; scenario: string } & FlowInput) {
+  const { proposal, scenario, ...flow } = input;
+  const { statements: _, ...answer } = await reviseStatements(tx, event, actor, { proposal, scenario, flow });
+  const [now] = await contents(tx, 'select * from version_now where scenario_id = $1 and proposal_id = $2 order by id desc limit 1', [answer.scenario, answer.proposal]);
+  const others = await partiesNear(tx, now.processes, answer.scenario);
+  // Some belong to no single step. The author sees which, in case one was forgotten.
+  const without = now.statements.filter((s) => s.key !== 'outcome' && !s.branch).map((s) => s.key);
+  return { ...answer, ...(without.length && { without_a_place: without }), ...(others.length && { names_used_in_the_same_process: others }) };
 }
 
 /** What the author has to know after each edit. */
@@ -944,6 +986,7 @@ export async function splitProposal(tx: Tx, event: number, actor: Actor, input: 
     await tx.query('insert into version_link select $2, kind, item_id, position from version_link where version_id = $1', [draft.id, copy]);
     await tx.query('insert into version_statement select $2, statement_id, key, position from version_statement where version_id = $1', [draft.id, copy]);
     await tx.query('insert into version_check select $2, looked_for, finding from version_check where version_id = $1', [draft.id, copy]);
+    await copyFlow(tx, draft.id, copy);
     await tx.query('insert into version_search select * from version_text where version_id = $1', [copy]);
   }
   await revise(tx, proposal.id);

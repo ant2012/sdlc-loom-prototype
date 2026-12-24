@@ -32,6 +32,8 @@ For each statement:
 | Partly the same | `differs`, with the part that is wrong |
 | The code does not settle it | `cannot_tell`, with what is unclear |
 
+If the scenario has steps, compare their order with the way you followed. Correct it with `describe_steps`, or ask the author.
+
 ## Settle
 
 Run what differs or stays unclear with /loom:prove, if the software can be run. Running decides, not the number of readers.

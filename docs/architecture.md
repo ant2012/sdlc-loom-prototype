@@ -32,11 +32,12 @@ flowchart LR
 | Database diagrams are generated from the tables, and there is no DBML file | GitHub shows Mermaid, but not DBML. A second description of the tables would have to be kept in step by hand |
 | An agent may record what is switched on or released | These are facts, read from other systems. Agreeing, adopting, confirming, and giving up stay with people |
 | Problems after the agreement are worked out when someone looks, not stored | The list is always current, and nothing has to be closed by hand |
+| Agents describe steps, and Loom draws them | A drawing made by hand would soon say something else than the text, and nobody could trace or approve it |
 | Skills are a Claude Code plugin, apart from the MCP server | The server says what is allowed. The skills say how to work well, and can be changed without touching the rules |
 
 ## How it differs from the concept
 
-Every part of the concept is built. These points work in a simpler way:
+Every part of the concept is built. Steps and diagrams are an addition: the concept describes a scenario only as text. These points work in a simpler way:
 
 - **No login.** People pick who they are, so nothing can be hidden from anyone. The concept allows information to be restricted.
 - **Loom does not fetch anything.** Tickets, module versions, and what is switched on are told to Loom by an agent or a script through MCP. It never writes to those systems.
@@ -84,6 +85,13 @@ How it is made:
 - **React with [shadcn/ui](https://ui.shadcn.com) on Tailwind.** Its components are copied into [ui/components/ui](../loom/ui/components/ui) and belong to us: menus, dialogs, search, and charts come ready for keyboards and screen readers. [parts.tsx](../loom/ui/parts.tsx) builds what every page shares from them, and [ui/pages](../loom/ui/pages) has the pages. `shadcn.css` is a copy too, so the tool that adds components is not a dependency. To add one, run `npx shadcn@4 add <name>` in `loom`.
 - **The theme is [Darkmatter](https://tweakcn.com/editor/theme?theme=darkmatter)** with the fonts Geist and Geist Mono, light or dark. All colors are at the top of [style.css](../loom/ui/style.css). Links on white are darker than in the theme, because its orange is hard to read there. Text to read is in Geist, not in the monospaced font of the theme. Charts use its two colors: orange is what looks wrong, teal is what was seen running or approved, and gray is the rest.
 - **Charts stand beside the lists.** Each page shows the numbers that help on that page, such as whom the proposals wait for, or which of a team's processes look most wrong. They count what is described. No chart shows a share of everything, because nobody knows how much is missing.
+- **Diagrams are drawn from the steps.** [flow.tsx](../loom/ui/flow.tsx) has three. They add to the text and never replace it, because people approve the text.
+  - A process shows which scenario leads to which. A way back to an earlier one is a small box, so the normal way always runs down.
+  - A scenario shows its steps, with the other cases beside the step where they begin to differ. With many cases, they open on a click. This one is not made with Mermaid: 13 cases next to each other would be too wide to read, also on a phone.
+  - With three or more parties, a scenario also shows what passes between them.
+  - Where products differ, a filter shows the way for one of them. It stays when a box is opened, and says how much it leaves out.
+  - A dashed frame means only read from the source, a solid one seen running.
+- **[Mermaid](https://mermaid.js.org) draws the first and the last,** in the colors of the theme. It is large, so it is loaded only on pages that show such a diagram.
 - **The page may add styles of its own, but no scripts.** Some components insert small `<style>` elements, so the content security policy allows inline styles. Scripts, fonts, and requests stay limited to Loom.
 - **A copy without a server.** `npm run site` writes what the API answers into JSON files and builds the UI to read them, so a snapshot can be on GitHub Pages. [copy.ts](../loom/ui/lib/copy.ts) filters and searches in the browser, and a test compares its answers with the API. Its buttons and forms open, but say that nothing is saved. Its search knows the start of words, not all their forms.
 - **Approving asks first.** An approval stays in the history for good, so one click is not enough.
