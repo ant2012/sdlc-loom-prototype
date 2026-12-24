@@ -1,6 +1,8 @@
 // User needs, what Loom points out, and what is special about some kinds of items.
 import { useContext, useState } from 'react';
+import { Ghost, Plus, type LucideIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { Glyph, iconOf, kindIcons, pointIcon, stateIcons } from '@/icons';
 import { linkTo, many, Me, useApi, useKept, usePages, when, words } from '@/lib/api';
 import { Bars } from '@/charts';
 import { Talk } from '@/talk';
@@ -17,7 +19,7 @@ export const kinds: Record<string, string> = {
 
 export const PointRows = ({ list, done }: { list: any[]; done: () => void }) => (
   <Rows>{list.map((p, n) => (
-    <Row key={n} title={p.about ? <Ref plain to={p.about} /> : p.ticket} tags={<Badge variant="quiet">{kinds[p.kind] ?? words(p.kind)}</Badge>}>
+    <Row key={n} icon={p.about ? iconOf(p.about.id) : pointIcon('work_without_scenario')} title={p.about ? <Ref plain to={p.about} /> : p.ticket} tags={<Badge variant="quiet"><Glyph is={pointIcon(p.kind)} className="text-current" />{kinds[p.kind] ?? words(p.kind)}</Badge>}>
       <p>{p.text}</p>
       {p.people.length > 0 && <Quiet>For {p.people.slice(0, 4).map((x: any) => x.name).join(', ')}{p.people.length > 4 && ` and ${p.people.length - 4} more`}</Quiet>}
       {p.kind === 'work_without_scenario' && <Buttons><Action label="It changes nothing expected" about={p.text} path={`/tickets/${encodeURIComponent(p.ticket)}/no-scenario`} reason="reason" required done={done} /></Buttons>}
@@ -35,11 +37,11 @@ export function Points() {
   const [done, setDone] = useState(0);
   const query = new URLSearchParams({ ...(whose === 'mine' && { concerns: me }), ...(kind && { kind }) });
   const all = useApi(`/points?${new URLSearchParams(whose === 'mine' ? { concerns: me } : {})}`);
-  const options = Object.entries(all.data?.kinds ?? {}).map(([k, n]) => [k, `${kinds[k] ?? words(k)} ${(n as number).toLocaleString()}`] as [string, string]);
+  const options = Object.entries(all.data?.kinds ?? {}).map(([k, n]) => [k, `${kinds[k] ?? words(k)} ${(n as number).toLocaleString()}`, pointIcon(k)] as [string, string, LucideIcon]);
   const counts = Object.entries<number>(all.data?.kinds ?? {}).toSorted((a, b) => b[1] - a[1]);
   return (
     <Page title="Pointed out" lead="Where what was agreed, built, and done does not fit together. Loom blocks nothing: people decide."
-      aside={counts.length > 1 && <Box><Fact title="What it is about"><Bars list={counts.map(([k, n]) => ({ key: k, label: kinds[k] ?? words(k), n, active: k === kind, pick: () => setKind(k === kind ? '' : k) }))} /></Fact></Box>}>
+      aside={counts.length > 1 && <Box><Fact title="What it is about"><Bars list={counts.map(([k, n]) => ({ key: k, icon: pointIcon(k), label: kinds[k] ?? words(k), n, active: k === kind, pick: () => setKind(k === kind ? '' : k) }))} /></Fact></Box>}>
       <div className="grid min-w-0 grid-cols-1 gap-4">
         <Filters><Choice label="Whose" options={[['mine', 'for me'], ['all', 'all']]} value={whose} set={(v) => { setKind(''); setLinked(false); setKept(v); }} />
           {options.length > 1 && <Choice label="Kind" options={[['', 'every kind'], ...options]} value={kind} set={setKind} />}</Filters>
@@ -61,11 +63,11 @@ export function Needs() {
   const states = Object.entries<number>(useApi(`/needs?${new URLSearchParams(whose === 'mine' ? { concerns: me } : {})}`).data?.states ?? {}).toSorted((a, b) => b[1] - a[1]);
   return (
     <Page title="Needs" lead="What people asked for, in their own words, and what became of it."
-      aside={states.length > 1 && <Box><Fact title="What became of them"><Bars list={states.map(([k, n]) => ({ key: k, label: words(k), n }))} /></Fact></Box>}>
+      aside={states.length > 1 && <Box><Fact title="What became of them"><Bars list={states.map(([k, n]) => ({ key: k, icon: stateIcons[k], label: words(k), n }))} /></Fact></Box>}>
       <div className="grid min-w-0 grid-cols-1 gap-4">
         <Filters><Choice label="Whose" options={[['all', 'all'], ['mine', 'concern me']]} value={whose} set={setWhose} />
-          <Choice label="State" options={[['unanswered', 'waiting for an answer'], ['answered', 'answered'], ['', 'both']]} value={state} set={setState} />
-          <span className="sm:ml-auto"><Action main label="Record a need" path="/needs" reason="words" required done={() => setAdded(added + 1)}
+          <Choice label="State" options={[['unanswered', 'waiting for an answer', stateIcons.unanswered], ['answered', 'answered', stateIcons.answered], ['', 'both']]} value={state} set={setState} />
+          <span className="sm:ml-auto"><Action main icon={Plus} label="Record a need" path="/needs" reason="words" required done={() => setAdded(added + 1)}
             fields={[{ name: 'title', label: 'In a few words' }, { name: 'why', label: 'Why it is needed' }, { name: 'about', label: 'Which process', kind: 'process', optional: true }]} /></span></Filters>
         <NeedRows key={added} path={`/needs?${new URLSearchParams({ ...(state && { state }), ...(whose === 'mine' && { concerns: me }) })}`} />
       </div>
@@ -122,8 +124,8 @@ function Need({ n, me, done }: { n: any; me: string; done: () => void }) {
       {n.related.map((r: any) => <p key={r.id}>{r.kind === 'similar' ? 'Similar to' : 'Contradicts'} <Ref plain to={r} /> <span className="text-muted-foreground">{r.why}</span></p>)}
       {!n.owners.length && <Quiet>Nobody is named who could answer it.</Quiet>}
       {(n.owners.some((o: any) => o.id === me) || !n.about) && <Buttons>
-        {['unanswered', 'proposed'].includes(n.state) && <><Action label="A scenario answers it already" about={n.words} path={answer} body={{ answer: 'answered_by' }} fields={[{ name: 'scenario', label: 'Which one', kind: 'scenario' }]} done={done} />
-          <Action label="Decline" about={n.words} path={answer} body={{ answer: 'decline' }} reason="reason" required done={done} /></>}
+        {['unanswered', 'proposed'].includes(n.state) && <><Action icon={kindIcons.scenario} label="A scenario answers it already" about={n.words} path={answer} body={{ answer: 'answered_by' }} fields={[{ name: 'scenario', label: 'Which one', kind: 'scenario' }]} done={done} />
+          <Action icon={stateIcons.declined} label="Decline" about={n.words} path={answer} body={{ answer: 'decline' }} reason="reason" required done={done} /></>}
         {['declined', 'answered_by_scenario'].includes(n.state) && <Action label="Open it again" path={answer} body={{ answer: 'reopen' }} done={done} />}</Buttons>}
     </Box></Section>
   );
@@ -147,7 +149,7 @@ function Contract({ c }: { c: any }) {
   return (
     <>
       <Section title="Versions" count={c.versions.length}>{c.versions.map((v: any) => (
-        <Box key={v.version}><Tags><strong className="text-[15px] font-medium">{v.version}</strong>{v.removed ? <Badge variant="quiet">removed</Badge> : v.nobody_uses_it && <Badge variant="warn">nobody uses it</Badge>}{v.from && <span className="text-muted-foreground">from <Ref plain to={v.from} /></span>}</Tags>
+        <Box key={v.version}><Tags><strong className="text-[15px] font-medium">{v.version}</strong>{v.removed ? <Badge variant="quiet"><Glyph is={stateIcons.retired} className="text-current" />removed</Badge> : v.nobody_uses_it && <Badge variant="warn"><Ghost aria-hidden="true" />nobody uses it</Badge>}{v.from && <span className="text-muted-foreground">from <Ref plain to={v.from} /></span>}</Tags>
           <p>{v.promise}</p>{v.used_by.length > 0 && <Fact title="Used by"><Refs plain list={v.used_by} /></Fact>}</Box>))}
         {!c.versions.length && <Quiet>No version is recorded.</Quiet>}</Section>
       {c.scenarios_that_depend_on_it.total > 0 && <Section title="Scenarios that depend on it" count={c.scenarios_that_depend_on_it.total}><Box><Refs list={c.scenarios_that_depend_on_it.first} /></Box></Section>}

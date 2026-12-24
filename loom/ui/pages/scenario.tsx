@@ -1,14 +1,16 @@
 import { useContext, useState, type ReactNode } from 'react';
+import { Eye, TriangleAlert, Ticket as TicketIcon, type LucideIcon } from 'lucide-react';
 import { cn } from 'cn';
 import { Badge } from '@/components/ui/badge';
 import { Item } from '@/components/ui/item';
+import { Glyph, iconOf, stateIcons } from '@/icons';
 import { linkTo, many, Me, useApi, useKept, usePages, useSettled, versionOf, when, words } from '@/lib/api';
 import { Known, numbers } from '@/charts';
 import { Messages, Talk, ToConversations } from '@/talk';
 import { placeOf, StepsSection, StepsView } from '@/flow';
-import { Action, Box, Buttons, Choice, Fact, Filters, Fold, Loaded, More, Note, Nothing, Out, Page, Pages, Picker, Quiet, Ref, Refs, Row, Rows, SearchBox, Section, State, Tags } from '@/parts';
+import { Action, Box, Buttons, Choice, Fact, Filters, Fold, Loaded, More, Note, Nothing, Out, Page, Pages, Picker, Quiet, Ref, Refs, Row, Rows, SearchBox, Section, State, Tags, Wrong } from '@/parts';
 
-const states: [string, string][] = ['', 'in_effect', 'agreed', 'proposed', 'retired'].map((s) => [s, s ? words(s) : 'any state']);
+const states: [string, string, LucideIcon?][] = ['', 'in_effect', 'agreed', 'proposed', 'retired'].map((s) => [s, s ? words(s) : 'any state', stateIcons[s]]);
 
 export function ScenarioRows({ filter, none }: { filter: Record<string, string>; none: string }) {
   const from = usePages(`/scenarios?${new URLSearchParams(Object.entries(filter).filter(([, v]) => v))}`);
@@ -18,7 +20,7 @@ export function ScenarioRows({ filter, none }: { filter: Record<string, string>;
         <Quiet>{many(from.total, filter.state === 'proposed' ? 'proposed version' : 'scenario')}</Quiet>
         <Rows>{list.map((s: any) => (
           <Row key={`${s.id} ${s.proposal?.id}`} to={s.proposal ? versionOf(s.id, s.proposal.id) : linkTo(s.id)} title={s.title} note={`${s.id}${s.proposal ? ` in ${s.proposal.id} “${s.proposal.name}”` : ''}, ${s.modules.map((m: any) => m.name.split(' / ').at(-1)).join(', ')}`}
-            tags={<>{s.looks_wrong && <Badge variant="bad">{s.looks_wrong.length > 1 ? `${s.looks_wrong.length} look` : 'looks'} wrong</Badge>}
+            tags={<>{s.looks_wrong && <Wrong n={s.looks_wrong.length} />}
               <Talk about={s} />
               <State value={s.evidence_level} evidence /><State value={s.state} /></>}>
             {filter.looks_wrong && s.looks_wrong.map((w: any, n: number) => <p key={n} className="text-sm">{w.why}</p>)}
@@ -44,7 +46,7 @@ export function Scenarios() {
         <Filters>
           <SearchBox label="Search scenarios" hint="Describe a situation, or type an ID" value={text} set={setText} />
           <Choice label="Whose" options={[['all', 'all'], ['mine', 'concern me']]} value={whose} set={setWhose} />
-          <Choice label="What it does" options={[['', 'right or wrong'], ['yes', 'looks wrong']]} value={wrong} set={setWrong} />
+          <Choice label="What it does" options={[['', 'right or wrong'], ['yes', 'looks wrong', TriangleAlert]]} value={wrong} set={setWrong} />
           <Choice label="State" options={states} value={state} set={setState} />
           <Picker kind="process" label="Any process" value={process} set={setProcess} clear="Any process" />
         </Filters>
@@ -120,7 +122,7 @@ function Evidence({ list }: { list: any[] }) {
   if (!list.length) return <Quiet>No evidence</Quiet>;
   const seen = list.filter((e) => e.kind !== 'source' && e.result === 'matches').length;
   return (
-    <More label={<>Evidence ({list.length}){seen > 0 && <Badge variant="good">seen running</Badge>}{list.some((e) => e.result === 'differs') && <Badge variant="bad">some against it</Badge>}</>}>
+    <More label={<>Evidence ({list.length}){seen > 0 && <Badge variant="good"><Eye aria-hidden="true" />seen running</Badge>}{list.some((e) => e.result === 'differs') && <Badge variant="bad"><Glyph is={stateIcons.differs} className="text-current" />some against it</Badge>}</>}>
       <ul className="grid gap-2">{list.map((e, i) => (
         <li key={i} className="flex items-start gap-2"><State value={e.result} /><span className="min-w-0 wrap-anywhere">{e.kind}, {e.seen_on}: <Out to={e.reference} />{e.observed && <span className="text-muted-foreground"> {e.observed}</span>}</span></li>
       ))}</ul>
@@ -145,7 +147,7 @@ export function Scenario({ id, proposal }: { id: string; proposal?: string }) {
       const chosen = changes.find((p: any) => p.id === proposal);
       const choice = changes.length > 0 && (
         <Choice label="Version" value={chosen?.id ?? ''} set={(p) => location.replace(p ? versionOf(id, p) : linkTo(id))}
-          options={[['', words(s.state)], ...changes.map((p: any): [string, string] => [p.id, changes.length > 1 ? `proposed in ${p.id}` : 'proposed'])]} />
+          options={[['', words(s.state), stateIcons[s.state]], ...changes.map((p: any): [string, string, LucideIcon?] => [p.id, changes.length > 1 ? `proposed in ${p.id}` : 'proposed', stateIcons.proposed])]} />
       );
       const old = proposal && !chosen && !s.open_proposals.some((p: any) => p.id === proposal);
       return chosen ? <Proposed s={s} by={chosen} choice={choice} />
@@ -200,7 +202,7 @@ function Current({ s, choice, done }: { s: any; choice: ReactNode; done: () => v
         <Around s={s} />
         {s.tickets.length > 0 && <Tickets list={s.tickets} />}
         {s.decisions.length > 0 && <Fact title="Decisions">{s.decisions.map((d: any) => (
-          <div key={d.id}><Ref plain to={{ id: d.id, name: `Version ${d.number}, ${when(d.at)}` }} /><Quiet>{d.why}</Quiet>{d.alternatives && <Quiet>Rejected: {d.alternatives}</Quiet>}</div>))}</Fact>}
+          <div key={d.id}><Ref plain icon to={{ id: d.id, name: `Version ${d.number}, ${when(d.at)}` }} /><Quiet>{d.why}</Quiet>{d.alternatives && <Quiet>Rejected: {d.alternatives}</Quiet>}</div>))}</Fact>}
       </Box>}>
       {choice}
       {s.open_proposals.length > 0 && <Note title={s.open_proposals.length > 1 ? 'Open proposals would touch this' : 'An open proposal would touch this'}>
@@ -220,12 +222,12 @@ function Current({ s, choice, done }: { s: any; choice: ReactNode; done: () => v
 }
 
 export const Tickets = ({ list }: { list: any[] }) => (
-  <Fact title="Tickets"><ul className="grid gap-1.5">{list.map((t) => <li key={t.id}>{t.url ? <a href={t.url} target="_blank" rel="noreferrer" className="text-link hover:underline">{t.id}</a> : t.id} {t.title} <span className="text-muted-foreground">{t.state}</span></li>)}</ul></Fact>
+  <Fact title="Tickets"><ul className="grid gap-1.5">{list.map((t) => <li key={t.id}><Glyph is={TicketIcon} className="mr-2 inline align-[-3px]" />{t.url ? <a href={t.url} target="_blank" rel="noreferrer" className="text-link hover:underline">{t.id}</a> : t.id} {t.title} <span className="text-muted-foreground">{t.state}</span></li>)}</ul></Fact>
 );
 
 /** How far a version is: built, proven, released, adopted, and for whom it is switched on. */
 export function Delivery({ list, proposal, done }: { list: any[]; proposal?: string; done: () => void }) {
-  const yes = (is: boolean, word: string) => <Badge variant={is ? 'good' : 'quiet'}>{is ? word : `not ${word}`}</Badge>;
+  const yes = (is: boolean, word: string) => <Badge variant={is ? 'good' : 'quiet'}><Glyph is={is ? stateIcons[word] : stateIcons.open} className="text-current" />{is ? word : `not ${word}`}</Badge>;
   if (!list.length) return <Nothing>Nothing to deliver.</Nothing>;
   return (
     <Section title="Delivery">{list.map((d) => (
@@ -233,8 +235,8 @@ export function Delivery({ list, proposal, done }: { list: any[]; proposal?: str
         <Tags><strong className="text-[15px] font-medium">{proposal ? <Ref plain to={d.scenario} /> : `Version ${d.version}`}</strong><State value={d.state} />{d.ready && <State value="ready" />}</Tags>
         <p>{d.on_for.everyone ? `Everyone gets it${d.on_for.except ? `, except ${d.on_for.except.map((a: any) => a.name).join(', ')}` : ''}.`
           : d.on_for.only ? `Only ${d.on_for.only.map((a: any) => a.name).join(', ')} get${d.on_for.only.length === 1 ? 's' : ''} it.` : 'Nobody gets it yet.'}</p>
-        <Rows flat>{d.modules.map((m: any) => <Row key={m.module.id} title={<Ref plain to={m.module} />} tags={<><Badge variant="quiet">{m.implemented_in ? `in ${m.implemented_in}` : 'planned'}</Badge>{yes(m.verified, 'verified')}{yes(m.released, 'released')}</>} />)}
-          {d.teams.map((t: any) => <Row key={t.team.id} title={<Ref plain to={t.team} />} tags={<>{yes(t.adopted, 'adopted')}
+        <Rows flat>{d.modules.map((m: any) => <Row key={m.module.id} icon={iconOf(m.module.id)} title={<Ref plain to={m.module} />} tags={<><Badge variant="quiet">{m.implemented_in ? `in ${m.implemented_in}` : 'planned'}</Badge>{yes(m.verified, 'verified')}{yes(m.released, 'released')}</>} />)}
+          {d.teams.map((t: any) => <Row key={t.team.id} icon={iconOf(t.team.id)} title={<Ref plain to={t.team} />} tags={<>{yes(t.adopted, 'adopted')}
             {!t.adopted && proposal && <Action label="We are ready to work this way" path={`/proposals/${proposal}/adopt`} body={{ team: t.team.id }} done={done} />}</>} />)}</Rows>
         {d.evidence_expected_later && <Quiet>Evidence comes later: {d.evidence_expected_later.map((e: any) => `${e.statement} by ${when(e.by)}`).join(', ')}</Quiet>}
       </Box>

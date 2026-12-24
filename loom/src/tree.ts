@@ -26,6 +26,8 @@ function below(graph: Graph, item: Item): string[] {
     // Processes hold the scenarios, so they come first. A product is a leaf: its processes are in the tree already.
     case 'domain': return graph.from(item.id, 'parent_of').toSorted((a, b) => rank(graph, a) - rank(graph, b));
     case 'system': return graph.from(item.id, 'consists_of');
+    // The contracts it offers. Its scenarios follow them, but they are not in the graph.
+    case 'module': return graph.from(item.id, 'exposes');
     case 'team': return unique([...graph.to(item.id, 'leads'), ...graph.to(item.id, 'member_of')]);
     default: return [];
   }
@@ -35,27 +37,24 @@ export async function readTree(tx: Tx, input: { view?: string; under?: string; s
   const graph = await Graph.load(tx);
   const skip = input.skip ?? 0;
   const parent = input.under ? graph.find(input.under) : undefined;
-  if (parent?.kind === 'process' || parent?.kind === 'module') {
-    const { total, found } = await findScenarios(tx, { [parent.kind]: parent.id, skip });
-    return { total, found: await withTalkInside(tx, graph, found.map((s) => ({ id: s.id, name: s.title, kind: 'scenario' as const, can_open: false, note: s.state === 'in_effect' ? undefined : s.state }))) };
-  }
   if (!parent && !(input.view! in views)) throw new LoomError(`"view" is one of: ${Object.keys(views).join(', ')}.`);
   const list = parent ? below(graph, parent).map((id) => graph.item(id)) : top(graph, input.view as keyof typeof views);
   const page = list.slice(skip, skip + PAGE);
   const coverage = await coverageOf(tx, graph, page);
+  const scenarios = parent?.kind === 'process' || parent?.kind === 'module' ? await findScenarios(tx, { [parent.kind]: parent.id, skip: Math.max(skip - list.length, 0) }) : undefined;
   return {
-    total: list.length,
-    found: await withTalkInside(tx, graph, page.map((i) => {
+    total: list.length + (scenarios?.total ?? 0),
+    found: await withTalkInside(tx, graph, [...page.map((i) => {
       const covered = coverage.get(i.id);
       const scenarios = covered ? covered.approved + covered.waiting_for_approval : 0;
       const missing = graph.gaps([i]).map((g) => g.missing);
       return {
         id: i.id, name: i.name, kind: i.kind,
-        can_open: i.kind === 'process' || i.kind === 'module' ? scenarios > 0 : below(graph, i).length > 0,
+        can_open: (['process', 'module'].includes(i.kind) && scenarios > 0) || below(graph, i).length > 0,
         ...(parent?.kind === 'team' && graph.from(i.id, 'leads').includes(parent.id) && { note: 'lead' }),
         ...(covered && { coverage: covered }),
         ...(missing.length && { missing }),
       };
-    })),
+    }), ...(scenarios?.found ?? []).map((s) => ({ id: s.id, name: s.title, kind: 'scenario' as const, can_open: false, note: s.state === 'in_effect' ? undefined : s.state }))]),
   };
 }

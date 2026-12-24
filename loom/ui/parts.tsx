@@ -1,6 +1,6 @@
 // Loom's own pieces, made of the components of shadcn/ui.
 import { useContext, useEffect, useState, type ReactNode } from 'react';
-import { CalendarIcon, ChevronsUpDown, CircleAlert, Info, SearchIcon, TriangleAlert } from 'lucide-react';
+import { CalendarIcon, ChevronsUpDown, CircleAlert, Info, SearchIcon, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { cn } from 'cn';
 import { toast } from 'sonner';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
@@ -18,7 +18,7 @@ import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { Input } from '@/components/ui/input';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
-import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@/components/ui/item';
+import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemMedia, ItemTitle } from '@/components/ui/item';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -27,6 +27,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger } from '@/components/ui/trace';
+import { Glyph, iconOf, kindIcons, stateIcons } from '@/icons';
 import { call, Changed, copied, linkTo, Me, useApi, useSettled, when, words, type Brief, type usePages } from '@/lib/api';
 
 /** The sign of Loom: two threads that run side by side and never mix. */
@@ -46,7 +47,7 @@ export function Page({ path = [], title, tags, lead, aside, decides, wide, child
     <div className="grid grid-cols-1 gap-7">
       <header className="grid grid-cols-1 gap-3">
         {path.length > 0 && <Breadcrumb><BreadcrumbList>{path.map((p, n) => (
-          <BreadcrumbItem key={n}>{n > 0 && <BreadcrumbSeparator className="[&>svg]:size-3.5" />}{n === path.length - 1 ? <BreadcrumbPage className="font-mono text-xs">{p}</BreadcrumbPage> : p}</BreadcrumbItem>
+          <BreadcrumbItem key={n}>{n > 0 && <BreadcrumbSeparator className="[&>svg]:size-3.5" />}{n === path.length - 1 ? <BreadcrumbPage className="flex items-center gap-1.5 font-mono text-xs">{typeof p === 'string' && <Glyph is={iconOf(p)} />}{p}</BreadcrumbPage> : p}</BreadcrumbItem>
         ))}</BreadcrumbList></Breadcrumb>}
         <h1 className="max-w-3xl font-mono text-2xl leading-tight font-semibold tracking-tighter text-balance md:text-[1.7rem]">{title}</h1>
         {tags && <Tags>{tags}</Tags>}
@@ -97,7 +98,10 @@ const tones: Record<string, 'good' | 'warn' | 'bad'> = {
 const levels: Record<string, string> = {
   full: 'proven', from_source: 'read from source', none: 'no evidence', contradicted: 'contradicted', outdated: 'to be proven again',
 };
-export const State = ({ value, evidence }: { value: string; evidence?: boolean }) => <Badge variant={tones[value] ?? 'quiet'}>{evidence ? levels[value] : words(value)}</Badge>;
+export const State = ({ value, evidence }: { value: string; evidence?: boolean }) => <Badge variant={tones[value] ?? 'quiet'}><Glyph is={stateIcons[value]} className="text-current" />{evidence ? levels[value] : words(value)}</Badge>;
+/** How many statements look wrong. In an item with others inside, one is counted too. */
+export const Wrong = ({ n, inside }: { n: number; inside?: boolean }) => <Badge variant="bad"><TriangleAlert aria-hidden="true" />{n > 1 ? `${n} look` : inside ? '1 looks' : 'looks'} wrong</Badge>;
+export const Kind = ({ is, children }: { is: string; children?: ReactNode }) => <Badge variant="quiet"><Glyph is={kindIcons[is]} className="text-current" />{children ?? is}</Badge>;
 
 const initials = (name: string) => name.split(' ').map((w) => w[0]).slice(0, 2).join('');
 export const Person = ({ name, state }: { name: string; state?: string }) => (
@@ -114,21 +118,22 @@ function Peek({ id }: { id: string }) {
   const about = i.situation ?? i.why ?? i.need?.words ?? i.description;
   return (
     <div className="grid gap-2 text-sm">
-      <Tags><span className="font-mono text-xs text-muted-foreground">{id}</span>{i.state ? <State value={i.state} /> : <Badge variant="quiet">{i.kind}</Badge>}{i.evidence_level && <State value={i.evidence_level} evidence />}</Tags>
+      <Tags><span className="font-mono text-xs text-muted-foreground">{id}</span>{i.state ? <State value={i.state} /> : <Kind is={i.kind} />}{i.evidence_level && <State value={i.evidence_level} evidence />}</Tags>
       <strong className="font-medium">{i.title ?? i.name}</strong>
       {about && <p className="line-clamp-4 text-[13px] text-muted-foreground">{about}</p>}
     </div>
   );
 }
 
-export const Ref = ({ to, plain, className }: { to: Brief; plain?: boolean; className?: string }) => (
+/** With `icon`, for a list. Inside a sentence it would be in the way. */
+export const Ref = ({ to, plain, icon, className }: { to: Brief; plain?: boolean; icon?: boolean; className?: string }) => (
   <HoverCard openDelay={450} closeDelay={100}>
-    <HoverCardTrigger asChild><a href={linkTo(to.id)} className={cn('text-link underline-offset-4 hover:underline', className)}>{!plain && <span className="mr-2 font-mono text-xs text-muted-foreground">{to.id}</span>}{to.name}</a></HoverCardTrigger>
+    <HoverCardTrigger asChild><a href={linkTo(to.id)} className={cn('text-link underline-offset-4 hover:underline', className)}>{icon && <Glyph is={iconOf(to.id)} className="mr-2 inline align-[-3px]" />}{!plain && <span className="mr-2 font-mono text-xs text-muted-foreground">{to.id}</span>}{to.name}</a></HoverCardTrigger>
     <HoverCardContent align="start" className="w-80"><Peek id={to.id} /></HoverCardContent>
   </HoverCard>
 );
 export const Refs = ({ list, plain }: { list: Brief[]; plain?: boolean }) => (
-  list.length ? <ul className="grid gap-1.5 text-sm">{list.map((i) => <li key={i.id}><Ref to={i} plain={plain} /></li>)}</ul> : <Quiet>None</Quiet>
+  list.length ? <ul className="grid gap-1.5 text-sm">{list.map((i) => <li key={i.id}><Ref icon to={i} plain={plain} /></li>)}</ul> : <Quiet>None</Quiet>
 );
 export const Out = ({ to }: { to: string }) => (
   /^https?:\/\//.test(to) ? <a href={to} target="_blank" rel="noreferrer" className="break-all text-link underline-offset-4 hover:underline">{to.replace(/^https?:\/\/github\.com\/[^/]+\/[^/]+\/blob\/[^/]+\//, '')}</a> : <>{to}</>
@@ -140,10 +145,11 @@ export const Rows = ({ children, flat }: { children: ReactNode; flat?: boolean }
   const list = <ItemGroup className="gap-0! divide-y">{children}</ItemGroup>;
   return flat ? list : <Card className="gap-0 py-0">{list}</Card>;
 };
-/** One line of a list. With `to`, all of it is the link. */
-export function Row({ to, title, note, tags, children }: { to?: string; title?: ReactNode; note?: ReactNode; tags?: ReactNode; children?: ReactNode }) {
+/** One line of a list. With `to`, all of it is the link, and the icon is that of the item it leads to. */
+export function Row({ to, icon = iconOf(to ?? ''), title, note, tags, children }: { to?: string; icon?: LucideIcon; title?: ReactNode; note?: ReactNode; tags?: ReactNode; children?: ReactNode }) {
   const inside = (
     <>
+      {icon && <ItemMedia className="translate-y-0.5 self-start"><Glyph is={icon} /></ItemMedia>}
       <ItemContent className="min-w-60">
         {title && <ItemTitle className="line-clamp-none text-[15px]">{title}</ItemTitle>}
         {note && <ItemDescription className="line-clamp-3 text-[13px]">{note}</ItemDescription>}
@@ -204,19 +210,19 @@ export const Fold = ({ title, tags, open, children }: { title: ReactNode; tags?:
 // ---- Choosing ----
 
 const NONE = '-';
-const upper = (s: string) => s[0]!.toUpperCase() + s.slice(1);
+export const upper = (s: string) => s[0]!.toUpperCase() + s.slice(1);
 /** One of a few. Many choices become a menu. */
-export function Choice({ label, options, value, set }: { label: string; options: [value: string, label: string][]; value: string; set: (v: string) => void }) {
+export function Choice({ label, options, value, set }: { label: string; options: [value: string, label: string, icon?: LucideIcon][]; value: string; set: (v: string) => void }) {
   const choose = (v: string) => v && set(v === NONE ? '' : v);
-  if (options.length > 5) {
+  if (options.length > 5 || options.reduce((n, [, l]) => n + l.length, 0) > 60) {
     return (
       <Select value={value || NONE} onValueChange={choose}><SelectTrigger aria-label={label}><SelectValue /></SelectTrigger>
-        <SelectContent>{options.map(([v, l]) => <SelectItem key={v} value={v || NONE}>{upper(l)}</SelectItem>)}</SelectContent></Select>
+        <SelectContent>{options.map(([v, l, icon]) => <SelectItem key={v} value={v || NONE}><Glyph is={icon} />{upper(l)}</SelectItem>)}</SelectContent></Select>
     );
   }
   return (
     <ToggleGroup type="single" variant="segment" spacing={0} aria-label={label} value={value || NONE} onValueChange={choose} className="h-8 max-w-full gap-0.5 overflow-x-auto bg-muted p-[3px]">
-      {options.map(([v, l]) => <ToggleGroupItem key={v} value={v || NONE}>{upper(l)}</ToggleGroupItem>)}
+      {options.map(([v, l, icon]) => <ToggleGroupItem key={v} value={v || NONE}><Glyph is={icon} className="size-3.5 text-current" />{upper(l)}</ToggleGroupItem>)}
     </ToggleGroup>
   );
 }
@@ -244,7 +250,7 @@ function Search({ kind, label, pick, children }: { kind?: string; label: string;
         {shown && <CommandEmpty>Nothing has this name</CommandEmpty>}
         {!typed && children}
         {found.length > 0 && <CommandGroup heading={shown!.total > found.length ? `${found.length} of ${shown!.total.toLocaleString()}. Type to narrow it down` : undefined}>{found.map((i) => (
-          <CommandItem key={i.id} value={i.id} onSelect={() => choose(i)}><span className="truncate">{i.name}</span><CommandShortcut className="shrink-0 font-mono tracking-normal">{i.kind} {i.id}</CommandShortcut></CommandItem>
+          <CommandItem key={i.id} value={i.id} onSelect={() => choose(i)}><Glyph is={kindIcons[i.kind]} /><span className="truncate">{i.name}</span><CommandShortcut className="shrink-0 font-mono tracking-normal">{i.kind} {i.id}</CommandShortcut></CommandItem>
         ))}</CommandGroup>}
         {items.error && <Failed>{items.error}</Failed>}
       </CommandList>
@@ -287,8 +293,8 @@ function Day({ id, value, set }: { id: string; value?: string; set: (v?: string)
 }
 
 /** A button that asks for what is needed, and shows a refusal of the rules where it was pressed. With `about`, it always asks first. */
-export function Action({ label, path, body = {}, reason, required, fields = [], done, main, about }: {
-  label: string; path: string; body?: object; reason?: string; required?: boolean; fields?: Ask[]; done: () => void; main?: boolean; about?: string;
+export function Action({ label, icon: Icon, path, body = {}, reason, required, fields = [], done, main, about }: {
+  label: string; icon?: LucideIcon; path: string; body?: object; reason?: string; required?: boolean; fields?: Ask[]; done: () => void; main?: boolean; about?: string;
 }) {
   const me = useContext(Me);
   const changed = useContext(Changed);
@@ -320,7 +326,7 @@ export function Action({ label, path, body = {}, reason, required, fields = [], 
     setBusy(false);
   };
   const asks = !!(reason || fields.length || about);
-  const button = <Button variant={main ? 'default' : 'outline'} disabled={busy} onClick={asks ? undefined : () => void run()}>{busy && !open && <Spinner />}{label}</Button>;
+  const button = <Button variant={main ? 'default' : 'outline'} disabled={busy} onClick={asks ? undefined : () => void run()}>{busy && !open ? <Spinner /> : Icon && <Icon aria-hidden="true" />}{label}</Button>;
   if (!asks) return <span className="grid gap-2">{button}{error && <span role="alert"><Failed>{error}</Failed></span>}</span>;
   const incomplete = (required && !text.trim()) || fields.some((f) => !f.optional && !more[f.name]);
   return (

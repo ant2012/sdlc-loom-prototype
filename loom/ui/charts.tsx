@@ -1,5 +1,6 @@
 // The charts, and the numbers of one item. Orange is what looks wrong, teal what was seen running or done.
 import { useState } from 'react';
+import type { LucideIcon } from 'lucide-react';
 import { Bar, BarChart, LabelList, XAxis, YAxis } from 'recharts';
 import { cn } from 'cn';
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -9,6 +10,7 @@ import { Progress } from '@/components/ui/progress';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { Button } from '@/components/ui/button';
 import { useIsMobile } from '@/hooks/use-mobile';
+import { Glyph } from '@/icons';
 import { linkTo, many, type useApi } from '@/lib/api';
 import { Box, Choice, Fact, Note, Quiet } from '@/parts';
 
@@ -73,12 +75,12 @@ export function Processes({ list, total }: { list: any[]; total: number }) {
   );
 }
 
-type Counted = { key: string; label: string; n: number; part?: number; to?: string; pick?: () => void; active?: boolean };
+type Counted = { key: string; icon?: LucideIcon; label: string; n: number; part?: number; to?: string; pick?: () => void; active?: boolean };
 
 function Line({ b, most }: { b: Counted; most: number }) {
   const inside = (
     <>
-      <span className="flex w-full items-baseline justify-between gap-3 text-[13px]"><span className={cn('min-w-0 truncate first-letter:uppercase', b.active && 'font-semibold')}>{b.label}</span>
+      <span className="flex w-full items-center justify-between gap-3 text-[13px]"><span className="flex min-w-0 items-center gap-1.5"><Glyph is={b.icon} className="size-3.5" /><span className={cn('min-w-0 truncate first-letter:uppercase', b.active && 'font-semibold')}>{b.label}</span></span>
         <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">{b.part === undefined ? b.n.toLocaleString() : <><b className="font-semibold text-foreground">{b.part}</b> of {b.n}</>}</span></span>
       <Progress aria-hidden="true" value={b.part === undefined ? 100 : (b.part / b.n) * 100} style={{ width: `${Math.max((b.n / most) * 100, 2)}%` }}
         className={cn('h-1.5', b.part === undefined ? '*:data-[slot=progress-indicator]:bg-mark-seen' : 'bg-mark-rest *:data-[slot=progress-indicator]:bg-mark-bad')} />

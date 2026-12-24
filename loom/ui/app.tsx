@@ -3,7 +3,7 @@ import '@fontsource-variable/geist-mono/wght.css';
 import './style.css';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Building2, ChevronsUpDown, FileText, GitPullRequestArrow, Inbox, Info, MessageSquareText, Monitor, Moon, Search, Sun, TriangleAlert, Users, type LucideIcon } from 'lucide-react';
+import { Building2, ChevronsUpDown, Flag, Inbox, Info, Monitor, Moon, Search, Sun, type LucideIcon } from 'lucide-react';
 import { ThemeProvider, useTheme } from 'next-themes';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -14,11 +14,12 @@ import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupConte
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Changed, copied, file, linkTo, Me, useApi, useKept, when } from '@/lib/api';
+import { kindIcons } from '@/icons';
 import { Finder, Mark, Person } from '@/parts';
 import { Attention, Teams, waiting } from '@/pages/attention';
-import { Company, Thing } from '@/pages/company';
+import { Company, OfKind, Thing } from '@/pages/company';
 import { Needs, Points } from '@/pages/more';
-import { Decisions, KnownGaps, Questions } from '@/pages/overview';
+import { AllTickets, Decisions, KnownGaps, Questions } from '@/pages/overview';
 import { Proposal, Proposals } from '@/pages/proposal';
 import { Scenario, Scenarios } from '@/pages/scenario';
 
@@ -40,8 +41,8 @@ const useHash = () => {
 };
 
 const nav: [to: string, label: string, icon: LucideIcon][] = [
-  ['', 'My attention', Inbox], ['teams', 'My teams', Users], ['proposals', 'Proposals', GitPullRequestArrow], ['scenarios', 'Scenarios', FileText],
-  ['needs', 'Needs', MessageSquareText], ['points', 'Pointed out', TriangleAlert], ['company', 'Company', Building2],
+  ['', 'My attention', Inbox], ['teams', 'My teams', kindIcons.team!], ['proposals', 'Proposals', kindIcons.proposal!], ['scenarios', 'Scenarios', kindIcons.scenario!],
+  ['needs', 'Needs', kindIcons.need!], ['points', 'Pointed out', Flag], ['company', 'Company', Building2],
 ];
 const themes: [value: string, label: string, icon: LucideIcon][] = [['system', 'As the system', Monitor], ['light', 'Light', Sun], ['dark', 'Dark', Moon]];
 
@@ -107,7 +108,7 @@ function App({ copy }: { copy?: { at: string; person: string } }) {
             {page === 'scenarios' ? (id && id !== 'looks-wrong' ? <Scenario id={id} proposal={version} /> : <Scenarios />)
               : page === 'proposals' ? (id ? <Proposal id={id} /> : <Proposals />)
                 : page === 'items' && id ? <Thing id={id} />
-                  : page === 'company' ? (id === 'questions' ? <Questions /> : id === 'known-gaps' ? <KnownGaps /> : id === 'decisions' ? <Decisions /> : <Company />) : page === 'teams' ? <Teams /> : page === 'needs' ? <Needs /> : page === 'points' ? <Points /> : <Attention />}
+                  : page === 'company' ? (id === 'questions' ? <Questions /> : id === 'known-gaps' ? <KnownGaps /> : id === 'decisions' ? <Decisions /> : id === 'tickets' ? <AllTickets /> : id === 'all' && version && version in kindIcons ? <OfKind key={version} kind={version} /> : <Company />) : page === 'teams' ? <Teams /> : page === 'needs' ? <Needs /> : page === 'points' ? <Points /> : <Attention />}
           </div>
         </SidebarInset>
       </SidebarProvider>

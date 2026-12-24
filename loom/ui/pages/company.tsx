@@ -1,13 +1,14 @@
 // The company: numbers, trees, and the page of one item.
 import { useContext, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, LayoutDashboard, SearchX, UserX, type LucideIcon } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { linkTo, many, Me, useApi, useKept, usePages, useSettled, words } from '@/lib/api';
-import { Box, Fact, First, Loaded, Page, Pages, Ref, Refs, Row, Rows, SearchBox, Section, Tags } from '@/parts';
+import { Glyph, kindIcons, stateIcons } from '@/icons';
+import { linkTo, many, Me, plural, useApi, useKept, usePages, useSettled, words } from '@/lib/api';
+import { Box, Fact, First, Kind, Loaded, Page, Pages, Ref, Refs, Row, Rows, SearchBox, Section, State, Tags, upper, Wrong } from '@/parts';
 import { ItemFacts } from './more';
 import { numbers } from '@/charts';
 import { ProcessMap } from '@/flow';
@@ -15,7 +16,7 @@ import { Overview } from './overview';
 import { Messages, Talk } from '@/talk';
 import { ScenarioRows } from './scenario';
 
-const views: [string, string][] = [['overview', 'Overview'], ['business', 'Business'], ['systems', 'Systems'], ['people', 'Teams and people'], ['gaps', 'Nobody responsible']];
+const views: [string, string, LucideIcon][] = [['overview', 'Overview', LayoutDashboard], ['business', 'Business', kindIcons.process!], ['systems', 'Systems', kindIcons.system!], ['people', 'Teams and people', kindIcons.team!], ['gaps', 'Nobody responsible', UserX]];
 
 export function Company() {
   const [view, setView] = useKept('loom-view', 'overview');
@@ -24,7 +25,7 @@ export function Company() {
   return (
     <Page title="Company" lead="Who does what, and how much of it is described.">
       <Tabs value={typed ? '' : view} onValueChange={(v) => { setText(''); setView(v); }} className="min-w-0 gap-4">
-        <div className="flex min-w-0 flex-wrap items-center gap-2.5"><div className="max-w-full overflow-x-auto"><TabsList>{views.map(([v, l]) => <TabsTrigger key={v} value={v}>{l}</TabsTrigger>)}</TabsList></div>
+        <div className="flex min-w-0 flex-wrap items-center gap-2.5"><div className="max-w-full overflow-x-auto"><TabsList>{views.map(([v, l, Icon]) => <TabsTrigger key={v} value={v}><Icon aria-hidden="true" />{l}</TabsTrigger>)}</TabsList></div>
           <SearchBox label="Search the company" hint="Find a team, person, process, system…" value={text} set={setText} /></div>
         {typed ? <Found typed={typed} /> : views.map(([v]) => <TabsContent key={v} value={v} className="min-w-0">{v === 'overview' ? <Overview /> : v === 'gaps' ? <Gaps />
           : <Card className="py-2"><CardContent className="px-2"><Branches path={`/tree?view=${v}`} /></CardContent></Card>}</TabsContent>)}
@@ -39,6 +40,15 @@ const Found = ({ typed }: { typed: string }) => (
   )}</Pages>
 );
 
+/** All items of one kind, behind the numbers of the overview. */
+export const OfKind = ({ kind }: { kind: string }) => (
+  <Page path={[<a href="#/company">Company</a>, upper(plural(kind))]} title={upper(plural(kind))}>
+    <Pages from={usePages(`/items?${new URLSearchParams({ kind })}`)} none="None yet.">{(list) => (
+      <Rows>{list.map((i) => <Row key={i.id} to={linkTo(i.id)} title={i.name} note={i.description ? `${i.id}, ${i.description}` : i.id} tags={<><Talk about={i} inside={!!i.coverage || i.kind === 'domain'} /><Covered c={i.coverage} /></>} />)}</Rows>
+    )}</Pages>
+  </Page>
+);
+
 const Gaps = () => (
   <Pages from={usePages('/gaps')} none="Someone is responsible for everything.">{(list) => (
     <Rows>{list.map((g) => <Row key={g.item.id} to={linkTo(g.item.id)} title={g.item.name} note={g.missing} />)}</Rows>
@@ -47,9 +57,9 @@ const Gaps = () => (
 
 const Covered = ({ c }: { c?: any }) => c && (
   <Tags className="ml-auto justify-end">
-    {c.looks_wrong > 0 && <Badge variant="bad">{c.looks_wrong} look{c.looks_wrong === 1 && 's'} wrong</Badge>}
-    {c.not_covered > 0 && <Badge variant="warn">{many(c.not_covered, 'known gap')}</Badge>}
-    {c.waiting_for_approval > 0 && <Badge variant="quiet">{c.waiting_for_approval} proposed</Badge>}
+    {c.looks_wrong > 0 && <Wrong inside n={c.looks_wrong} />}
+    {c.not_covered > 0 && <Badge variant="warn"><SearchX aria-hidden="true" />{many(c.not_covered, 'known gap')}</Badge>}
+    {c.waiting_for_approval > 0 && <Badge variant="quiet"><Glyph is={stateIcons.proposed} className="text-current" />{c.waiting_for_approval} proposed</Badge>}
     {(c.approved > 0 || !c.waiting_for_approval) && <span className="text-xs text-muted-foreground">{c.approved ? many(c.approved, 'scenario') : 'no scenarios'}</span>}
   </Tags>
 );
@@ -64,10 +74,10 @@ function Branch({ b }: { b: any }) {
     <Collapsible asChild open={open} onOpenChange={setOpen}><li>
       <div className="flex min-h-9 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg px-1 py-1 pr-2.5 hover:bg-muted/60">
         {b.can_open ? <CollapsibleTrigger asChild><Button variant="ghost" size="icon-sm" aria-label={`${open ? 'Close' : 'Open'} ${b.name}`} className="group/b text-muted-foreground"><ChevronRight className="transition-transform group-data-[state=open]/b:rotate-90" /></Button></CollapsibleTrigger> : <span className="w-7" />}
-        <Ref plain to={b} className="text-[15px] text-foreground" />
+        <Ref plain icon to={b} className="text-[15px] text-foreground" />
         {b.kind !== 'scenario' && <span className="text-xs text-muted-foreground">{b.kind}</span>}
-        {b.note && <Badge variant="quiet">{words(b.note)}</Badge>}
-        {b.missing?.map((m: string) => <Badge key={m} variant="bad">{m}</Badge>)}
+        {b.note && <State value={b.note} />}
+        {b.missing?.map((m: string) => <Badge key={m} variant="bad"><UserX aria-hidden="true" />{m}</Badge>)}
         <Talk about={b} inside={b.can_open} />
         <Covered c={b.coverage} />
       </div>
@@ -96,13 +106,13 @@ export function Thing({ id }: { id: string }) {
       const parent = i.links.find((l: any) => ['parent_of', 'consists_of'].includes(l.kind) && l.to.id === i.id)?.from;
       return (
         <Page path={[<a href="#/company">Company</a>, ...(parent ? [<Ref plain to={parent} />] : []), i.id]} title={i.name}
-          tags={<><Badge variant="quiet">{i.team_type ? `${words(i.team_type)} ` : ''}{i.kind}</Badge>{i.fictional && <Badge variant="quiet">invented for the prototype</Badge>}</>} lead={i.need?.words ?? i.description} wide={i.flow && <ProcessMap flow={i.flow} />}
+          tags={<><Kind is={i.kind}>{i.team_type ? `${words(i.team_type)} ` : ''}{i.kind}</Kind>{i.fictional && <Badge variant="quiet">invented for the prototype</Badge>}</>} lead={i.need?.words ?? i.description} wide={i.flow && <ProcessMap flow={i.flow} />}
           aside={<div className="grid grid-cols-1 gap-4">{told}{groups.size > 0 && <Box className="[&>div]:gap-4">{[...groups].map(([label, links]) => (
             <Fact key={label} title={`${label}${links.length > 8 ? ` (${links.length})` : ''}`}><First list={links}>{(some) => <Refs plain list={some.map((l) => (l.from.id === i.id ? l.to : l.from))} />}</First></Fact>
           ))}</Box>}</div>}>
           <ItemFacts i={i} me={me} done={from.reload} />
           {filter && <Section title={id.startsWith('PE') ? 'Scenarios that concern them' : 'Scenarios'}><ScenarioRows filter={{ [filter]: id }} none="None yet." /></Section>}
-          {i.not_covered.length > 0 && <Section title="Known, but not described" count={i.not_covered.length}><Rows>{i.not_covered.map((n: string) => <Row key={n}><p>{n}</p></Row>)}</Rows></Section>}
+          {i.not_covered.length > 0 && <Section title="Known, but not described" count={i.not_covered.length}><Rows>{i.not_covered.map((n: string) => <Row key={n} icon={SearchX}><p>{n}</p></Row>)}</Rows></Section>}
           <Messages list={i.messages} about={i.id} done={from.reload} />
         </Page>
       );

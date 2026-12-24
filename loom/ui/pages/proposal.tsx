@@ -1,11 +1,13 @@
 import { useContext, useState } from 'react';
+import { Bell, CircleQuestionMark, Construction, Eye, MessageCircle, Power, PowerOff, Target, UserPlus } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Item, ItemContent, ItemMedia } from '@/components/ui/item';
 import { Progress } from '@/components/ui/progress';
+import { Glyph, iconOf, stateIcons } from '@/icons';
 import { linkTo, many, Me, useApi, useKept, usePages, useSettled, versionOf } from '@/lib/api';
 import { Bars, Known, Steps } from '@/charts';
 import { StepsView } from '@/flow';
-import { Action, Box, Buttons, Choice, Fact, Filters, First, Fold, Loaded, More, Note, Page, Pages, Person, Quiet, Quote, Ref, Refs, Row, Rows, SearchBox, Section, State, Linked } from '@/parts';
+import { Action, Box, Buttons, Choice, Fact, Filters, First, Fold, Loaded, More, Note, Page, Pages, Person, Quiet, Quote, Ref, Refs, Row, Rows, SearchBox, Section, State, Linked, Wrong } from '@/parts';
 import { Messages, Talk, ToConversations } from '@/talk';
 import { Checked, Delivery, Difference, Statements, Tickets } from './scenario';
 
@@ -29,15 +31,15 @@ export function Proposals() {
         <Filters>
           <SearchBox label="Search proposals" hint="Part of a name or ID" value={text} set={setText} />
           <Choice label="Whose" options={[['all', 'all'], ['mine', 'concern me']]} value={whose} set={setWhose} />
-          <Choice label="State" options={[['live', 'open'], ['closed', 'decided']]} value={state} set={setState} />
+          <Choice label="State" options={[['live', 'open', stateIcons.open], ['closed', 'decided', stateIcons.agreed]]} value={state} set={setState} />
         </Filters>
         <Pages from={from} none={state === 'live' ? 'No open proposal here.' : 'Nothing decided here.'}>{(list) => (
           <><Quiet>{many(from.total, 'proposal')}</Quiet><Rows>{list.map((p) => (
             <Row key={p.id} to={linkTo(p.id)} title={p.name} note={`${p.id}, ${kinds[p.kind]}${p.kind !== 'rollout' ? `, ${many(p.scenarios.length, 'scenario')}` : ''}, by ${p.by}`}
               tags={<>
                 <Talk about={p} />
-                {live(p) && p.cannot_tell > 0 && <Badge variant="warn">{p.cannot_tell} cannot tell</Badge>}
-                {live(p) && p.in_the_way > 0 && <Badge variant="bad">{p.in_the_way} in the way</Badge>}
+                {live(p) && p.cannot_tell > 0 && <Badge variant="warn"><CircleQuestionMark aria-hidden="true" />{p.cannot_tell} cannot tell</Badge>}
+                {live(p) && p.in_the_way > 0 && <Badge variant="bad"><Construction aria-hidden="true" />{p.in_the_way} in the way</Badge>}
                 {p.state === 'open' ? <Steps n={p.approvals_needed - p.approvals_missing.length} of={p.approvals_needed} /> : <State value={p.state} />}</>} />))}</Rows></>
         )}</Pages>
       </div>
@@ -61,7 +63,7 @@ export function Proposal({ id }: { id: string }) {
       const mine = p.approvals.find((a: any) => a.person.id === me);
       return (
         <Page path={[<a href="#/proposals">Proposals</a>, p.id]} title={p.name} decides
-          tags={<><State value={p.state} /><Badge variant="quiet">{kinds[p.kind]}</Badge><span className="text-muted-foreground">revision {p.revision}, by {p.by}</span><ToConversations list={p.messages} /></>}
+          tags={<><State value={p.state} /><Badge variant="quiet"><Glyph is={stateIcons[p.kind]} className="text-current" />{kinds[p.kind]}</Badge><span className="text-muted-foreground">revision {p.revision}, by {p.by}</span><ToConversations list={p.messages} /></>}
           lead={<div className="grid gap-2"><p><Linked>{p.why}</Linked></p>
             {p.goes_beyond_the_rollout_of && <Said label="Goes beyond the rollout of"><Ref to={p.goes_beyond_the_rollout_of} /></Said>}
             {p.batch && <Said label="Together:">its scenarios are switched on at the same time.</Said>}
@@ -71,7 +73,7 @@ export function Proposal({ id }: { id: string }) {
           aside={<Decide p={p} mine={mine} waits={waits} done={done} />}>
           {problems.length > 0 && <Section title="To sort out" count={problems.length}>
             <Rows>{problems.map((x: any, i: number) => (
-              <Row key={i} tags={<Badge variant={x.holds_up_the_proposal ? 'bad' : 'quiet'}>{x.holds_up_the_proposal ? 'in the way' : 'worth a look'}</Badge>}><p className="text-[15px]">{x.text}</p>
+              <Row key={i} tags={<Badge variant={x.holds_up_the_proposal ? 'bad' : 'quiet'}>{x.holds_up_the_proposal ? <><Construction aria-hidden="true" />in the way</> : <><Eye aria-hidden="true" />worth a look</>}</Badge>}><p className="text-[15px]">{x.text}</p>
                 <Quiet>{x.about}</Quiet>
                 {x.can_be_set_aside && mine && p.state === 'open' && <Buttons>{x.other
                   ? <Action label="Not a real overlap" about={x.text} path={`/proposals/${id}/no-overlap`} body={{ scenario: x.about, other: x.other }} reason="reason" required done={done} />
@@ -85,7 +87,7 @@ export function Proposal({ id }: { id: string }) {
             const wrong = (s.proposed ?? s.now)?.statements.filter((x: any) => x.looks_wrong?.length).length;
             return (
               <Fold key={s.id} open={p.scenarios.length < 4} title={(s.proposed ?? s.now)?.title}
-                tags={<>{wrong > 0 && <Badge variant="bad">{wrong > 1 ? `${wrong} look` : 'looks'} wrong</Badge>}<Badge variant="quiet">{{ add: 'new', change: 'changed', retire: 'retired' }[s.action as string]}</Badge></>}>
+                tags={<>{wrong > 0 && <Wrong n={wrong} />}<Badge variant="quiet"><Glyph is={stateIcons[s.action]} className="text-current" />{{ add: 'new', change: 'changed', retire: 'retired' }[s.action as string]}</Badge></>}>
                 {s.reason && <p>{s.reason}</p>}
                 {s.proposed && s.now ? <Difference now={s.now} proposed={s.proposed} /> : <><p className="text-[15px] text-muted-foreground">{(s.proposed ?? s.now)?.situation}</p>{s.proposed?.steps && <div className="border-b pb-5"><StepsView s={s.proposed} of={s.id} /></div>}<Statements list={(s.proposed ?? s.now)?.statements ?? []} of={s.id} /></>}
                 <Checked list={s.proposed?.checked} />
@@ -123,24 +125,24 @@ function Decide({ p, mine, waits, done }: { p: any; mine: any; waits: boolean; d
         <>
           <p>{mine ? { missing: 'Your approval is needed.', approved: 'You approved this revision.', objected: 'You object, which holds up the proposal.' }[mine.answer as string] : 'Your approval is not needed.'}</p>
           <Buttons>
-            {mine && mine.answer !== 'approved' && <Action main label="Approve" about={`You approve revision ${p.revision} as it is now. This cannot be taken back, but every new revision asks you again.`} path={answer} body={{ revision: p.revision, answer: 'approve' }} done={done} />}
-            {mine && mine.answer !== 'objected' && <Action label="Object" about="It cannot be agreed while you object." path={answer} body={{ revision: p.revision, answer: 'object' }} reason="reason" required done={done} />}
-            {mine?.answer === 'objected' && <Action label="Take back" path={answer} body={{ revision: p.revision, answer: 'withdraw_objection' }} done={done} />}
-            <Action label="Give an opinion" path={`/proposals/${p.id}/opinions`} reason="opinion" required done={done} />
-            <Action label="Ask someone" path={`/proposals/${p.id}/ask`} fields={[{ name: 'person', label: 'Who', kind: 'person' }, { name: 'what', label: 'For what', options: [['opinion', 'their opinion'], ['approval', 'their approval as well']] }]} done={done} />
-            {p.approvals.some((a: any) => a.answer === 'missing') && <Action label="Remind" path={`/proposals/${p.id}/remind`} done={done} />}
+            {mine && mine.answer !== 'approved' && <Action main icon={stateIcons.approved} label="Approve" about={`You approve revision ${p.revision} as it is now. This cannot be taken back, but every new revision asks you again.`} path={answer} body={{ revision: p.revision, answer: 'approve' }} done={done} />}
+            {mine && mine.answer !== 'objected' && <Action icon={stateIcons.objected} label="Object" about="It cannot be agreed while you object." path={answer} body={{ revision: p.revision, answer: 'object' }} reason="reason" required done={done} />}
+            {mine?.answer === 'objected' && <Action icon={stateIcons.withdrawn} label="Take back" path={answer} body={{ revision: p.revision, answer: 'withdraw_objection' }} done={done} />}
+            <Action icon={MessageCircle} label="Give an opinion" path={`/proposals/${p.id}/opinions`} reason="opinion" required done={done} />
+            <Action icon={UserPlus} label="Ask someone" path={`/proposals/${p.id}/ask`} fields={[{ name: 'person', label: 'Who', kind: 'person' }, { name: 'what', label: 'For what', options: [['opinion', 'their opinion'], ['approval', 'their approval as well']] }]} done={done} />
+            {p.approvals.some((a: any) => a.answer === 'missing') && <Action icon={Bell} label="Remind" path={`/proposals/${p.id}/remind`} done={done} />}
           </Buttons>
         </>
       )}
       {p.state === 'agreed' && p.kind === 'change' && waits && (
         <><p>Once people really get this behavior, record it.</p><Buttons>
-          <Action main label="On for everyone" body={{ on: true }} {...on} />
-          <Action label="On for some" body={{ on: true }} fields={[{ name: 'audience', label: 'Which audience', kind: 'audience' }]} {...on} />
-          <Action label="Give up the change" path={`/proposals/${p.id}/give-up`} reason="reason" required done={done} />
+          <Action main icon={Power} label="On for everyone" body={{ on: true }} {...on} />
+          <Action icon={Target} label="On for some" body={{ on: true }} fields={[{ name: 'audience', label: 'Which audience', kind: 'audience' }]} {...on} />
+          <Action icon={stateIcons['given up']} label="Give up the change" path={`/proposals/${p.id}/give-up`} reason="reason" required done={done} />
         </Buttons></>
       )}
       {p.delivery?.some((d: any) => d.on_for.everyone || d.on_for.only) && <Buttons>
-        <Action label="Switched off" about="For everyone, or choose an audience." body={{ on: false }} fields={[{ name: 'audience', label: 'Only for', kind: 'audience', optional: true }]} {...on} /></Buttons>}
+        <Action icon={PowerOff} label="Switched off" about="For everyone, or choose an audience." body={{ on: false }} fields={[{ name: 'audience', label: 'Only for', kind: 'audience', optional: true }]} {...on} /></Buttons>}
       {p.decisions.length > 0 && <Fact title="Decision"><Refs plain list={p.decisions} /></Fact>}
       {p.tickets.length > 0 && <Tickets list={p.tickets} />}
       {p.asked_for_an_opinion.length > 0 && <Fact title="Asked for an opinion"><Refs plain list={p.asked_for_an_opinion} /></Fact>}
@@ -167,13 +169,13 @@ function Impact({ p, me, done }: { p: any; me: string; done: () => void }) {
   const weak = p.impact.filter((i: any) => i.answer === 'not_assessed' && !i.holds_up_the_proposal);
   const rest = p.impact.filter((i: any) => !clear.includes(i) && !weak.includes(i));
   const line = (i: any) => (
-    <Row key={i.scenario.id} tags={<State value={i.answer} />}>
+    <Row key={i.scenario.id} icon={iconOf(i.scenario.id)} tags={<State value={i.answer} />}>
       <p className="text-[15px]"><Ref plain to={i.scenario} /></p>
       {i.reason && <p>{i.effect && <strong className="font-medium">{i.effect === 'new_case' ? 'New case. ' : 'A statement is no longer true. '}</strong>}{i.reason}</p>}
       {i.answer === 'affected' && <Next>It has to join this proposal.</Next>}
       {i.outdated && <Next>Assessed for an earlier revision. It has to be assessed again.</Next>}
       {i.waiting_for?.length > 0 && <Next>Waiting for {i.waiting_for.map((w: any) => w.name).join(', ')} to confirm.</Next>}
-      {i.waiting_for?.some((w: any) => w.id === me) && p.state === 'open' && <Buttons><Action main label="Confirm: not affected" path={`/proposals/${p.id}/not-affected`} body={{ scenario: i.scenario.id }} done={done} /></Buttons>}
+      {i.waiting_for?.some((w: any) => w.id === me) && p.state === 'open' && <Buttons><Action main icon={stateIcons.not_affected} label="Confirm: not affected" path={`/proposals/${p.id}/not-affected`} body={{ scenario: i.scenario.id }} done={done} /></Buttons>}
       <More label={`${i.scenario.id}: why it is listed`}><Quiet>It {i.because.join(', and ')}. {i.by && `Assessed by ${i.by}. `}{i.without_evidence && 'There is no evidence for this answer.'}</Quiet></More>
     </Row>
   );
@@ -204,10 +206,10 @@ function Contracts({ p, me, done }: { p: any; me: string; done: () => void }) {
       <Box key={c.contract.id}>
         <p className="text-[15px] font-medium"><Ref plain to={c.contract} />, version {c.new_version}</p><p>{c.promise}</p>{c.why && <Quiet>{c.why}</Quiet>}
         <Rows flat>{c.users.map((u: any) => (
-          <Row key={u.module.id} tags={<State value={u.answer} />}><p><Ref plain to={u.module} /></p>{u.reason && <p>{u.reason}</p>}
+          <Row key={u.module.id} icon={iconOf(u.module.id)} tags={<State value={u.answer} />}><p><Ref plain to={u.module} /></p>{u.reason && <p>{u.reason}</p>}
             {u.waiting_for && <Next>Waiting for {u.waiting_for.map((w: any) => w.name).join(', ') || 'a team lead, but there is none'} to confirm.</Next>}
             {u.confirmed_by && <Quiet>Confirmed by {u.confirmed_by.name}. There is no evidence for it.</Quiet>}
-            {p.state === 'open' && !u.confirmed_by && p.approvals.some((a: any) => a.person.id === me) && <Buttons><Action label="My module is not affected" path={`/proposals/${p.id}/module-not-affected`} body={{ contract: c.contract.id, module: u.module.id }} reason="reason" required done={done} /></Buttons>}
+            {p.state === 'open' && !u.confirmed_by && p.approvals.some((a: any) => a.person.id === me) && <Buttons><Action icon={stateIcons.not_affected} label="My module is not affected" path={`/proposals/${p.id}/module-not-affected`} body={{ contract: c.contract.id, module: u.module.id }} reason="reason" required done={done} /></Buttons>}
           </Row>
         ))}</Rows>
       </Box>
