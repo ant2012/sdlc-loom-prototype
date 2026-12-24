@@ -624,5 +624,16 @@ test('a copy without a server gives the same answers as the API', async () => {
   const notes = JSON.stringify(holdBack(withChecks, [shown.id]));
   assert.ok(!notes.includes('told elsewhere') && notes.includes('stays'), 'also without holding back a statement');
   assert.throws(() => holdBack(files, ['SC-1 V99']), /no statement/);
+  const alike = { scenarios: { '/scenarios/SC-1': { id: 'SC-1', statements: [{ key: 'V1', when: 'At night', then: 'Refused.' }, { key: 'V2', when: 'At noon', then: 'Refused.' }] } } };
+  const apart = JSON.stringify(holdBack(alike, ['SC-1 V1']));
+  assert.ok(!apart.includes('At night') && apart.includes('At noon'), 'another statement with the same outcome stays');
+  const noted = { scenarios: { a: { evidence: [{ observed: 'The key is under the mat' }, { observed: 'The door is red' }] } } };
+  const plain = JSON.stringify(holdBack(noted, ['note The key is under the mat']));
+  assert.ok(!plain.includes('mat') && plain.includes('red'), 'and a single note');
+  assert.throws(() => holdBack(noted, ['note Nobody wrote this']), /There is no note/);
+  const asked = { questions: { '/questions': { found: [{ id: 7, question: 'Is the door open?' }, { id: 8, question: 'Is it late?' }] } }, proposals: { a: { problems: [{ text: 'Question 7 is open: Is the door open?' }] } } };
+  const answers = JSON.stringify(holdBack(asked, ['question 7']));
+  assert.ok(!answers.includes('door') && answers.includes('late'), 'a question can be held back everywhere');
+  assert.throws(() => holdBack(asked, ['question 9']), /no open question/);
   await assert.rejects(copy('/items/BP-99999'), /not part of the copy/);
 });

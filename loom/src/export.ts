@@ -49,20 +49,39 @@ export async function exportAll(ask: Ask) {
   return files;
 }
 
-/** Leaves out single statements, such as possible security holes that nobody should read before they are fixed. `held` has lines like "SC-12 V3", or "SC-12" for only what the author of a scenario looked for. */
+/** Leaves out single statements, such as possible security holes that nobody should read before they are fixed. `held` has lines like "SC-12 V3", or "SC-12" for only what the author of a scenario looked for, "question 7" for an open question, or "note ..." with the exact words of a note at a source. */
 export function holdBack(files: Record<string, Record<string, unknown>>, held: string[]) {
   const texts = new Set<string>();
   const scenarios = new Set<string>();
+  // An outcome like "They are refused." is shared by many statements. Then the situation tells which one is meant.
+  const uses = new Map<string, number>();
+  for (const s of Object.values(files.scenarios ?? {}) as any[]) for (const { then } of s?.statements ?? []) uses.set(then, (uses.get(then) ?? 0) + 1);
   for (const line of held) {
+    const note = /^note (.+)$/i.exec(line)?.[1];
+    if (note) {
+      if (!JSON.stringify(files).includes(JSON.stringify(note))) throw new Error(`There is no ${line}.`);
+      texts.add(note);
+      continue;
+    }
+    const number = /^question (\d+)$/i.exec(line)?.[1];
+    if (number) {
+      const asked = (files.questions?.['/questions'] as any)?.found.find((q: any) => String(q.id) === number);
+      if (!asked) throw new Error(`There is no open ${line}.`);
+      texts.add(asked.question);
+      continue;
+    }
     const [id, key] = line.split(/\s+/) as [string, string?];
     const scenario = files.scenarios?.[`/scenarios/${id}`] as any;
     const statement = scenario?.statements.find((s: any) => s.key === key);
     if (!scenario || (key && !statement)) throw new Error(`There is no statement ${line}.`);
     scenarios.add(id);
     if (!key) continue;
-    for (const text of [statement.then, ...(statement.looks_wrong ?? []).map((w: any) => w.why)]) texts.add(text);
+    const shared = uses.get(statement.then)! > 1 && statement.when;
+    for (const text of [shared ? statement.when : statement.then, ...(statement.looks_wrong ?? []).map((w: any) => w.why)]) texts.add(text);
   }
-  const hidden = (x: any) => x && typeof x === 'object' && (texts.has(x.then) || texts.has(x.why));
+  const hidden = (x: any) => x && typeof x === 'object' && (texts.has(x.then) || texts.has(x.when) || texts.has(x.why) || texts.has(x.question) || texts.has(x.observed)
+    // Problems and messages quote it.
+    || (typeof x.text === 'string' && [...texts].some((t) => x.text.includes(t))));
   const clean = (x: any, inside = false): any => {
     if (Array.isArray(x)) return x.filter((y) => !hidden(y)).map((y) => clean(y, inside));
     if (!x || typeof x !== 'object') return x;
@@ -87,7 +106,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]!).href) {
   const list = process.env.LOOM_HOLD_BACK;
   const held = list ? (await readFile(list, 'utf8')).split('\n').map((l) => l.trim()).filter(Boolean) : [];
   const files = holdBack(all, held);
-  if (held.length) console.log(`${held.filter((l) => /\s/.test(l)).length} statements are held back`);
+  if (held.length) console.log(`${held.filter((l) => /\s/.test(l)).length} statements, questions, and notes are held back`);
   await mkdir(folder, { recursive: true });
   for (const [name, content] of Object.entries(files)) {
     const text = JSON.stringify(content);

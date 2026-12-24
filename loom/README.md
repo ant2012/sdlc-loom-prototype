@@ -15,7 +15,7 @@ npm start                        # UI and API on port 4100, MCP on port 4200
 
 Then open http://127.0.0.1:4100. There is no login: choose at the bottom left who you are.
 
-`npm run site` writes a read-only copy of the running Loom to `dist/site`, which any web server can show. `LOOM_HOLD_BACK=<file>` leaves out the statements in the file, one per line, such as `SC-12 V3`: use it for possible security holes, and keep the file out of the repository.
+`npm run site` writes a read-only copy of the running Loom to `dist/site`, which any web server can show. `LOOM_HOLD_BACK=<file>` leaves out what the file lists, one per line: a statement (`SC-12 V3`), what the author of a scenario looked for (`SC-12`), an open question (`question 7`), or a note at a source (`note` and its exact words). Use it for possible security holes, and keep the file out of the repository.
 
 `npm run ui:dev` serves the UI on port 4300 and reloads it on every change.
 
