@@ -102,11 +102,13 @@ await measure('Attention of a team lead', '/attention/PE-B20');
 await measure('Attention of a developer', '/attention/PE-B4000');
 await measure('People', '/items?kind=person');
 await measure('Systems', '/items?kind=system');
+await measure('Processes, as a tree', '/tree?view=business');
 await measure('One team', '/items/TE-B20');
 await measure('Without anyone responsible', '/gaps');
 await measure('Pointed out', '/points');
 await measure('Pointed out to one person', '/points?concerns=PE-B1010');
 await measure('Needs', '/needs');
+await measure('Decisions', '/decisions');
 await measure('Tickets', '/tickets');
 await measure('Action: give an opinion', '/proposals/PP-B100/opinions', 'PE-B1', { opinion: 'Fine' });
 // Scenario 2000 belongs to process 1, which person 1001 approves.

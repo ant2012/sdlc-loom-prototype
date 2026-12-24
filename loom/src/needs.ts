@@ -2,7 +2,8 @@
 import { LoomError, refusedForAgents, row, rows, type Actor, type Tx } from './db.ts';
 import { Editor, Graph, PAGE, unique, type Page } from './graph.ts';
 import { notify } from './people.ts';
-import { who } from './scenarios.ts';
+import { openForEditing } from './proposals.ts';
+import { who, withTalk } from './scenarios.ts';
 
 export type NeedState = 'unanswered' | 'proposed' | 'agreed' | 'in_effect' | 'answered_by_scenario' | 'declined';
 
@@ -32,10 +33,16 @@ export async function recordNeed(
 }
 
 export async function relateNeed(
-  tx: Tx, event: number, input: { need: string; other: string; kind: 'similar' | 'contradicts'; why: string },
+  tx: Tx, event: number, actor: Actor, input: { need: string; other: string; kind: 'similar' | 'contradicts' | 'answered_by'; why: string },
 ) {
   const graph = await Graph.load(tx);
   const need = graph.find(input.need, 'need');
+  if (input.kind === 'answered_by') {
+    // The need was recorded after the proposal. What people agreed to stays as it was, so only until then.
+    const proposal = await openForEditing(tx, graph, actor, input.other);
+    await tx.query('insert into proposal_need values ($1, $2, $3) on conflict do nothing', [proposal.id, need.id, event]);
+    return { need: need.id, other: proposal.id, kind: input.kind };
+  }
   const other = graph.find(input.other, 'need', 'scenario');
   if (need.id === other.id) throw new LoomError('A need cannot be related to itself.');
   if (input.kind === 'similar' && other.kind === 'scenario') throw new LoomError('If a scenario answers the need already, a product owner closes it with that scenario.');
@@ -120,7 +127,7 @@ export async function listNeeds(tx: Tx, filter: { state?: string; concerns?: str
   for (const n of list) states[n.state] = (states[n.state] ?? 0) + 1;
   if (filter.state) list = list.filter((n) => (filter.state === 'unanswered' ? n.state === 'unanswered' : n.state !== 'unanswered'));
   const skip = filter.skip ?? 0;
-  return { total: list.length, states, found: list.slice(skip, skip + PAGE) };
+  return { total: list.length, states, found: await withTalk(tx, list.slice(skip, skip + PAGE)) };
 }
 
 /** Tells everyone whose need it answers that a proposal is in effect. */

@@ -1,10 +1,10 @@
 // The company as trees. A branch is read only when someone opens it.
 import { LoomError, type Tx } from './db.ts';
 import { Graph, PAGE, unique, type Brief, type Item, type ItemKind, type Page } from './graph.ts';
-import { coverageOf, findScenarios, type Coverage } from './scenarios.ts';
+import { coverageOf, findScenarios, withTalkInside, type Conversations, type Coverage } from './scenarios.ts';
 
 export type Branch = Brief & {
-  kind: ItemKind; can_open: boolean; note?: string; coverage?: Coverage; missing?: string[];
+  kind: ItemKind; can_open: boolean; note?: string; coverage?: Coverage; missing?: string[]; conversations?: Conversations;
 };
 
 const views = {
@@ -37,7 +37,7 @@ export async function readTree(tx: Tx, input: { view?: string; under?: string; s
   const parent = input.under ? graph.find(input.under) : undefined;
   if (parent?.kind === 'process' || parent?.kind === 'module') {
     const { total, found } = await findScenarios(tx, { [parent.kind]: parent.id, skip });
-    return { total, found: found.map((s) => ({ id: s.id, name: s.title, kind: 'scenario', can_open: false, note: s.state === 'in_effect' ? undefined : s.state })) };
+    return { total, found: await withTalkInside(tx, graph, found.map((s) => ({ id: s.id, name: s.title, kind: 'scenario' as const, can_open: false, note: s.state === 'in_effect' ? undefined : s.state }))) };
   }
   if (!parent && !(input.view! in views)) throw new LoomError(`"view" is one of: ${Object.keys(views).join(', ')}.`);
   const list = parent ? below(graph, parent).map((id) => graph.item(id)) : top(graph, input.view as keyof typeof views);
@@ -45,7 +45,7 @@ export async function readTree(tx: Tx, input: { view?: string; under?: string; s
   const coverage = await coverageOf(tx, graph, page);
   return {
     total: list.length,
-    found: page.map((i) => {
+    found: await withTalkInside(tx, graph, page.map((i) => {
       const covered = coverage.get(i.id);
       const scenarios = covered ? covered.approved + covered.waiting_for_approval : 0;
       const missing = graph.gaps([i]).map((g) => g.missing);
@@ -56,6 +56,6 @@ export async function readTree(tx: Tx, input: { view?: string; under?: string; s
         ...(covered && { coverage: covered }),
         ...(missing.length && { missing }),
       };
-    }),
+    })),
   };
 }

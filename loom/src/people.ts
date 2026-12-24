@@ -1,5 +1,5 @@
 // Delegation, being asked, leaving, and what Loom tells people.
-import { LoomError, refusedForAgents, rows, type Actor, type Tx } from './db.ts';
+import { LoomError, refusedForAgents, rows, rowsOf, type Actor, type Tx } from './db.ts';
 import { Editor, Graph, unique, type LinkKind } from './graph.ts';
 import { agreeWhereReady, examine, loadProposal } from './proposals.ts';
 
@@ -173,4 +173,4 @@ export async function delegationsAbout(tx: Tx, graph: Graph, id: string) {
 }
 
 export const isAsked = (tx: Tx, proposal: string, what: 'approval' | 'opinion') =>
-  rows<{ person_id: string; asked_by: string }>(tx, 'select person_id, asked_by from request where proposal_id = $1 and what = $2 and ended_event is null order by id', [proposal, what]);
+  rowsOf<{ person_id: string; asked_by: string }>(tx, 'proposal_id', [proposal], `select proposal_id, person_id, asked_by from request where proposal_id = any($1) and what = '${what}' and ended_event is null order by id`);

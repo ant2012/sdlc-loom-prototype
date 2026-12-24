@@ -1,5 +1,5 @@
 // What happens after the agreement: modules, teams, audiences, switching on and off, and going back.
-import { each, LoomError, refusedForAgents, row, rows, type Actor, type Tx } from './db.ts';
+import { each, LoomError, refusedForAgents, row, rows, rowsOf, type Actor, type Tx } from './db.ts';
 import { Editor, Graph, type Brief } from './graph.ts';
 import { changesIn } from './contracts.ts';
 import { tellStakeholders } from './needs.ts';
@@ -41,9 +41,10 @@ const showAudiences = (graph: Graph, a: Audiences) => ({
 
 type Step = { audience_id: string | null; pilot: boolean };
 
-export const stepsOf = (tx: Tx, proposal: string) => rows<Step>(
-  tx, `select audience_id, pilot from rollout_step
-       where proposal_id = $1 and revision = (select max(revision) from rollout_step where proposal_id = $1) order by position`, [proposal],
+export const stepsOf = (tx: Tx, proposal: string) => rowsOf<Step>(
+  tx, 'proposal_id', [proposal],
+  `select proposal_id, audience_id, pilot from rollout_step r
+   where proposal_id = any($1) and revision = (select max(revision) from rollout_step x where x.proposal_id = r.proposal_id) order by position`,
 );
 
 /** The rollout that people have approved so far. Without one, everyone gets the change at once. */

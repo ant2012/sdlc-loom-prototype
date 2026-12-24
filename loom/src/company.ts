@@ -4,7 +4,7 @@ import { LoomError, rows, type Tx } from './db.ts';
 import { Editor, Graph, PAGE, type Page, type Item, type ItemKind, type LinkKind } from './graph.ts';
 import { readNeeds } from './needs.ts';
 import { delegationsAbout } from './people.ts';
-import { coverageOf, currentContents, messagesAbout, scenariosLinkedTo, type Coverage } from './scenarios.ts';
+import { coverageOf, currentContents, messagesAbout, scenariosLinkedTo, withTalkInside, type Conversations, type Coverage } from './scenarios.ts';
 import { readDecision } from './watch.ts';
 
 type Named = { name: string; description?: string };
@@ -172,7 +172,7 @@ export async function correctItem(
   return readItem(tx, item.id);
 }
 
-export type ItemRow = ReturnType<typeof showItem> & { coverage?: Coverage };
+export type ItemRow = ReturnType<typeof showItem> & { coverage?: Coverage; conversations?: Conversations };
 
 /** Names count more than descriptions, and the start of a name most. */
 export async function findItems(tx: Tx, filter: { kind?: ItemKind; words?: string; skip?: number }): Promise<Page<ItemRow>> {
@@ -194,7 +194,7 @@ export async function findItems(tx: Tx, filter: { kind?: ItemKind; words?: strin
   const skip = filter.skip ?? 0;
   const page = list.slice(skip, skip + PAGE);
   const coverage = await coverageOf(tx, graph, page);
-  return { total: list.length, found: page.map((i) => ({ ...showItem(graph, i), ...(coverage.has(i.id) && { coverage: coverage.get(i.id) }) })) };
+  return { total: list.length, found: await withTalkInside(tx, graph, page.map((i) => ({ ...showItem(graph, i), ...(coverage.has(i.id) && { coverage: coverage.get(i.id) }) }))) };
 }
 
 const showItem = (graph: Graph, i: Item) => ({

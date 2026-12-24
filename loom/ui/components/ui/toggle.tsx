@@ -12,6 +12,9 @@ const toggleVariants = cva(
       variant: {
         default: "bg-transparent",
         outline: "border border-input bg-transparent hover:bg-muted",
+        // Loom's own: looks like tabs, and is a choice for screen readers.
+        segment:
+          "h-full! min-w-0 rounded-md! border border-transparent px-2.5! text-muted-foreground hover:bg-transparent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm dark:data-[state=on]:border-input dark:data-[state=on]:bg-input/30",
       },
       size: {
         default:

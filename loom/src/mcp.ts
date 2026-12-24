@@ -90,8 +90,8 @@ export function buildServer(pool: pg.Pool, actor: Actor) {
   look('find_items', 'Find people, teams, products, processes, systems, modules, and other items. For products, processes, systems, and modules it shows how many scenarios describe them.', {
     kind: z.enum(itemKinds).optional(), words: optional('All of these words appear in the name or description'), skip,
   }, company.findItems);
-  look('find_scenarios', `Find scenarios. With words, the ${BEST} best matches come first: name a process or module as well to narrow it down. Use it before drafting, to avoid describing a behavior twice.`, {
-    words: optional('Any words about the situation or outcome'), process: ref('process').optional(), product: ref('product').optional(),
+  look('find_scenarios', `Find scenarios. With words, the ${BEST} best matches come first: name a process or module as well to narrow it down. Use it before drafting, to avoid describing a behavior twice. With the state "proposed", there is a line for each version in an open proposal, also of scenarios that are in effect.`, {
+    words: optional('Any words about the situation or outcome, or an ID'), process: ref('process').optional(), product: ref('product').optional(),
     module: ref('module').optional(), state: z.enum(['proposed', 'agreed', 'in_effect', 'retired', 'withdrawn']).optional(),
     team: ref('team that delivers or carries it out').optional(),
     looks_wrong: z.boolean().optional().describe('True for only those with a statement that looks wrong'), skip,
@@ -340,17 +340,17 @@ Evidence belongs to a version, so it has to be renewed for every scenario that y
     title: text('The need in a few words'), stakeholder: ref('person or team who needs it, or who records it for customers'),
     words: text('What they said'), why: text('Why they need it'), about: ref('process, product, or scenario it concerns').optional(),
   }, needs.recordNeed);
-  change('relate_need', 'Say that a user need asks for the same as another one, or contradicts another need or a scenario.', {
-    need: ref('user need'), other: ref('other user need, or scenario'), kind: z.enum(['similar', 'contradicts']), why: text('Why'),
-  }, needs.relateNeed);
-  change('ask_question', 'Ask about any item. An open question about a scenario or its proposal holds up the agreement.', {
-    about: ref('item'), question: text('The question'), to: ref('person or team who should answer').optional(),
+  change('relate_need', 'Say that a user need asks for the same as another one, contradicts another need or a scenario, or is answered by a proposal that is not agreed yet.', {
+    need: ref('user need'), other: ref('other user need, scenario, or proposal'), kind: z.enum(['similar', 'contradicts', 'answered_by']), why: text('Why'),
+  }, (tx, event, i) => needs.relateNeed(tx, event, actor, i));
+  change('ask_question', 'Ask about any item. An open question about a scenario holds up every proposal for it. With a proposal, the question is about the scenario as this proposal would change it, and holds up only this one.', {
+    about: ref('item'), proposal: ref('proposal whose version of the scenario you mean').optional(), question: text('The question'), to: ref('person or team who should answer').optional(),
   }, talk.askQuestion);
   change('answer_question', 'Answer an open question. It stays open until a person closes it, or a revised scenario settles it.', {
     question: z.int().describe('Number of the question'), answer: text('The answer'),
   }, talk.answerQuestion);
   change('give_opinion', 'Say what you think of a proposal, for example whether to approve it. It does not count as approval.', {
-    proposal: ref('proposal'), opinion: text('The opinion and its reasons'),
+    proposal: ref('proposal'), scenario: ref('scenario in it, if the opinion is about this one only').optional(), opinion: text('The opinion and its reasons'),
   }, talk.giveOpinion);
 
   return server;

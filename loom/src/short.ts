@@ -5,7 +5,7 @@ import type { ScenarioRow } from './scenarios.ts';
 export const BEST = 10;
 
 export const shortRow = (s: ScenarioRow) => ({
-  id: s.id, title: s.title, state: s.state, version: s.version ?? undefined, processes: s.processes.map((p) => p.id).join(', ') || undefined,
+  id: s.id, title: s.title, state: s.state, version: s.version ?? undefined, proposal: s.proposal?.id, processes: s.processes.map((p) => p.id).join(', ') || undefined,
   evidence_level: s.evidence_level, open_questions: s.open_questions || undefined,
   looks_wrong: s.looks_wrong && [...new Set(s.looks_wrong.map((w) => w.statement))].join(', '),
 });

@@ -1,5 +1,5 @@
 // Contracts: the versions of what modules promise each other, who uses which, and changes to them.
-import { LoomError, refusedForAgents, row, rows, type Actor, type Tx } from './db.ts';
+import { LoomError, refusedForAgents, row, rows, rowsOf, type Actor, type Tx } from './db.ts';
 import { Graph, unique } from './graph.ts';
 import { agreeWhereReady, loadProposal, openForEditing, revise, summary, type Approvers } from './proposals.ts';
 import { currentContents, scenariosLinkedTo } from './scenarios.ts';
@@ -17,7 +17,7 @@ const usersOf = async (tx: Tx, graph: Graph, contract: string) => unique([
 ]);
 
 export async function changesIn(tx: Tx, proposal: string): Promise<ContractChange[]> {
-  const changes = await rows(tx, 'select * from contract_change where proposal_id = $1 and dropped_event is null order by id', [proposal]);
+  const changes = await rowsOf(tx, 'proposal_id', [proposal], 'select * from contract_change where proposal_id = any($1) and dropped_event is null order by id');
   if (!changes.length) return [];
   const graph = await Graph.load(tx);
   const result: ContractChange[] = [];

@@ -45,6 +45,7 @@ const gets: Record<string, Get> = {
   '/proposals/:id': (tx, id) => proposals.readProposal(tx, id),
   '/points': (tx, _id, q) => watch.listPoints(tx, { concerns: q.concerns, kind: q.kind, skip: skip(q) }),
   '/needs': (tx, _id, q) => needs.listNeeds(tx, { state: q.state, concerns: q.concerns, skip: skip(q) }),
+  '/decisions': (tx, _id, q) => watch.listDecisions(tx, { skip: skip(q) }),
   '/tickets': (tx, _id, q) => work.listTickets(tx, { state: q.state, skip: skip(q) }),
   '/attention/:id': (tx, id) => talk.attention(tx, id),
 };
@@ -82,8 +83,8 @@ const posts: Record<string, Post> = {
   '/conflicts/:id/close': post('conflict', z.strictObject({ note: text }), closeConflict),
   '/tickets/:id/no-scenario': post('ticket', z.strictObject({ reason: text }), work.workWithoutScenario),
   '/notifications/:id/seen': post('notification', none, (tx, _event, actor, i) => people.markSeen(tx, actor, i.notification)),
-  '/proposals/:id/opinions': post('proposal', z.strictObject({ opinion: text }), (tx, event, _actor, i) => talk.giveOpinion(tx, event, i)),
-  '/items/:id/questions': post('about', z.strictObject({ question: text, to: text.optional() }), (tx, event, _actor, i) => talk.askQuestion(tx, event, i)),
+  '/proposals/:id/opinions': post('proposal', z.strictObject({ opinion: text, scenario: text.optional() }), (tx, event, _actor, i) => talk.giveOpinion(tx, event, i)),
+  '/items/:id/questions': post('about', z.strictObject({ question: text, to: text.optional(), proposal: text.optional() }), (tx, event, _actor, i) => talk.askQuestion(tx, event, i)),
   '/marks/:id/close': post('mark', z.strictObject({ note: text }), closeMark),
   '/questions/:id/answers': post('question', z.strictObject({ answer: text }), (tx, event, _actor, i) => talk.answerQuestion(tx, event, i)),
   '/questions/:id/close': post('question', z.strictObject({

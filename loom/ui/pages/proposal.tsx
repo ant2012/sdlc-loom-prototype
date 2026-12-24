@@ -1,11 +1,13 @@
 import { useContext, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
+import { Item, ItemContent, ItemMedia } from '@/components/ui/item';
 import { Progress } from '@/components/ui/progress';
-import { linkTo, many, Me, useApi, useKept, usePages, useSettled } from '@/lib/api';
+import { linkTo, many, Me, useApi, useKept, usePages, useSettled, versionOf } from '@/lib/api';
 import { Bars, Known, Steps } from '@/charts';
 import { StepsView } from '@/flow';
-import { Action, Box, Buttons, Choice, Dot, Fact, Filters, First, Fold, Loaded, More, Page, Pages, Person, Quiet, Quote, Ref, Refs, Row, Rows, SearchBox, Section, State } from '@/parts';
-import { Checked, Delivery, Difference, Messages, Statements, Tickets } from './scenario';
+import { Action, Box, Buttons, Choice, Fact, Filters, First, Fold, Loaded, More, Note, Page, Pages, Person, Quiet, Quote, Ref, Refs, Row, Rows, SearchBox, Section, State, Linked } from '@/parts';
+import { Messages, Talk, ToConversations } from '@/talk';
+import { Checked, Delivery, Difference, Statements, Tickets } from './scenario';
 
 const live = (p: any) => ['draft', 'open'].includes(p.state);
 const kinds: Record<string, string> = { change: 'change', existing: 'existing behavior', rollout: 'rollout' };
@@ -33,6 +35,7 @@ export function Proposals() {
           <><Quiet>{many(from.total, 'proposal')}</Quiet><Rows>{list.map((p) => (
             <Row key={p.id} to={linkTo(p.id)} title={p.name} note={`${p.id}, ${kinds[p.kind]}${p.kind !== 'rollout' ? `, ${many(p.scenarios.length, 'scenario')}` : ''}, by ${p.by}`}
               tags={<>
+                <Talk about={p} />
                 {live(p) && p.cannot_tell > 0 && <Badge variant="warn">{p.cannot_tell} cannot tell</Badge>}
                 {live(p) && p.in_the_way > 0 && <Badge variant="bad">{p.in_the_way} in the way</Badge>}
                 {p.state === 'open' ? <Steps n={p.approvals_needed - p.approvals_missing.length} of={p.approvals_needed} /> : <State value={p.state} />}</>} />))}</Rows></>
@@ -51,15 +54,15 @@ export function Proposal({ id }: { id: string }) {
   const done = from.reload;
   return (
     <Loaded from={from}>{(p) => {
-      // What the impact section shows is not repeated among the other problems.
+      // What the impact section and the conversations show is not repeated among the other problems.
       const impacted = p.impact.map((i: any) => i.scenario.id);
-      const problems = p.problems.filter((x: any) => !x.question && !impacted.includes(x.about));
+      const problems = p.problems.filter((x: any) => !p.messages.some((m: any) => m.id === x.question) && !impacted.includes(x.about));
       const waits = p.scenarios.some((s: any) => (s.action === 'retire' ? s.now : ['agreed', 'overtaken', 'switched_off'].includes(s.proposed.state)));
       const mine = p.approvals.find((a: any) => a.person.id === me);
       return (
         <Page path={[<a href="#/proposals">Proposals</a>, p.id]} title={p.name} decides
-          tags={<><State value={p.state} /><Badge variant="quiet">{kinds[p.kind]}</Badge><span className="text-muted-foreground">revision {p.revision}, by {p.by}</span></>}
-          lead={<div className="grid gap-2"><p>{p.why}</p>
+          tags={<><State value={p.state} /><Badge variant="quiet">{kinds[p.kind]}</Badge><span className="text-muted-foreground">revision {p.revision}, by {p.by}</span><ToConversations list={p.messages} /></>}
+          lead={<div className="grid gap-2"><p><Linked>{p.why}</Linked></p>
             {p.goes_beyond_the_rollout_of && <Said label="Goes beyond the rollout of"><Ref to={p.goes_beyond_the_rollout_of} /></Said>}
             {p.batch && <Said label="Together:">its scenarios are switched on at the same time.</Said>}
             {p.rejected_alternatives && <Said label="Rejected:">{p.rejected_alternatives}</Said>}
@@ -68,8 +71,8 @@ export function Proposal({ id }: { id: string }) {
           aside={<Decide p={p} mine={mine} waits={waits} done={done} />}>
           {problems.length > 0 && <Section title="To sort out" count={problems.length}>
             <Rows>{problems.map((x: any, i: number) => (
-              <Row key={i}><p className="text-[15px]"><Dot tone={x.holds_up_the_proposal ? 'bad' : undefined} />{x.text}</p>
-                <Quiet>{x.about}{x.holds_up_the_proposal ? ', holds up the proposal' : ', worth a look'}</Quiet>
+              <Row key={i} tags={<Badge variant={x.holds_up_the_proposal ? 'bad' : 'quiet'}>{x.holds_up_the_proposal ? 'in the way' : 'worth a look'}</Badge>}><p className="text-[15px]">{x.text}</p>
+                <Quiet>{x.about}</Quiet>
                 {x.can_be_set_aside && mine && p.state === 'open' && <Buttons>{x.other
                   ? <Action label="Not a real overlap" about={x.text} path={`/proposals/${id}/no-overlap`} body={{ scenario: x.about, other: x.other }} reason="reason" required done={done} />
                   : <Action label="Not a real problem" about={x.text} path={`/proposals/${id}/set-aside`} body={{ scenario: x.about, point: x.point }} reason="reason" required done={done} />}</Buttons>}</Row>
@@ -86,7 +89,7 @@ export function Proposal({ id }: { id: string }) {
                 {s.reason && <p>{s.reason}</p>}
                 {s.proposed && s.now ? <Difference now={s.now} proposed={s.proposed} /> : <><p className="text-[15px] text-muted-foreground">{(s.proposed ?? s.now)?.situation}</p>{s.proposed?.steps && <div className="border-b pb-5"><StepsView s={s.proposed} of={s.id} /></div>}<Statements list={(s.proposed ?? s.now)?.statements ?? []} of={s.id} /></>}
                 <Checked list={s.proposed?.checked} />
-                <p><Ref plain to={{ id: s.id, name: `Open ${s.id}` }} /></p>
+                <p><a href={['draft', 'open'].includes(p.state) && s.proposed && s.now ? versionOf(s.id, p.id) : linkTo(s.id)} className="text-link underline-offset-4 hover:underline">Open {s.id}</a></p>
               </Fold>
             );
           })}</div></Section>}
@@ -100,10 +103,10 @@ export function Proposal({ id }: { id: string }) {
 }
 
 const Approval = ({ a, p, done }: { a: any; p: any; done: () => void }) => (
-  <li className="flex gap-2.5"><Person name={a.person.name} state={a.answer} /><div className="grid min-w-0 gap-1"><Ref plain to={a.person} />
+  <Item asChild size="xs" className="items-start p-0"><li><ItemMedia><Person name={a.person.name} state={a.answer} /></ItemMedia><ItemContent><Ref plain to={a.person} />
     {a.reason && <Quiet>“{a.reason}”</Quiet>}
     <More label="Why they are asked"><ul className="grid gap-1 text-muted-foreground">{a.because.map((b: string) => <li key={b}>{b}</li>)}</ul></More>
-    {p.state === 'open' && a.because.some((b: string) => b.startsWith('was asked by')) && <Action label="Stop asking" path={`/proposals/${p.id}/stop-asking`} body={{ person: a.person.id, what: 'approval' }} done={done} />}</div></li>
+    {p.state === 'open' && a.because.some((b: string) => b.startsWith('was asked by')) && <Action label="Stop asking" path={`/proposals/${p.id}/stop-asking`} body={{ person: a.person.id, what: 'approval' }} done={done} />}</ItemContent></li></Item>
 );
 
 function Decide({ p, mine, waits, done }: { p: any; mine: any; waits: boolean; done: () => void }) {
@@ -115,7 +118,7 @@ function Decide({ p, mine, waits, done }: { p: any; mine: any; waits: boolean; d
     <Box className="[&>div]:gap-4">
       <div className="grid gap-2.5"><h2 className="font-mono text-sm font-semibold">{p.state === 'open' ? `${given} of ${p.approvals.length} approved` : p.state === 'draft' ? 'Not submitted yet' : p.state === 'agreed' ? 'Agreed' : 'Withdrawn'}</h2>
         <Progress aria-label="Approved" value={(given / Math.max(p.approvals.length, 1)) * 100} /></div>
-      {stops > 0 && <p className="text-bad-foreground">{many(stops, 'thing')} in the way. It cannot be agreed until {stops > 1 ? 'they are' : 'it is'} sorted out.</p>}
+      {stops > 0 && <Note tone="bad" title={`${many(stops, 'thing')} in the way`}>It cannot be agreed until {stops > 1 ? 'they are' : 'it is'} sorted out.</Note>}
       {p.state === 'open' && (
         <>
           <p>{mine ? { missing: 'Your approval is needed.', approved: 'You approved this revision.', objected: 'You object, which holds up the proposal.' }[mine.answer as string] : 'Your approval is not needed.'}</p>

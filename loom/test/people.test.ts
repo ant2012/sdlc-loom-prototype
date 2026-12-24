@@ -119,6 +119,18 @@ test('a need is unanswered until something happens to it, and all owners have to
   assert.equal(await state(two.need), 'answered_by_scenario');
 });
 
+test('a need recorded after its proposal can be linked to it until the proposal is agreed', async () => {
+  const { need } = await agent('record_user_need', { title: 'See the refund', stakeholder: 'Warehouse', words: 'We do not see it.', why: 'Calls.', about: 'Returns' });
+  const { proposal } = await agent('start_proposal', { title: 'Show refunds', kind: 'change', why: 'Fewer calls.' });
+  const link = { need, other: proposal, kind: 'answered_by', why: 'It shows them.' };
+  await agent('relate_need', link);
+  await agent('relate_need', link);
+  assert.deepEqual((await read(proposal)).answers_needs.map((n: any) => n.id), [need]);
+  await agent('withdraw_proposal', { proposal, reason: 'Test' });
+  await assert.rejects(agent('relate_need', link), /is withdrawn/);
+  assert.equal((await agent('list_needs')).found.find((n: any) => n.id === need).state, 'unanswered');
+});
+
 test('a contract change needs the leads of affected modules, until they confirm that they are not', async () => {
   await agent('describe_systems', { systems: [{ name: 'Shop', modules: [{ name: 'Payments', exposes: [{ name: 'Refund API' }] }, { name: 'Stock', uses: ['Refund API'] }] }] });
   await agent('describe_contract', { contract: 'Refund API', versions: [{ name: 'v1', promise: 'Refunds one item.', used_by: ['Stock'] }] });

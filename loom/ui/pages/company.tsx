@@ -2,6 +2,7 @@
 import { useContext, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -11,7 +12,8 @@ import { ItemFacts } from './more';
 import { numbers } from '@/charts';
 import { ProcessMap } from '@/flow';
 import { Overview } from './overview';
-import { Messages, ScenarioRows } from './scenario';
+import { Messages, Talk } from '@/talk';
+import { ScenarioRows } from './scenario';
 
 const views: [string, string][] = [['overview', 'Overview'], ['business', 'Business'], ['systems', 'Systems'], ['people', 'Teams and people'], ['gaps', 'Nobody responsible']];
 
@@ -33,7 +35,7 @@ export function Company() {
 
 const Found = ({ typed }: { typed: string }) => (
   <Pages from={usePages(`/items?${new URLSearchParams({ words: typed })}`)} none="Nothing has this name.">{(list) => (
-    <Rows>{list.map((i) => <Row key={i.id} to={linkTo(i.id)} title={i.name} note={`${i.kind} ${i.id}`} tags={<Covered c={i.coverage} />} />)}</Rows>
+    <Rows>{list.map((i) => <Row key={i.id} to={linkTo(i.id)} title={i.name} note={`${i.kind} ${i.id}`} tags={<><Talk about={i} inside={!!i.coverage || i.kind === 'domain'} /><Covered c={i.coverage} /></>} />)}</Rows>
   )}</Pages>
 );
 
@@ -61,11 +63,12 @@ function Branch({ b }: { b: any }) {
   return (
     <Collapsible asChild open={open} onOpenChange={setOpen}><li>
       <div className="flex min-h-9 flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg px-1 py-1 pr-2.5 hover:bg-muted/60">
-        {b.can_open ? <CollapsibleTrigger aria-label={`${open ? 'Close' : 'Open'} ${b.name}`} className="group/b grid size-7 place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"><ChevronRight className="size-4 transition-transform group-data-[state=open]/b:rotate-90" /></CollapsibleTrigger> : <span className="w-7" />}
+        {b.can_open ? <CollapsibleTrigger asChild><Button variant="ghost" size="icon-sm" aria-label={`${open ? 'Close' : 'Open'} ${b.name}`} className="group/b text-muted-foreground"><ChevronRight className="transition-transform group-data-[state=open]/b:rotate-90" /></Button></CollapsibleTrigger> : <span className="w-7" />}
         <Ref plain to={b} className="text-[15px] text-foreground" />
         {b.kind !== 'scenario' && <span className="text-xs text-muted-foreground">{b.kind}</span>}
         {b.note && <Badge variant="quiet">{words(b.note)}</Badge>}
         {b.missing?.map((m: string) => <Badge key={m} variant="bad">{m}</Badge>)}
+        <Talk about={b} inside={b.can_open} />
         <Covered c={b.coverage} />
       </div>
       <CollapsibleContent className="ml-4.5 border-l pl-2 max-sm:ml-2 max-sm:pl-1">{open && <Branches path={`/tree?under=${b.id}`} />}</CollapsibleContent>

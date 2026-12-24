@@ -56,13 +56,14 @@ Loom is meant to stay quick for a large company. `npm run test:big` measures it 
 | List of scenarios, also by words | 6 s | 0.1 s |
 | One proposal | 10 s | 0.1 s |
 | My attention | 10 s | 0.4 s |
-| List of proposals | no answer within 20 s | 0.9 s |
+| List of proposals | no answer within 20 s | 0.1 s |
 | Everything Loom points out | not there yet | 0.3 s |
 | Numbers for the charts | not there yet | 0.3 s |
 | Approve | not measured | 0.1 s |
 
 Measured on 23 December 2026 on a laptop, for one user at a time. "Before" is from a similar company, without open proposals of its own.
 
+- **Open proposals are examined together.** A page can need dozens of them, and each has to be checked against other scenarios. What they need is loaded in one go, and only once for each page. With 64 open proposals that all concern one person, their attention page went from 1.8 s and 2,600 queries to 0.1 s and 64. The company in the speed test had not shown this, because its proposals are spread over many people.
 - **Only items and links are read whole.** Scenarios are read when a page needs them.
 - **Lists come in pages,** with the total. This holds for agents as well, so an answer never floods them.
 - **Text to search is stored with its index.** Overlaps are found through it, not by comparing every pair. This check is most of the time a list of proposals takes.
@@ -72,7 +73,7 @@ The UI follows the same idea:
 
 | Need | Answer |
 | --- | --- |
-| See the whole at a glance | An overview of the company: how much is described, how it is known, and where things look wrong |
+| See the whole at a glance | An overview of the company: what is described and how it is known, proposals, decisions, needs, what Loom points out, open questions, and known gaps. Each number opens the list behind it |
 | See what exists | The company as a tree. Branches load when they are opened, and every item is in it once |
 | Find something | Search by name or ID from every page |
 | See only what matters | "Concern me" on scenarios, proposals, needs, and what Loom points out, and a page for my teams |
@@ -83,7 +84,11 @@ What waits for someone, proposals, and search results stay flat lists: there, ur
 How it is made:
 
 - **React with [shadcn/ui](https://ui.shadcn.com) on Tailwind.** Its components are copied into [ui/components/ui](../loom/ui/components/ui) and belong to us: menus, dialogs, search, and charts come ready for keyboards and screen readers. [parts.tsx](../loom/ui/parts.tsx) builds what every page shares from them, and [ui/pages](../loom/ui/pages) has the pages. `shadcn.css` is a copy too, so the tool that adds components is not a dependency. To add one, run `npx shadcn@4 add <name>` in `loom`.
+- **Nothing is made by hand that shadcn/ui has.** Chats are its messages and bubbles, notices are alerts, bars are progress bars or charts, and what opens is an accordion or a trace. The variants that Loom adds, such as the colors of a state, are in the copied components and marked as Loom's own. Made here are only the layout of a page, the text of statements, the steps of a scenario, and the Mermaid diagrams.
+- **A choice between a few looks like tabs, but is a toggle group.** It filters or switches what is shown and has no panels, so tabs would tell screen readers something wrong.
 - **The theme is [Darkmatter](https://tweakcn.com/editor/theme?theme=darkmatter)** with the fonts Geist and Geist Mono, light or dark. All colors are at the top of [style.css](../loom/ui/style.css). Links on white are darker than in the theme, because its orange is hard to read there. Text to read is in Geist, not in the monospaced font of the theme. Charts use its two colors: orange is what looks wrong, teal is what was seen running or approved, and gray is the rest.
+- **A scenario can be read as it is or as proposed.** Its page switches between the version that counts now and the one each open proposal would make of it. A scenario opened from a proposal shows the proposed one. The address names the proposal, as in `#/scenarios/SC-142/PP-248`, so either version can be sent to someone. A proposed version says that it does not count yet, and can be discussed on its own. In the list of scenarios, the state "proposed" shows every version in an open proposal, so a scenario with two of them is there twice.
+- **Questions and opinions look like a chat.** Each question is a conversation with its answers, and an answer is written right below it. What the reader wrote stands on the right. A scenario and each of its proposed versions have conversations of their own. An open question about a version holds up only its proposal, and one about the scenario itself holds up all of them. When a proposal is agreed, its conversations stay with the version that then counts. Closed conversations stay visible with their result, because they explain why something was decided. Every list of items counts the conversations of each one, highlighted while a question is open. In the trees and the search of the company, a branch counts everything inside it as well, so an open question can be followed down to its scenario.
 - **Charts stand beside the lists.** Each page shows the numbers that help on that page, such as whom the proposals wait for, or which of a team's processes look most wrong. They count what is described. No chart shows a share of everything, because nobody knows how much is missing.
 - **Diagrams are drawn from the steps.** [flow.tsx](../loom/ui/flow.tsx) has three. They add to the text and never replace it, because people approve the text.
   - A process shows which scenario leads to which. A way back to an earlier one is a small box, so the normal way always runs down.

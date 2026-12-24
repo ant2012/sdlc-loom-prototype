@@ -6,7 +6,7 @@ import { openPool } from './db.ts';
 const sql = (name: string) => readFile(new URL(`../db/${name}.sql`, import.meta.url), 'utf8');
 
 /** Each can be run again, and adds only what is missing. */
-const parts = ['search', 'marks', 'people', 'delivery', 'contracts', 'work', 'history', 'checks', 'steps'];
+const parts = ['search', 'marks', 'people', 'delivery', 'contracts', 'work', 'history', 'checks', 'steps', 'talk'];
 
 /** Adds what a database made by an earlier version lacks. */
 export const upgrade = async (pool: pg.Pool) => {

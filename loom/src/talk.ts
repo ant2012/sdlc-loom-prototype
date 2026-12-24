@@ -1,21 +1,35 @@
-import { LoomError, refusedForAgents, row, rows, type Actor, type Tx } from './db.ts';
-import { Graph, PAGE, unique } from './graph.ts';
+import { LoomError, refusedForAgents, row, rows, together, type Actor, type Tx } from './db.ts';
+import { Graph, PAGE, unique, type Item } from './graph.ts';
 import { readNeeds } from './needs.ts';
 import { notify, readNotifications } from './people.ts';
 import { agreeWhereReady, examine, loadProposal, openProposalsNear } from './proposals.ts';
-import { coverageOf, currentContents, evidenceLevels, openQuestions, scenariosLinkedTo, who, type EvidenceLevel } from './scenarios.ts';
+import { coverageOf, currentContents, evidenceLevels, openQuestions, scenariosLinkedTo, who, withTalk, type EvidenceLevel } from './scenarios.ts';
 import { listPoints } from './watch.ts';
 
-export async function askQuestion(tx: Tx, event: number, input: { about: string; question: string; to?: string }) {
+/** The proposal whose version of a scenario is meant. A scenario that is only proposed has no other version to talk about. */
+async function versionAsked(tx: Tx, graph: Graph, about: Item, ref?: string): Promise<string | null> {
+  if (about.kind !== 'scenario') {
+    if (ref) throw new LoomError('Name a proposal only together with one of its scenarios.');
+    return null;
+  }
+  if (!ref) return (await row<{ proposal_id: string }>(tx, "select proposal_id from scenario_now where scenario_id = $1 and state = 'proposed'", [about.id]))?.proposal_id ?? null;
+  const { id } = graph.find(ref, 'proposal');
+  const there = await row(tx, "select id from version_now where scenario_id = $1 and proposal_id = $2 and state not in ('withdrawn', 'revised') limit 1", [about.id, id]);
+  if (!there) throw new LoomError(`${id} has no version of ${about.id}.`);
+  return id;
+}
+
+export async function askQuestion(tx: Tx, event: number, input: { about: string; question: string; to?: string; proposal?: string }) {
   const graph = await Graph.load(tx);
   const about = graph.find(input.about);
+  const version = await versionAsked(tx, graph, about, input.proposal);
   const to = input.to ? graph.find(input.to, 'person', 'team').id : null;
   const added = await row(
-    tx, "insert into message (about, kind, body, asked_to, event_id) values ($1, 'question', $2, $3, $4) returning id",
-    [about.id, input.question, to, event],
+    tx, "insert into message (about, proposal_id, kind, body, asked_to, event_id) values ($1, $2, 'question', $3, $4, $5) returning id",
+    [about.id, version, input.question, to, event],
   );
   if (to) await notify(tx, event, graph.peopleOf(to), about.id, `You were asked: ${input.question}`);
-  return { question: added!.id, about: about.id };
+  return { question: added!.id, about: about.id, ...(version && { proposal: version }) };
 }
 
 async function questionById(tx: Tx, id: number) {
@@ -26,8 +40,8 @@ async function questionById(tx: Tx, id: number) {
 
 export async function answerQuestion(tx: Tx, event: number, input: { question: number; answer: string }) {
   const question = await questionById(tx, input.question);
-  await tx.query("insert into message (about, kind, body, reply_to, event_id) values ($1, 'answer', $2, $3, $4)", [
-    question.about, input.answer, question.id, event,
+  await tx.query("insert into message (about, proposal_id, kind, body, reply_to, event_id) values ($1, $2, 'answer', $3, $4, $5)", [
+    question.about, question.proposal_id, input.answer, question.id, event,
   ]);
   return { question: question.id, still_open: true };
 }
@@ -42,10 +56,13 @@ export async function closeQuestion(
   return { question: question.id, closed: input.how };
 }
 
-export async function giveOpinion(tx: Tx, event: number, input: { proposal: string; opinion: string }) {
-  const { id } = (await Graph.load(tx)).find(input.proposal, 'proposal');
-  await tx.query("insert into message (about, kind, body, event_id) values ($1, 'opinion', $2, $3)", [id, input.opinion, event]);
-  return { proposal: id };
+export async function giveOpinion(tx: Tx, event: number, input: { proposal: string; opinion: string; scenario?: string }) {
+  const graph = await Graph.load(tx);
+  const { id } = graph.find(input.proposal, 'proposal');
+  const scenario = input.scenario && graph.find(input.scenario, 'scenario');
+  if (scenario) await versionAsked(tx, graph, scenario, id);
+  await tx.query("insert into message (about, proposal_id, kind, body, event_id) values ($1, $2, 'opinion', $3, $4)", [scenario ? scenario.id : id, scenario ? id : null, input.opinion, event]);
+  return { proposal: id, ...(scenario && { scenario: scenario.id }) };
 }
 
 export async function overview(tx: Tx, actor?: Actor) {
@@ -90,7 +107,7 @@ export async function listQuestions(tx: Tx, filter: { skip?: number }) {
   return {
     total: all.length,
     found: all.slice(filter.skip ?? 0, (filter.skip ?? 0) + PAGE).map((q) => (
-      { id: q.id, about: graph.brief(q.about), question: q.body, by: who(graph, q), ...(q.asked_to && { asked_to: graph.brief(q.asked_to) }) })),
+      { id: q.id, about: graph.brief(q.about), ...(q.proposal_id && { proposal: graph.brief(q.proposal_id) }), question: q.body, by: who(graph, q), ...(q.asked_to && { asked_to: graph.brief(q.asked_to) }) })),
   };
 }
 
@@ -119,9 +136,11 @@ export async function attention(tx: Tx, ref: string) {
 
   const asked = new Set((await rows(tx, "select proposal_id from request where person_id = any($1) and what = 'opinion' and ended_event is null", [people])).map((r) => r.proposal_id));
   const to_approve = [], to_confirm = [], opinions = [], objections = [], for_information = [];
-  for (const id of await openProposalsNear(tx, graph, me.id)) {
+  const examined = await together(tx, await openProposalsNear(tx, graph, me.id), async (id) => {
     const proposal = await loadProposal(tx, graph, id);
-    const seen = await examine(tx, graph, proposal);
+    return { id, proposal, seen: await examine(tx, graph, proposal) };
+  });
+  for (const { id, proposal, seen } of examined) {
     const line = { ...graph.brief(id), by: who(graph, proposal), in_the_way: seen.problems.filter((p) => p.holds_up_the_proposal).length };
     if (seen.approvals.some((a) => people.includes(a.person.id) && a.answer === 'missing')) to_approve.push(line);
     else if (asked.has(id)) opinions.push(line);
@@ -150,10 +169,10 @@ export async function attention(tx: Tx, ref: string) {
   return {
     for: graph.brief(me.id),
     teams: teams.map((t) => graph.brief(t)),
-    to_approve, to_confirm, asked_for_an_opinion: opinions, objections,
+    to_approve: await withTalk(tx, to_approve), to_confirm, asked_for_an_opinion: await withTalk(tx, opinions), objections,
     pointed_out: await listPoints(tx, { concerns: me.id }),
     notifications: me.kind === 'person' ? await readNotifications(tx, me.id) : [],
-    questions: questions.map((q) => ({ id: q.id, about: graph.brief(q.about), question: q.body, by: who(graph, q) })),
+    questions: questions.map((q) => ({ id: q.id, about: graph.brief(q.about), ...(q.proposal_id && { proposal: graph.brief(q.proposal_id) }), question: q.body, by: who(graph, q) })),
     teams_without_lead: teams.filter((t) => !graph.to(t, 'leads').length).map((t) => graph.brief(t)),
     for_information,
   };

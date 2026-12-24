@@ -1,7 +1,7 @@
 // Numbers for the charts. They say what is described and how it is known, never how complete it is: nobody can know that.
 import { rows, row, type Tx } from './db.ts';
 import { Graph, PAGE, type Item } from './graph.ts';
-import { openQuestions } from './scenarios.ts';
+import { talkedAbout } from './scenarios.ts';
 
 /** What the latest look at each statement showed. "Seen" means at least once: later versions of the software may need another look. */
 const statements = `
@@ -21,6 +21,9 @@ const statements = `
     from live join version_statement vs on vs.version_id = live.id
     left join proof p on p.statement_id = vs.statement_id
     left join wrong w on w.version_id = live.id and w.statement_id = vs.statement_id)`;
+
+/** What a company consists of, in the order it is shown. */
+const described = ['product', 'domain', 'process', 'system', 'module', 'contract', 'team', 'person'];
 
 /** The processes, modules, and teams whose scenarios count for an item. */
 function partsOf(graph: Graph, { id, kind }: Item): string[] {
@@ -56,7 +59,16 @@ export async function summary(tx: Tx, about?: string) {
   if (item) return { ...result, processes: list };
   const { waiting } = (await row<{ waiting: number }>(tx, "select count(*) as waiting from scenario_now where state = 'proposed'"))!;
   const { gaps } = (await row<{ gaps: number }>(tx, 'select count(*) as gaps from uncovered_part'))!;
+  const byState = async (table: 'proposal' | 'ticket') => Object.fromEntries(
+    (await rows<{ state: string; n: number }>(tx, `select state, count(*) as n from ${table} group by 1 order by 1`)).map((r) => [r.state, r.n]),
+  );
+  const talks = await talkedAbout(tx);
+  const sum = (key: 'all' | 'open') => talks.reduce((n, t) => n + t[key], 0);
+  const { decisions } = (await row<{ decisions: number }>(tx, 'select count(*) as decisions from decision'))!;
+  const kinds = await rows<{ kind: string; n: number }>(tx, `select kind, count(*) as n from item where kind = any($1) group by 1`, [described]);
   return {
-    ...result, waiting_for_approval: waiting, open_questions: (await openQuestions(tx)).length, not_covered: gaps, processes: list,
+    ...result, waiting_for_approval: waiting, open_questions: sum('open'), not_covered: gaps, decisions,
+    proposals: await byState('proposal'), tickets: await byState('ticket'), conversations: { all: sum('all'), open: sum('open') },
+    company: Object.fromEntries(described.map((kind) => [kind, kinds.find((k) => k.kind === kind)?.n ?? 0])), processes: list,
   };
 }

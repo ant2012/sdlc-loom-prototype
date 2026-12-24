@@ -341,6 +341,7 @@ erDiagram
     item ||--o{ message : about
     item |o--o{ message : asked_to
     message |o--o{ message : reply_to
+    proposal |o--o{ message : proposal_id
     item ||--o{ notification : person_id
     item ||--o{ notification : about
     item ||--o{ point_dismissal : scenario_id
@@ -374,6 +375,7 @@ erDiagram
         text asked_to FK "optional"
         int8 reply_to FK "optional"
         int8 event_id FK
+        text proposal_id FK "optional"
     }
     question_closing {
         int8 question_id PK, FK
