@@ -17,7 +17,12 @@ export function openPool(url = databaseUrl) {
 }
 
 export async function rows<T = any>(tx: Tx, sql: string, values: unknown[] = []): Promise<T[]> {
-  return (await tx.query(sql, values)).rows;
+  const memory = memories.get(tx);
+  if (!memory) return (await tx.query(sql, values)).rows;
+  // One query at a time, also when several are asked for together.
+  const result = memory.last.then(() => tx.query(sql, values));
+  memory.last = result.catch(() => {});
+  return (await result).rows;
 }
 
 export async function row<T = any>(tx: Tx, sql: string, values: unknown[] = []): Promise<T | undefined> {
@@ -31,9 +36,67 @@ export async function each<T, R>(list: T[], fn: (item: T) => Promise<R>): Promis
   return results;
 }
 
+type Batch = { keys: Set<unknown>; loaded: Promise<Map<any, any>> };
+type Memory = { known: Map<string, Map<unknown, Batch['loaded']>>; waiting: Map<string, Batch>; last: Promise<unknown> };
+const memories = new WeakMap<Tx, Memory>();
+
 /** Reads from one consistent state of the database. */
 export async function read<T>(pool: pg.Pool, fn: (tx: Tx) => Promise<T>): Promise<T> {
-  return transaction(pool, 'begin isolation level repeatable read read only', fn);
+  return transaction(pool, 'begin isolation level repeatable read read only', async (tx) => {
+    memories.set(tx, { known: new Map(), waiting: new Map(), last: Promise.resolve() });
+    try {
+      return await fn(tx);
+    } finally {
+      memories.delete(tx);
+    }
+  });
+}
+
+/**
+ * Loads by key. While `read` runs, nothing can change, so each key is loaded only once, and keys that are asked for
+ * at the same moment are loaded together. During an action it always loads.
+ */
+export async function once<K, V>(tx: Tx, what: string, keys: K[], load: (keys: K[]) => Promise<Map<K, V>>): Promise<Map<K, V>> {
+  const memory = memories.get(tx);
+  if (!memory) return load(keys);
+  const known = memory.known.get(what) ?? new Map<unknown, Batch['loaded']>();
+  memory.known.set(what, known);
+  for (const key of keys) {
+    if (known.has(key)) continue;
+    let batch = memory.waiting.get(what);
+    if (!batch) {
+      const wanted = new Set<unknown>();
+      batch = { keys: wanted, loaded: new Promise((done, failed) => setImmediate(() => {
+        memory.waiting.delete(what);
+        load([...wanted] as K[]).then(done, failed);
+      })) };
+      memory.waiting.set(what, batch);
+    }
+    batch.keys.add(key);
+    known.set(key, batch.loaded);
+  }
+  const found = new Map<K, V>();
+  for (const key of keys) {
+    const value = (await known.get(key)!).get(key);
+    if (value !== undefined) found.set(key, value);
+  }
+  return found;
+}
+
+/** Rows whose `field` is one of the keys, `$1` in the query. They come key by key, and for one key in the order of the query. */
+export async function rowsOf<T = any>(tx: Tx, field: string, keys: unknown[], sql: string): Promise<T[]> {
+  const found = await once(tx, sql, [...new Set(keys)], async (some) => Map.groupBy(await rows<T>(tx, sql, [some]), (r: any) => r[field]));
+  return [...found.values()].flat();
+}
+
+/** Like Promise.all, for reading: what they all need is loaded together. It ends only when all have ended. */
+export async function together<T, R>(tx: Tx, list: T[], fn: (item: T) => Promise<R>): Promise<R[]> {
+  if (!memories.has(tx)) return each(list, fn);
+  const ended = await Promise.allSettled(list.map(fn));
+  return ended.map((e) => {
+    if (e.status === 'rejected') throw e.reason;
+    return e.value;
+  });
 }
 
 /**

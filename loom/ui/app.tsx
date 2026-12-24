@@ -3,8 +3,9 @@ import '@fontsource-variable/geist-mono/wght.css';
 import './style.css';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Building2, ChevronsUpDown, FileText, GitPullRequestArrow, Inbox, MessageSquareText, Monitor, Moon, Search, Sun, TriangleAlert, Users, type LucideIcon } from 'lucide-react';
+import { Building2, ChevronsUpDown, FileText, GitPullRequestArrow, Inbox, Info, MessageSquareText, Monitor, Moon, Search, Sun, TriangleAlert, Users, type LucideIcon } from 'lucide-react';
 import { ThemeProvider, useTheme } from 'next-themes';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { CommandGroup, CommandItem } from '@/components/ui/command';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -17,14 +18,21 @@ import { Finder, Mark, Person } from '@/parts';
 import { Attention, Teams, waiting } from '@/pages/attention';
 import { Company, Thing } from '@/pages/company';
 import { Needs, Points } from '@/pages/more';
-import { KnownGaps, Questions } from '@/pages/overview';
+import { Decisions, KnownGaps, Questions } from '@/pages/overview';
 import { Proposal, Proposals } from '@/pages/proposal';
 import { Scenario, Scenarios } from '@/pages/scenario';
 
 const useHash = () => {
   const [hash, set] = useState(location.hash);
   useEffect(() => {
-    const change = () => { set(location.hash); scrollTo(0, 0); };
+    const page = (hash: string) => hash.split('/').slice(0, 3).join('/');
+    let last = location.hash;
+    const change = () => {
+      // Another version of the same item stays where the reader is.
+      if (page(last) !== page(location.hash)) scrollTo(0, 0);
+      last = location.hash;
+      set(last);
+    };
     addEventListener('hashchange', change);
     return () => removeEventListener('hashchange', change);
   }, []);
@@ -63,11 +71,11 @@ function Menu({ page, count, name, choose }: { page: string; count: number; name
 
 /** Says what a visitor of the copy is looking at. */
 const Copied = ({ at }: { at: string }) => (
-  <p className="border-b bg-muted px-4 py-2 text-[13px] text-muted-foreground md:px-8">A read-only copy from {when(at)}. It describes <a className="text-link hover:underline" href="https://github.com/solidusio/solidus/tree/v3.2.0">Solidus 3.2.0</a>, mostly from reading its code. The company and its people are invented. <a className="text-link hover:underline" href="https://github.com/ant2012/sdlc-loom-prototype">About this prototype</a></p>
+  <Alert role="note" className="rounded-none border-0 border-b bg-muted px-4 md:px-8"><Info /><AlertDescription className="text-[13px] [&_a]:no-underline"><p>A read-only copy from {when(at)}. It describes <a className="text-link hover:underline" href="https://github.com/solidusio/solidus/tree/v3.2.0">Solidus 3.2.0</a>, mostly from reading its code. The company and its people are invented. <a className="text-link hover:underline" href="https://github.com/ant2012/sdlc-loom-prototype">About this prototype</a></p></AlertDescription></Alert>
 );
 
 function App({ copy }: { copy?: { at: string; person: string } }) {
-  const [page = '', id] = useHash();
+  const [page = '', id, version] = useHash();
   const [me, setMe] = useKept('loom-me', copy?.person ?? 'PE-1');
   const [choosing, setChoosing] = useState(false);
   const [searching, setSearching] = useState(false);
@@ -96,10 +104,10 @@ function App({ copy }: { copy?: { at: string; person: string } }) {
           </div>
           {copy && <Copied at={copy.at} />}
           <div key={`${page}/${id}/${me}`} className="mx-auto w-full max-w-6xl px-4 pt-8 pb-24 md:px-8">
-            {page === 'scenarios' ? (id && id !== 'looks-wrong' ? <Scenario id={id} /> : <Scenarios />)
+            {page === 'scenarios' ? (id && id !== 'looks-wrong' ? <Scenario id={id} proposal={version} /> : <Scenarios />)
               : page === 'proposals' ? (id ? <Proposal id={id} /> : <Proposals />)
                 : page === 'items' && id ? <Thing id={id} />
-                  : page === 'company' ? (id === 'questions' ? <Questions /> : id === 'known-gaps' ? <KnownGaps /> : <Company />) : page === 'teams' ? <Teams /> : page === 'needs' ? <Needs /> : page === 'points' ? <Points /> : <Attention />}
+                  : page === 'company' ? (id === 'questions' ? <Questions /> : id === 'known-gaps' ? <KnownGaps /> : id === 'decisions' ? <Decisions /> : <Company />) : page === 'teams' ? <Teams /> : page === 'needs' ? <Needs /> : page === 'points' ? <Points /> : <Attention />}
           </div>
         </SidebarInset>
       </SidebarProvider>

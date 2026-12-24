@@ -486,6 +486,89 @@ test('the numbers for a part count only its scenarios, and the lists behind the 
   assert.equal(questions.total, (await get('/summary')).open_questions);
   assert.ok(questions.found.some((q: any) => q.about.id === scenario));
   assert.equal((await get('/not-covered')).total, all.not_covered);
+
+  const now = await get('/summary');
+  const decisions = await get('/decisions');
+  assert.equal(decisions.total, now.decisions);
+  assert.ok(decisions.found.every((d: any) => d.id.startsWith('DE-') && d.proposal && d.decided_at));
+  assert.equal(now.proposals.open ?? 0, (await get('/proposals?state=live')).total - (now.proposals.draft ?? 0));
+  assert.equal(now.company.person, (await get('/items?kind=person')).total);
+  assert.equal(now.conversations.open, now.open_questions);
+});
+
+test('the proposed scenarios include new versions of those in effect, one for each open proposal', async () => {
+  const get = world.person(people.Dina);
+  const { found: [one] } = await agent('find_scenarios', { state: 'in_effect' });
+  const { title, situation } = await get(`/scenarios/${one.id}`);
+  const made: string[] = [];
+  for (const n of [1, 2]) {
+    const { proposal } = await agent('start_proposal', { title: `Another way ${n}`, kind: 'change', why: 'To compare.' });
+    await agent('draft_scenario', { proposal, scenario: one.id, ...draft({ title, situation, outcome: { then: `It goes the other way, number ${n}.` } }) });
+    made.push(proposal);
+  }
+  const { found } = await get('/scenarios?state=proposed');
+  assert.deepEqual(found.filter((s: any) => made.includes(s.proposal.id)).map((s: any) => [s.id, s.state, s.proposal.id]), made.map((p) => [one.id, 'proposed', p]));
+  assert.ok((await get('/scenarios')).found.filter((s: any) => s.id === one.id).every((s: any) => s.state === 'in_effect' && !s.proposal));
+  const talked = async () => (await get('/scenarios?state=in_effect')).found.find((s: any) => s.id === one.id).conversations ?? { all: 0, open: 0 };
+  const before = await talked();
+  await agent('ask_question', { about: one.id, question: 'Which way?' });
+  assert.deepEqual(await talked(), { all: before.all + 1, open: before.open + 1 });
+});
+
+test('each proposed version of a scenario is discussed on its own, and holds up only its proposal', async () => {
+  const get = world.person(people.Dina);
+  const { found: [one] } = await agent('find_scenarios', { state: 'in_effect' });
+  const { title, situation } = await get(`/scenarios/${one.id}`);
+  const [a, b] = await Promise.all(['left', 'right'].map(async (way) => {
+    const { proposal } = await agent('start_proposal', { title: `Go ${way}`, kind: 'change', why: 'To compare.' });
+    await agent('draft_scenario', { proposal, scenario: one.id, ...draft({ title, situation, outcome: { then: `It goes to the ${way}.` } }) });
+    return proposal as string;
+  })) as [string, string];
+  const held = async (proposal: string) => (await get(`/proposals/${proposal}`)).problems.map((p: any) => p.question).filter(Boolean);
+  const [heldA, heldB] = [await held(a), await held(b)];
+  const row = async (proposal: string) => (await get('/scenarios?state=proposed')).found.find((s: any) => s.id === one.id && s.proposal.id === proposal).conversations;
+
+  const { question } = await get(`/items/${one.id}/questions`, { question: 'How far to the left?', proposal: a });
+  await agent('answer_question', { question, answer: 'One step.' });
+  await get(`/proposals/${a}/opinions`, { opinion: 'Better than right.', scenario: one.id });
+  assert.deepEqual(await held(a), [...heldA, question]);
+  assert.deepEqual(await held(b), heldB, 'another proposal goes on');
+  assert.deepEqual([await row(a), await row(b)], [{ all: 2, open: 1 }, undefined]);
+  const said = (list: any[]) => list.filter((m) => m.proposal?.id === a).map((m) => [m.kind, m.scenario.id]);
+  assert.deepEqual(said((await get(`/proposals/${a}`)).messages), [['question', one.id], ['answer', one.id], ['opinion', one.id]]);
+  assert.deepEqual(said((await get(`/scenarios/${one.id}`)).messages), [], 'what counts now is another version');
+  assert.deepEqual((await get('/proposals?words=Go%20left')).found[0].conversations, { all: 2, open: 1 });
+  assert.equal((await get('/questions')).found.find((q: any) => q.id === question).proposal.id, a);
+
+  const { question: general } = await agent('ask_question', { about: one.id, question: 'Why move at all?' });
+  assert.ok((await held(a)).includes(general) && (await held(b)).includes(general), 'one about the scenario itself holds up both');
+  await assert.rejects(agent('ask_question', { about: one.id, question: 'Which?', proposal: (await agent('start_proposal', { title: 'Empty', kind: 'change', why: 'Nothing yet.' })).proposal }), refused(/has no version of/));
+  const process = one.processes.split(', ')[0];
+  const { links } = await get(`/items/${process}`);
+  const above = links.find((l: any) => (l.kind === 'parent_of' && l.to.id === process) || (l.kind === 'serves' && l.from.id === process));
+  const whole = above.kind === 'serves' ? above.to.id : above.from.id;
+  const leaf = (await get(`/tree?under=${process}`)).found.find((s: any) => s.id === one.id).conversations;
+  const inside = async (id: string) => (await get(`/items?words=${id}`)).found.find((i: any) => i.id === id).conversations;
+  const [branch, top] = [await inside(process), await inside(whole)];
+  assert.ok(leaf.open >= 2 && leaf.all >= 3, 'a scenario in the tree counts all its versions');
+  assert.ok(branch.all >= leaf.all && top.all >= branch.all && top.open >= branch.open, 'and a branch what is inside');
+  for (const q of [question, general]) await get(`/questions/${q}/close`, { how: 'does_not_matter' });
+});
+
+test('a list of proposals counts the conversations of each, and which are open', async () => {
+  const { proposal } = await agent('start_proposal', { title: 'Talk about labels', kind: 'existing', why: 'It works like this today.' });
+  await agent('draft_scenario', { proposal, ...draft({ title: 'A label is folded', situation: 'The clerk folds a label.' }) });
+  const count = async () => (await world.person(people.Dina)('/proposals?words=Talk%20about%20labels')).found[0].conversations;
+  assert.equal(await count(), undefined);
+  const { question } = await agent('ask_question', { about: proposal, question: 'Folded or cut?' });
+  await agent('ask_question', { about: proposal, question: 'By whom?' });
+  await agent('answer_question', { question, answer: 'Folded.' });
+  assert.deepEqual(await count(), { all: 2, open: 2 });
+  await world.person(people.Dina)(`/questions/${question}/close`, { how: 'answered' });
+  assert.deepEqual(await count(), { all: 2, open: 1 });
+  await agent('give_opinion', { proposal, opinion: 'Fine.' });
+  await agent('give_opinion', { proposal, opinion: 'Still fine.' });
+  assert.deepEqual(await count(), { all: 3, open: 1 });
 });
 
 test('single statements can be changed without sending the whole scenario', async () => {
@@ -605,13 +688,19 @@ test('a copy without a server gives the same answers as the API', async () => {
   const { found: items } = await get('/items');
   const process = items.find((i: any) => i.kind === 'process').id;
   const same = [
-    '/summary', `/summary?about=${process}`, `/attention/${people.Dina}`, `/items/${process}`, '/tree?view=business', '/questions', '/gaps', '/not-covered',
-    '/items', '/items?kind=person', `/items?words=${process}`, '/scenarios', '/scenarios?state=in_effect', '/scenarios?looks_wrong=yes', `/scenarios?process=${process}`,
+    '/summary', `/summary?about=${process}`, `/attention/${people.Dina}`, `/items/${process}`, '/tree?view=business', '/questions', '/gaps', '/not-covered', '/decisions', '/tickets',
+    '/items', '/items?kind=person', `/items?words=${process}`, '/scenarios', '/scenarios?state=in_effect', '/scenarios?looks_wrong=yes', '/scenarios?state=proposed', `/scenarios?state=proposed&process=${process}`, `/scenarios?process=${process}`,
     `/scenarios?concerns=${people.Dina}&state=proposed`, '/proposals?state=live', '/proposals?state=closed', `/proposals?state=live&concerns=${people.Dina}`,
     '/points', `/points?concerns=${people.Dina}`, '/needs', '/needs?state=unanswered',
   ];
   for (const path of same) assert.deepEqual(await copy(path), await get(path), path);
   const { found: [one] } = await get('/scenarios');
+  for (const words of [one.id, one.id.toLowerCase(), one.id.slice(3)]) for (const ask of [get, copy]) {
+    const { found } = await ask(`/scenarios?words=${words}`);
+    assert.equal(found[0].id, one.id, `${words} finds a scenario by its ID`);
+    if (/sc/i.test(words)) assert.ok(found.every((s: any) => s.id.startsWith(one.id)), 'and only by that');
+  }
+  assert.ok((await get(`/scenarios?words=${one.id.slice(0, -1)}`)).found.some((s: any) => s.id === one.id), 'and so does the start of it');
   assert.ok((await copy(`/scenarios?${new URLSearchParams({ words: one.title })}`)).found.slice(0, 3).some((s: any) => s.id === one.id), 'words find a scenario by its title');
   const shown = (await get('/scenarios')).found.find((s: any) => s.looks_wrong);
   const [{ statement, why }] = shown.looks_wrong;
@@ -634,6 +723,9 @@ test('a copy without a server gives the same answers as the API', async () => {
   const asked = { questions: { '/questions': { found: [{ id: 7, question: 'Is the door open?' }, { id: 8, question: 'Is it late?' }] } }, proposals: { a: { problems: [{ text: 'Question 7 is open: Is the door open?' }] } } };
   const answers = JSON.stringify(holdBack(asked, ['question 7']));
   assert.ok(!answers.includes('door') && answers.includes('late'), 'a question can be held back everywhere');
-  assert.throws(() => holdBack(asked, ['question 9']), /no open question/);
+  assert.throws(() => holdBack(asked, ['question 9']), /no question/);
+  const closed = { scenarios: { '/scenarios/SC-1': { id: 'SC-1', statements: [], messages: [{ id: 9, kind: 'question', text: 'Who has the key?', state: 'does_not_matter' }, { id: 10, kind: 'question', text: 'Who paints it?', state: 'answered' }] } } };
+  const after = JSON.stringify(holdBack(closed, ['question 9']));
+  assert.ok(!after.includes('key') && after.includes('paints'), 'also after it was closed');
   await assert.rejects(copy('/items/BP-99999'), /not part of the copy/);
 });

@@ -1,6 +1,7 @@
 // Writes everything the UI reads into JSON files, for a read-only copy that needs no server. See ui/lib/copy.ts.
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { pathToFileURL } from 'node:url';
+import { keyOf } from '../ui/lib/copy.ts';
 
 type Ask = (path: string) => Promise<any>;
 
@@ -26,19 +27,24 @@ export async function exportAll(ask: Ask) {
   const of = (...kinds: string[]) => items.filter((i) => kinds.includes(i.kind)).map((i) => i.id);
   const one = async (path: string) => keep(path, await ask(path));
   const list = async (path: string) => keep(path, await all(path));
-  const ids = async (path: string) => keep(path, (await all(path)).found.map((x: any) => x.id));
+  const ids = async (path: string) => keep(path, (await all(path)).found.map(keyOf));
 
-  await each(['/items', '/scenarios', '/proposals', '/points', '/needs', '/questions', '/gaps', '/not-covered', ...['business', 'systems', 'people'].map((v) => `/tree?view=${v}`)], list);
+  await each(['/items', '/scenarios', '/scenarios?state=proposed', '/proposals', '/points', '/needs', '/questions', '/gaps', '/not-covered', '/decisions', '/tickets', ...['business', 'systems', 'people'].map((v) => `/tree?view=${v}`)], list);
   await one('/summary');
   await each(items, async ({ id, kind }) => {
     await one(kind === 'scenario' ? `/scenarios/${id}` : kind === 'proposal' ? `/proposals/${id}` : `/items/${id}`);
     await one(`/summary?about=${id}`);
   });
   await each(of('domain', 'system', 'team', 'process', 'module'), (id) => list(`/tree?under=${id}`));
-  await each(of('process', 'module', 'product', 'team'), (id) => ids(`/scenarios?${items.find((i) => i.id === id)!.kind}=${id}`));
+  await each(of('process', 'module', 'product', 'team'), async (id) => {
+    const kind = items.find((i) => i.id === id)!.kind;
+    await ids(`/scenarios?${kind}=${id}`);
+    await ids(`/scenarios?state=proposed&${kind}=${id}`);
+  });
   await each(of('person', 'team'), async (id) => {
     await one(`/attention/${id}`);
     await ids(`/scenarios?concerns=${id}`);
+    await ids(`/scenarios?state=proposed&concerns=${id}`);
     await ids(`/proposals?concerns=${id}`);
     await list(`/points?concerns=${id}`);
     await list(`/needs?concerns=${id}`);
@@ -49,7 +55,17 @@ export async function exportAll(ask: Ask) {
   return files;
 }
 
-/** Leaves out single statements, such as possible security holes that nobody should read before they are fixed. `held` has lines like "SC-12 V3", or "SC-12" for only what the author of a scenario looked for, "question 7" for an open question, or "note ..." with the exact words of a note at a source. */
+/** The words of a question. A closed one is no longer in the list, but still among the messages of what it is about. */
+function question(files: Record<string, Record<string, unknown>>, number: number): string | undefined {
+  const open = (files.questions?.['/questions'] as any)?.found.find((q: any) => q.id === number);
+  if (open) return open.question;
+  for (const item of [...Object.values(files.scenarios ?? {}), ...Object.values(files.proposals ?? {}), ...Object.values(files.items ?? {})] as any[]) {
+    const asked = Array.isArray(item?.messages) && item.messages.find((m: any) => m.kind === 'question' && m.id === number);
+    if (asked) return asked.text;
+  }
+}
+
+/** Leaves out single statements, such as possible security holes that nobody should read before they are fixed. `held` has lines like "SC-12 V3", or "SC-12" for only what the author of a scenario looked for, "question 7" for a question, open or closed, or "note ..." with the exact words of a note at a source. */
 export function holdBack(files: Record<string, Record<string, unknown>>, held: string[]) {
   const texts = new Set<string>();
   const scenarios = new Set<string>();
@@ -65,9 +81,9 @@ export function holdBack(files: Record<string, Record<string, unknown>>, held: s
     }
     const number = /^question (\d+)$/i.exec(line)?.[1];
     if (number) {
-      const asked = (files.questions?.['/questions'] as any)?.found.find((q: any) => String(q.id) === number);
-      if (!asked) throw new Error(`There is no open ${line}.`);
-      texts.add(asked.question);
+      const asked = question(files, Number(number));
+      if (!asked) throw new Error(`There is no ${line}.`);
+      texts.add(asked);
       continue;
     }
     const [id, key] = line.split(/\s+/) as [string, string?];

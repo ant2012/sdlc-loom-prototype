@@ -1,15 +1,16 @@
 // Loom's own pieces, made of the components of shadcn/ui.
 import { useContext, useEffect, useState, type ReactNode } from 'react';
-import { ChevronRight, ChevronsUpDown, CircleAlert, SearchIcon } from 'lucide-react';
+import { CalendarIcon, ChevronsUpDown, CircleAlert, Info, SearchIcon, TriangleAlert } from 'lucide-react';
 import { cn } from 'cn';
 import { toast } from 'sonner';
-import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Avatar as Round, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb';
 import { Button } from '@/components/ui/button';
+import { Calendar } from '@/components/ui/calendar';
 import { Card, CardContent } from '@/components/ui/card';
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from '@/components/ui/command';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Empty, EmptyDescription, EmptyHeader } from '@/components/ui/empty';
@@ -19,12 +20,14 @@ import { Input } from '@/components/ui/input';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from '@/components/ui/item';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { ScrollArea } from '@/components/ui/scroll-area';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { call, Changed, copied, linkTo, Me, useApi, useSettled, words, type Brief, type usePages } from '@/lib/api';
+import { TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger } from '@/components/ui/trace';
+import { call, Changed, copied, linkTo, Me, useApi, useSettled, when, words, type Brief, type usePages } from '@/lib/api';
 
 /** The sign of Loom: two threads that run side by side and never mix. */
 export const Mark = ({ className }: { className?: string }) => (
@@ -53,7 +56,8 @@ export function Page({ path = [], title, tags, lead, aside, decides, wide, child
       {aside ? (
         <div className="grid grid-cols-1 items-start gap-7 lg:grid-cols-[minmax(0,1fr)_20rem]">
           <div className="grid min-w-0 grid-cols-1 gap-8">{children}</div>
-          <aside className={cn('min-w-0 lg:sticky lg:top-20 lg:max-h-[calc(100svh-6rem)] lg:overflow-y-auto lg:p-px', decides && 'max-lg:order-first')}>{aside}</aside>
+          <aside className={cn('min-w-0 lg:sticky lg:top-20', decides && 'max-lg:order-first')}>
+            <ScrollArea className="*:data-[slot=scroll-area-viewport]:p-px lg:*:data-[slot=scroll-area-viewport]:max-h-[calc(100svh-6rem)] [&>[data-slot=scroll-area-viewport]>div]:block!">{aside}</ScrollArea></aside>
         </div>
       ) : <div className="grid min-w-0 grid-cols-1 gap-8">{children}</div>}
     </div>
@@ -72,8 +76,13 @@ export const Fact = ({ title, children }: { title: string; children: ReactNode }
 export const Quiet = ({ children, className }: { children: ReactNode; className?: string }) => <p className={cn('text-[13px] text-muted-foreground', className)}>{children}</p>;
 export const Tags = ({ children, className }: { children: ReactNode; className?: string }) => <div className={cn('flex flex-wrap items-center gap-1.5 text-[13px]', className)}>{children}</div>;
 export const Buttons = ({ children }: { children: ReactNode }) => <div className="flex flex-wrap gap-2 empty:hidden">{children}</div>;
-export const Quote = ({ children, by }: { children: ReactNode; by: ReactNode }) => <blockquote className="border-l-2 pl-3"><p>{children}</p><Quiet>{by}</Quiet></blockquote>;
-export const Dot = ({ tone }: { tone?: 'bad' | 'warn' }) => <span className={cn('mr-2.5 inline-block size-2 shrink-0 rounded-full bg-muted-foreground', tone === 'bad' && 'bg-mark-bad', tone === 'warn' && 'bg-warn-foreground')} />;
+export const Quote = ({ children, by }: { children: ReactNode; by: ReactNode }) => (
+  <Item asChild variant="muted" size="sm"><blockquote><ItemContent><p>{children}</p><ItemDescription className="text-[13px]">{by}</ItemDescription></ItemContent></blockquote></Item>
+);
+/** Something to know before reading on. It is there from the start, so screen readers do not interrupt for it. */
+export const Note = ({ tone, title, children }: { tone?: 'warn' | 'bad'; title?: ReactNode; children?: ReactNode }) => (
+  <Alert role="note" variant={tone ?? 'default'}>{tone ? <TriangleAlert /> : <Info />}{title && <AlertTitle>{title}</AlertTitle>}{children && <AlertDescription className="grid gap-2 text-foreground">{children}</AlertDescription>}</Alert>
+);
 export const Failed = ({ children }: { children: ReactNode }) => <Alert variant="destructive"><CircleAlert /><AlertDescription>{children}</AlertDescription></Alert>;
 export const Nothing = ({ children }: { children: ReactNode }) => <Empty className="border border-dashed p-8"><EmptyHeader><EmptyDescription>{children}</EmptyDescription></EmptyHeader></Empty>;
 
@@ -179,19 +188,17 @@ export function First({ list, n = 8, children }: { list: any[]; n?: number; chil
 
 /** A small thing to open inside a text. */
 export const More = ({ label, children }: { label: ReactNode; children: ReactNode }) => (
-  <Collapsible>
-    <CollapsibleTrigger className="group/more flex items-center gap-1.5 rounded-sm text-left text-[13px] text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50">
-      <ChevronRight className="size-3.5 shrink-0 transition-transform group-data-[state=open]/more:rotate-90" />{label}</CollapsibleTrigger>
-    <CollapsibleContent className="pt-2 pl-5 text-[13px]">{children}</CollapsibleContent>
-  </Collapsible>
+  <TraceCollapsible className="text-[13px]">
+    <TraceCollapsibleTrigger className="gap-1.5">{label}</TraceCollapsibleTrigger>
+    <TraceCollapsibleContent className="text-foreground">{children}</TraceCollapsibleContent>
+  </TraceCollapsible>
 );
 /** A card that opens. */
 export const Fold = ({ title, tags, open, children }: { title: ReactNode; tags?: ReactNode; open?: boolean; children: ReactNode }) => (
-  <Collapsible defaultOpen={open} asChild><Card className="gap-0 py-0">
-    <CollapsibleTrigger className="group/fold flex w-full items-center gap-2.5 px-4 py-3 text-left text-[15px] font-medium outline-none hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset">
-      <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-data-[state=open]/fold:rotate-90" /><span className="flex-1">{title}</span>{tags}</CollapsibleTrigger>
-    <CollapsibleContent className="border-t px-4 py-4"><div className="grid gap-3">{children}</div></CollapsibleContent>
-  </Card></Collapsible>
+  <Card className="py-0"><Accordion type="single" collapsible defaultValue={open ? 'it' : undefined}><AccordionItem value="it">
+    <AccordionTrigger className="items-center gap-2.5 px-4 py-3 text-[15px]"><span className="flex-1">{title}</span>{tags}</AccordionTrigger>
+    <AccordionContent className="border-t p-4"><div className="grid grid-cols-1 gap-3">{children}</div></AccordionContent>
+  </AccordionItem></Accordion></Card>
 );
 
 // ---- Choosing ----
@@ -208,8 +215,8 @@ export function Choice({ label, options, value, set }: { label: string; options:
     );
   }
   return (
-    <ToggleGroup type="single" spacing={0} aria-label={label} value={value || NONE} onValueChange={choose} className="h-8 max-w-full gap-0.5 overflow-x-auto bg-muted p-[3px]">
-      {options.map(([v, l]) => <ToggleGroupItem key={v} value={v || NONE} className="h-full min-w-0 rounded-md! border border-transparent px-2.5! text-muted-foreground hover:bg-transparent hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset data-[state=on]:bg-background data-[state=on]:text-foreground data-[state=on]:shadow-sm dark:data-[state=on]:border-input dark:data-[state=on]:bg-input/30">{upper(l)}</ToggleGroupItem>)}
+    <ToggleGroup type="single" variant="segment" spacing={0} aria-label={label} value={value || NONE} onValueChange={choose} className="h-8 max-w-full gap-0.5 overflow-x-auto bg-muted p-[3px]">
+      {options.map(([v, l]) => <ToggleGroupItem key={v} value={v || NONE}>{upper(l)}</ToggleGroupItem>)}
     </ToggleGroup>
   );
 }
@@ -266,6 +273,19 @@ export function Picker({ kind, label, value, set, clear }: { kind?: string; labe
 /** One more thing to say in the form of an action. With `kind`, an item to find; with `options`, a choice. */
 export type Ask = { name: string; label: string; kind?: string; options?: [value: string, label: string][]; date?: boolean; optional?: boolean };
 
+/** A day from today on, kept as the API wants it. */
+function Day({ id, value, set }: { id: string; value?: string; set: (v?: string) => void }) {
+  const [open, setOpen] = useState(false);
+  const day = value ? new Date(`${value}T00:00`) : undefined;
+  const pick = (d?: Date) => { set(d && [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-')); setOpen(false); };
+  return (
+    <Popover open={open} onOpenChange={setOpen} modal>
+      <PopoverTrigger asChild><Button id={id} type="button" variant="outline" className={cn('justify-start font-normal', !day && 'text-muted-foreground')}><CalendarIcon />{day ? when(`${value}T00:00`) : 'Choose a day'}</Button></PopoverTrigger>
+      <PopoverContent align="start" className="w-auto p-0"><Calendar mode="single" autoFocus captionLayout="dropdown" startMonth={new Date()} endMonth={new Date(new Date().getFullYear() + 10, 11)} defaultMonth={day} selected={day} onSelect={pick} disabled={{ before: new Date() }} /></PopoverContent>
+    </Popover>
+  );
+}
+
 /** A button that asks for what is needed, and shows a refusal of the rules where it was pressed. With `about`, it always asks first. */
 export function Action({ label, path, body = {}, reason, required, fields = [], done, main, about }: {
   label: string; path: string; body?: object; reason?: string; required?: boolean; fields?: Ask[]; done: () => void; main?: boolean; about?: string;
@@ -316,7 +336,7 @@ export function Action({ label, path, body = {}, reason, required, fields = [], 
                 <Field key={f.name}><FieldLabel htmlFor={`ask-${f.name}`}>{f.label}{f.optional && <span className="font-normal text-muted-foreground">optional</span>}</FieldLabel>
                   {f.kind ? <Picker kind={f.kind} label="Choose…" value={more[f.name]} set={set} clear={f.optional ? 'Nobody or nothing' : undefined} />
                     : f.options ? <Select value={more[f.name] ?? ''} onValueChange={set}><SelectTrigger id={`ask-${f.name}`} className="w-full"><SelectValue placeholder="Choose…" /></SelectTrigger><SelectContent>{f.options.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent></Select>
-                      : <Input id={`ask-${f.name}`} type={f.date ? 'date' : 'text'} value={more[f.name] ?? ''} onChange={(e) => set(e.target.value)} />}</Field>
+                      : f.date ? <Day id={`ask-${f.name}`} value={more[f.name]} set={set} /> : <Input id={`ask-${f.name}`} value={more[f.name] ?? ''} onChange={(e) => set(e.target.value)} />}</Field>
               );
             })}
             {reason && <Field><FieldLabel htmlFor="ask-text">{required ? { words: 'In their own words', question: 'Your question', answer: 'Your answer', opinion: 'What you think' }[reason] ?? 'Why' : 'Note'}{!required && <span className="font-normal text-muted-foreground">optional</span>}</FieldLabel>
@@ -329,3 +349,7 @@ export function Action({ label, path, body = {}, reason, required, fields = [], 
     </Dialog>
   );
 }
+
+/** Text in which web addresses can be clicked. */
+export const Linked = ({ children }: { children: string }) => <>{children.split(/(https:\/\/[^\s<>"]*[^\s<>".,;:)])/).map((part, i) => (
+  i % 2 ? <a key={i} href={part} target="_blank" rel="noreferrer" className="break-words text-link underline-offset-4 hover:underline">{part.replace(/^https:\/\/github\.com\/[^/]+\/[^/]+\/(?:pull|issues)\/(\d+).*/, '#$1').replace(/^https:\/\/(github\.com\/)?/, '')}</a> : part))}</>;

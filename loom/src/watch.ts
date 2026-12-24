@@ -4,7 +4,7 @@ import { rolloutPoints, unprovenAnswers, type Point } from './delivery.ts';
 import { Graph, PAGE, unique, type Page } from './graph.ts';
 import { readNeeds } from './needs.ts';
 import { day } from './proposals.ts';
-import { activeConflicts, contents, judge, peopleBehind, type Content } from './scenarios.ts';
+import { activeConflicts, contents, judge, peopleBehind, withTalk, type Content } from './scenarios.ts';
 import { ticketPoints } from './work.ts';
 
 export type Shown = { kind: string; about?: { id: string; name: string }; text: string; people: { id: string; name: string }[]; ticket?: string; conflict?: number };
@@ -115,6 +115,22 @@ export async function listPoints(tx: Tx, filter: { concerns?: string; kind?: str
 }
 
 // ---- Decisions ----
+
+/** The latest first. */
+export async function listDecisions(tx: Tx, filter: { skip?: number }): Promise<Page<unknown>> {
+  const graph = await Graph.load(tx);
+  const list = await rows(
+    tx,
+    `select d.id, d.proposal_id, p.state, e.at, coalesce(r.revisit_on, case when r.id is null then p.revisit_on end) as due, count(*) over () as total,
+       (select count(*) from decision_version v where v.decision_id = d.id) as scenarios
+     from decision d join proposal p on p.id = d.proposal_id join event e on e.id = d.event_id
+     left join lateral (select * from decision_review r where r.decision_id = d.id order by id desc limit 1) r on true
+     order by d.event_id desc, d.id limit ${PAGE} offset $1`, [filter.skip ?? 0],
+  );
+  return { total: list[0]?.total ?? 0, found: await withTalk(tx, list.map((d) => ({
+    ...graph.brief(d.id), proposal: graph.brief(d.proposal_id), decided_at: d.at, still_stands: d.state === 'agreed', scenarios: d.scenarios, ...(d.due && { look_again_on: day(d.due) }),
+  }))) };
+}
 
 export async function readDecision(tx: Tx, graph: Graph, id: string) {
   const [d] = await rows(tx, 'select d.*, p.state, p.state_reason, p.revisit_on, e.at from decision d join proposal p on p.id = d.proposal_id join event e on e.id = d.event_id where d.id = $1', [id]);

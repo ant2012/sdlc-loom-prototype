@@ -3,10 +3,11 @@ import { useContext, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { linkTo, many, Me, useApi, useKept, usePages, when, words } from '@/lib/api';
 import { Bars } from '@/charts';
-import { Action, Box, Buttons, Choice, Fact, Filters, First, Page, Pages, Quiet, Quote, Ref, Refs, Row, Rows, Section, State, Tags } from '@/parts';
+import { Talk } from '@/talk';
+import { Action, Box, Buttons, Choice, Fact, Filters, First, Page, Pages, Quiet, Quote, Ref, Refs, Row, Rows, Section, State, Tags, Linked } from '@/parts';
 
 /** What each kind of point is called in the filter. */
-const kinds: Record<string, string> = {
+export const kinds: Record<string, string> = {
   drift: 'differs from the software', renew_evidence: 'to be proven again', evidence_overdue: 'promised evidence missing', conflict: 'scenarios in conflict',
   not_ready: 'in effect too early', beyond_rollout: 'beyond the rollout', switched_off: 'switched off', rollout_overdue: 'rollout without an end', batch_apart: 'batch apart',
   not_proven: '"not affected" unproven', leftover_code: 'leftover code', revisit_decision: 'decisions to revisit', old_contract: 'unused contracts',
@@ -26,8 +27,11 @@ export const PointRows = ({ list, done }: { list: any[]; done: () => void }) => 
 
 export function Points() {
   const me = useContext(Me);
-  const [whose, setWhose] = useKept('loom-points', 'mine');
-  const [kind, setKind] = useState('');
+  const [kept, setKept] = useKept('loom-points', 'all');
+  // A link can name a kind. It counts them for everyone.
+  const [kind, setKind] = useState(location.hash.split('/')[2] ?? '');
+  const [linked, setLinked] = useState(!!kind);
+  const whose = linked ? 'all' : kept;
   const [done, setDone] = useState(0);
   const query = new URLSearchParams({ ...(whose === 'mine' && { concerns: me }), ...(kind && { kind }) });
   const all = useApi(`/points?${new URLSearchParams(whose === 'mine' ? { concerns: me } : {})}`);
@@ -37,7 +41,7 @@ export function Points() {
     <Page title="Pointed out" lead="Where what was agreed, built, and done does not fit together. Loom blocks nothing: people decide."
       aside={counts.length > 1 && <Box><Fact title="What it is about"><Bars list={counts.map(([k, n]) => ({ key: k, label: kinds[k] ?? words(k), n, active: k === kind, pick: () => setKind(k === kind ? '' : k) }))} /></Fact></Box>}>
       <div className="grid min-w-0 grid-cols-1 gap-4">
-        <Filters><Choice label="Whose" options={[['mine', 'for me'], ['all', 'all']]} value={whose} set={(v) => { setKind(''); setWhose(v); }} />
+        <Filters><Choice label="Whose" options={[['mine', 'for me'], ['all', 'all']]} value={whose} set={(v) => { setKind(''); setLinked(false); setKept(v); }} />
           {options.length > 1 && <Choice label="Kind" options={[['', 'every kind'], ...options]} value={kind} set={setKind} />}</Filters>
         <PointList key={done} path={`/points?${query}`} none={whose === 'mine' ? 'Nothing for you.' : 'Everything fits together.'} done={() => { setDone(done + 1); all.reload(); }} />
       </div>
@@ -71,7 +75,7 @@ export function Needs() {
 
 const NeedRows = ({ path }: { path: string }) => (
   <Pages from={usePages(path)} none="No need here.">{(list) => <Rows>{list.map((n) => (
-    <Row key={n.id} to={linkTo(n.id)} title={n.name} note={`${n.stakeholder.name}${n.about ? `, about ${n.about.name}` : ''}: ${n.words}`} tags={<State value={n.state} />} />
+    <Row key={n.id} to={linkTo(n.id)} title={n.name} note={`${n.stakeholder.name}${n.about ? `, about ${n.about.name}` : ''}: ${n.words}`} tags={<><Talk about={n} /><State value={n.state} /></>} />
   ))}</Rows>}</Pages>
 );
 
@@ -111,7 +115,7 @@ function Need({ n, me, done }: { n: any; me: string; done: () => void }) {
   return (
     <Section title="What became of it"><Box>
       <Tags><State value={n.state} />{n.about && <span>about <Ref plain to={n.about} /></span>}</Tags>
-      <Said label="Why:">{n.why}</Said><Quiet>{n.stakeholder.name}, recorded by {n.by} on {when(n.at)}</Quiet>
+      <Said label="Why:"><Linked>{n.why}</Linked></Said><Quiet>{n.stakeholder.name}, recorded by {n.by} on {when(n.at)}</Quiet>
       {n.proposals.length > 0 && <Fact title="Proposals that answer it"><Refs plain list={n.proposals} /></Fact>}
       {n.scenario && <Fact title="Answered by"><Refs plain list={[n.scenario]} /></Fact>}
       {n.declined_by.map((d: any) => <Quote key={d.person.id} by={`Declined by ${d.person.name}`}>{d.reason}</Quote>)}

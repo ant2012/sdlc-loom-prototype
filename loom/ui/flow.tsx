@@ -1,10 +1,12 @@
 // Diagrams, drawn from the steps that a scenario holds. Nobody draws them by hand, so they cannot say something else than the text.
 import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowRight, CornerLeftUp, CornerDownRight, OctagonX, TriangleAlert } from 'lucide-react';
+import { ArrowRight, Check, CornerLeftUp, CornerDownRight, OctagonX, TriangleAlert } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { cn } from 'cn';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { Item } from '@/components/ui/item';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { linkTo, many, useKept } from '@/lib/api';
 import { Box, Choice, More, Out, Quiet, Ref, Section } from '@/parts';
 
@@ -107,13 +109,12 @@ function Case({ s, of }: { s: any; of: string }) {
   const wrong = s.looks_wrong?.length > 0;
   const way = s.place && goes[s.place.goes as keyof typeof goes];
   return (
-    <li><button type="button" title={s.then} onClick={() => show(placeOf(of, s.key))}
-      className={cn('grid w-full gap-0.5 rounded-md border px-3 py-1.5 text-left text-[13px] leading-snug outline-none hover:border-ring focus-visible:ring-3 focus-visible:ring-ring/50',
-        !seen(s) && 'border-dashed border-input', seen(s) && 'border-mark-seen', wrong && 'bg-bad')}>
-      <span>{wrong && <TriangleAlert className="mr-1.5 inline size-3.5 align-[-2px] text-bad-foreground" aria-label="Looks wrong." />}{s.when}</span>
-      {s.only_for && <span className="text-xs font-medium text-link">only {s.only_for.name}</span>}
-      {way && <span className="flex items-center gap-1 text-xs text-muted-foreground"><way.Icon className="size-3.5" />{way.say(s.place.back_to)}</span>}
-    </button></li>
+    <li><Tooltip delayDuration={400}><TooltipTrigger asChild><Item asChild variant="outline" size="xs" className={cn('grid gap-0.5 text-left text-[13px] leading-snug hover:border-ring', seen(s) ? 'border-mark-seen' : 'border-dashed border-input', wrong && 'bg-bad')}>
+      <button type="button" onClick={() => show(placeOf(of, s.key))}>
+        <span>{wrong && <TriangleAlert className="mr-1.5 inline size-3.5 align-[-2px] text-bad-foreground" aria-label="Looks wrong." />}{s.when}</span>
+        {s.only_for && <span className="text-xs font-medium text-link">only {s.only_for.name}</span>}
+        {way && <span className="flex items-center gap-1 text-xs text-muted-foreground"><way.Icon className="size-3.5" />{way.say(s.place.back_to)}</span>}
+      </button></Item></TooltipTrigger><TooltipContent side="left" sideOffset={6}>{s.then}</TooltipContent></Tooltip></li>
   );
 }
 
@@ -136,7 +137,7 @@ function Way({ s, of }: { s: any; of: string }) {
           const shown = open.includes(x.step);
           return (
             <li key={x.step} className={row}>
-              <span className="grid size-7 place-items-center rounded-full border border-input bg-muted font-mono text-xs font-semibold">{x.step}</span>
+              <Badge variant="outline" className="size-7 rounded-full border-input bg-muted p-0 font-semibold">{x.step}</Badge>
               <div className="grid grid-cols-1 content-start gap-x-6 gap-y-2 pt-0.5 md:grid-cols-2">
                 <p className="text-[15px] leading-relaxed"><strong className="font-semibold">{x.who}</strong> {x.does}{x.to && <> <span className="whitespace-nowrap text-muted-foreground"><ArrowRight className="inline size-3.5 align-[-2px]" aria-label="to" /> {x.to}</span></>}</p>
                 {here.length > 0 && <div className="grid grid-cols-1 content-start justify-items-start gap-1.5">
@@ -148,8 +149,8 @@ function Way({ s, of }: { s: any; of: string }) {
           );
         })}
         <li className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3">
-          <span className="grid size-7 place-items-center"><i className="size-3.5 rounded-full bg-mark-seen" /></span>
-          <button type="button" onClick={() => show(placeOf(of, 'outcome'))} className={cn('rounded-lg border bg-good px-3.5 py-2.5 text-left text-[15px] leading-relaxed outline-none hover:border-ring focus-visible:ring-3 focus-visible:ring-ring/50', seen(outcome) ? 'border-mark-seen' : 'border-dashed border-mark-seen')}>{outcome.then}</button>
+          <Badge variant="good" className="size-7 rounded-full p-0"><Check aria-hidden="true" /></Badge>
+          <Item asChild variant="outline" className={cn('block border-mark-seen bg-good text-left text-[15px] leading-relaxed hover:border-ring', !seen(outcome) && 'border-dashed')}><button type="button" onClick={() => show(placeOf(of, 'outcome'))}>{outcome.then}</button></Item>
         </li>
       </ol>
       {rest.length > 0 && <div className="grid grid-cols-1 gap-1.5"><Quiet>At no single step</Quiet><ul className="grid grid-cols-1 gap-1.5">{rest.map((c: any) => <Case key={c.key} s={c} of={of} />)}</ul></div>}

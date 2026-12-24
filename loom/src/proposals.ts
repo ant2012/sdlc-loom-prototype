@@ -1,11 +1,11 @@
-import { each, LoomError, refusedForAgents, row, rows, type Actor, type Tx } from './db.ts';
+import { each, LoomError, refusedForAgents, row, rows, rowsOf, together, type Actor, type Tx } from './db.ts';
 import { Editor, Graph, PAGE, unique, type Brief, type Page } from './graph.ts';
 import { addContractApprovers, changesIn, dropContractChange, putContractsIntoEffect, showChanges, type ContractChange } from './contracts.ts';
 import { audiencesOf, deliveryOf, rolloutOf, stepsOf } from './delivery.ts';
 import { tellStakeholders } from './needs.ts';
 import { isAsked, notify } from './people.ts';
 import {
-  addEvidence, baseOf, basesOf, contents, currentContents, evidenceLevels, findScenarios, judge, markAsWrong, messagesAbout, onlyFor, openQuestions, scenariosLinkedTo, showWithEvidence, takeBackMarks, who,
+  addEvidence, baseOf, basesOf, contents, currentContents, evidenceLevels, findScenarios, judge, markAsWrong, messagesAbout, onlyFor, openQuestions, scenariosLinkedTo, showWithEvidence, takeBackMarks, who, withInside, withTalk,
   type Content, type EvidenceInput,
 } from './scenarios.ts';
 import { copyFlow, flowAsSent, partiesNear, sameFlow, saveFlow, type FlowInput } from './steps.ts';
@@ -21,16 +21,16 @@ export type Part = ProposalItem & { draft?: Content; base?: Content };
 
 export async function loadProposal(tx: Tx, graph: Graph, ref: string): Promise<Proposal> {
   const { id } = graph.find(ref, 'proposal');
-  return (await row(tx, 'select p.*, e.agent, e.acts_for from proposal p join event e on e.id = p.event_id where p.id = $1', [id]))!;
+  return (await rowsOf<Proposal>(tx, 'id', [id], 'select p.*, e.agent, e.acts_for from proposal p join event e on e.id = p.event_id where p.id = any($1)'))[0]!;
 }
 
 export async function partsOf(tx: Tx, proposal: Proposal): Promise<Part[]> {
-  const items = await rows<ProposalItem>(
-    tx, 'select scenario_id, action, reason from proposal_item where proposal_id = $1 and dropped_event is null order by id', [proposal.id],
-  );
-  const drafts = await contents(
-    tx, 'select distinct on (scenario_id) * from version_now where proposal_id = $1 order by scenario_id, id desc', [proposal.id],
-  );
+  const items = (await rowsOf<ProposalItem & { proposal_id: string }>(
+    tx, 'proposal_id', [proposal.id], 'select proposal_id, scenario_id, action, reason from proposal_item where proposal_id = any($1) and dropped_event is null order by id',
+  )).map(({ proposal_id, ...item }) => item);
+  const drafts = await withInside(tx, await rowsOf(
+    tx, 'proposal_id', [proposal.id], 'select distinct on (proposal_id, scenario_id) * from version_now where proposal_id = any($1) order by proposal_id, scenario_id, id desc',
+  ));
   const closed = proposal.state !== 'draft' && proposal.state !== 'open';
   const bases = closed ? [] : await basesOf(tx, items.map((i) => i.scenario_id), proposal.scenario_kind === 'existing' ? 'existing' : 'change');
   const replaced = closed ? await contents(tx, 'select * from version_now where id = any($1)', [drafts.map((d) => d.based_on).filter(Boolean)]) : [];
@@ -169,14 +169,13 @@ async function impactOf(tx: Tx, graph: Graph, proposal: Proposal, parts: Part[])
   if (proposal.scenario_kind === 'existing') return [];
   const inside = parts.map((p) => p.scenario_id);
   const modules = unique(parts.flatMap((p) => [...(p.draft?.modules ?? []), ...(p.base?.modules ?? [])]));
-  const given = await rows(
-    tx,
-    `select distinct on (i.scenario_id) i.*, e.agent, e.acts_for from impact i join event e on e.id = i.event_id
-     where i.proposal_id = $1 order by i.scenario_id, i.id desc`,
-    [proposal.id],
+  const given = await rowsOf(
+    tx, 'proposal_id', [proposal.id],
+    `select distinct on (i.proposal_id, i.scenario_id) i.*, e.agent, e.acts_for from impact i join event e on e.id = i.event_id
+     where i.proposal_id = any($1) order by i.proposal_id, i.scenario_id, i.id desc`,
   );
-  const confirmed = await rows(
-    tx, 'select c.* from impact_confirmation c join impact i on i.id = c.impact_id where i.proposal_id = $1', [proposal.id],
+  const confirmed = await rowsOf(
+    tx, 'proposal_id', [proposal.id], 'select c.*, i.proposal_id from impact_confirmation c join impact i on i.id = c.impact_id where i.proposal_id = any($1)',
   );
   const candidates = await currentContents(tx, [
     ...await scenariosLinkedTo(tx, inside, ['refers_to']), ...await scenariosLinkedTo(tx, modules, ['module']), ...given.map((g) => g.scenario_id),
@@ -227,7 +226,7 @@ async function problemsOf(
 ): Promise<Problem[]> {
   const problems: Problem[] = [];
   const stop = (about: string, text: string, more: Partial<Problem> = {}) => problems.push({ holds_up_the_proposal: true, about, text, ...more });
-  const aside = new Set((await rows(tx, 'select scenario_id, point from point_dismissal where scenario_id = any($1)', [parts.map((p) => p.scenario_id)])).map((d) => `${d.scenario_id} ${d.point}`));
+  const aside = new Set((await rowsOf(tx, 'scenario_id', parts.map((p) => p.scenario_id), 'select scenario_id, point from point_dismissal where scenario_id = any($1)')).map((d) => `${d.scenario_id} ${d.point}`));
   const point = (about: string, text: string, settled = false) => {
     if (settled || !aside.has(`${about} ${text}`)) problems.push({ holds_up_the_proposal: false, about, text, ...(!settled && { can_be_set_aside: true, point: text }) });
   };
@@ -248,13 +247,15 @@ async function problemsOf(
   for (const gap of unique(gaps)) stop(proposal.id, gap);
 
   for (const q of await openQuestions(tx, [proposal.id, ...parts.map((p) => p.scenario_id)])) {
+    // One about the version of another proposal does not concern this one.
+    if (q.proposal_id && q.proposal_id !== proposal.id) continue;
     stop(q.about, `Question ${q.id} is open: ${q.body}`, { question: q.id });
   }
 
   const drafts = parts.flatMap((p) => (p.draft ? [p.draft] : []));
   const levels = await evidenceLevels(tx, drafts);
-  const sourced = new Set((await rows(
-    tx, "select distinct statement_id from evidence where statement_id = any($1)", [drafts.flatMap((d) => d.statements.map((s) => s.id))],
+  const sourced = new Set((await rowsOf(
+    tx, 'statement_id', drafts.flatMap((d) => d.statements.map((s) => s.id)), 'select distinct statement_id from evidence where statement_id = any($1)',
   )).map((r) => r.statement_id));
 
   for (const { scenario_id: id, draft, base } of parts) {
@@ -285,9 +286,9 @@ async function problemsOf(
   }
 
   // Overlap with every other scenario that is agreed, in effect, or in an open proposal.
-  const alike = await rows<{ a: string; b: string; version_id: number }>(
-    tx,
-    `select mine.scenario_id as a, its.scenario_id as b, its.id as version_id
+  const alike = (await rowsOf<{ mine: number; a: string; b: string; version_id: number }>(
+    tx, 'mine', drafts.map((d) => d.id),
+    `select mine.id as mine, mine.scenario_id as a, its.scenario_id as b, its.id as version_id
      from (select version_a as id, version_b as other from version_alike where version_a = any($1)
        union all select version_b, version_a from version_alike where version_b = any($1)) x
      join version mine on mine.id = x.id join version its on its.id = x.other
@@ -295,8 +296,7 @@ async function problemsOf(
        and not exists (select from overlap_dismissal d
          where d.scenario_a = least(mine.scenario_id, its.scenario_id) and d.scenario_b = greatest(mine.scenario_id, its.scenario_id))
      order by mine.id, its.id`,
-    [drafts.map((d) => d.id)],
-  );
+  )).sort((x, y) => x.mine - y.mine || x.version_id - y.version_id);
   const others = (await currentContents(tx, alike.map((x) => x.b))).filter((c) => ['in_effect', 'agreed', 'proposed'].includes(c.state));
   const reported = new Set<string>();
   for (const { a, b, version_id } of alike) {
@@ -344,7 +344,7 @@ export async function approversOf(tx: Tx, graph: Graph, proposal: Proposal, part
 
 /** The latest answer of each person. */
 const answersTo = (tx: Tx, proposal: Proposal) =>
-  rows(tx, 'select distinct on (person_id) * from approval where proposal_id = $1 order by person_id, id desc', [proposal.id]);
+  rowsOf(tx, 'proposal_id', [proposal.id], 'select distinct on (proposal_id, person_id) * from approval where proposal_id = any($1) order by proposal_id, person_id, id desc');
 
 export async function examine(tx: Tx, graph: Graph, proposal: Proposal) {
   const parts = await partsOf(tx, proposal);
@@ -469,7 +469,7 @@ export async function listProposals(tx: Tx, filter: { state?: 'live' | 'closed';
      where ${where.join(' and ')} order by p.event_id desc, length(p.id) desc, p.id desc limit ${PROPOSALS} offset ${value(filter.skip ?? 0)}`,
     values,
   );
-  const found = await each(list, async (p) => {
+  const found = await together(tx, list, async (p) => {
     const seen = await examine(tx, graph, p);
     return {
       ...graph.brief(p.id), kind: p.scenario_kind, state: p.state, revision: p.revision, by: who(graph, p),
@@ -480,7 +480,7 @@ export async function listProposals(tx: Tx, filter: { state?: 'live' | 'closed';
       cannot_tell: seen.impact.filter((i) => i.answer === 'cannot_tell').length,
     };
   });
-  return { total: list[0]?.total ?? 0, found } satisfies Page<unknown>;
+  return { total: list[0]?.total ?? 0, found: await withTalk(tx, found) } satisfies Page<unknown>;
 }
 
 // ---- Drafting ----
@@ -656,10 +656,10 @@ export async function draftScenario(tx: Tx, event: number, actor: Actor, input: 
   }
 
   for (const body of input.questions ?? []) {
-    await tx.query("insert into message (about, kind, body, event_id) values ($1, 'question', $2, $3)", [scenario.id, body, event]);
+    await tx.query("insert into message (about, proposal_id, kind, body, event_id) values ($1, $2, 'question', $3, $4)", [scenario.id, proposal.id, body, event]);
   }
   for (const question of input.settles_questions ?? []) {
-    const open = (await openQuestions(tx, [scenario.id])).find((q) => q.id === question);
+    const open = (await openQuestions(tx, [scenario.id])).find((q) => q.id === question && [null, proposal.id].includes(q.proposal_id));
     if (!open) throw new LoomError(`${scenario.id} has no open question ${question}.`);
     await tx.query("insert into question_closing (question_id, how, event_id) values ($1, 'answered_in_scenario', $2)", [question, event]);
   }

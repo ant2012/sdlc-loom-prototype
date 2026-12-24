@@ -78,3 +78,5 @@ export const many = (n: number, one: string, more = `${one}s`) => `${n.toLocaleS
 
 const pages: Record<string, string> = { SC: 'scenarios', PP: 'proposals' };
 export const linkTo = (id: string) => `#/${pages[id.split('-')[0]!] ?? 'items'}/${id}`;
+/** A scenario as a proposal would change it. */
+export const versionOf = (scenario: string, proposal: string) => `${linkTo(scenario)}/${proposal}`;

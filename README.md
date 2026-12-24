@@ -30,6 +30,8 @@ The system is [Solidus](https://github.com/solidusio/solidus), an open-source on
 What was tried with it:
 
 - An agent [described all of Solidus](docs/ingestion.md), and the result was compared with two earlier drafts.
+- All scenarios were [brought into effect](docs/ingestion.md#in-effect-with-changes-on-the-way), and 64 later changes of Solidus wait as proposals. The approvals are invented.
+- 34 needs and 17 tickets were [read in](docs/ingestion.md#needs-and-tickets) from the public issues of Solidus.
 - Three real changes were [replayed](docs/replay.md) as proposals.
 - Open-source [tools](docs/tools.md) were compared.
 

@@ -1,6 +1,6 @@
 # Ingestion: describing Solidus from its code
 
-An agent described all of Solidus 3.2.0 in Loom, from the code alone and only through MCP. It started with an empty Loom and did not see earlier results. Nobody has approved its proposals.
+An agent described all of Solidus 3.2.0 in Loom, from the code alone and only through MCP. It started with an empty Loom and did not see earlier results. Its proposals were later [brought into effect](#in-effect-with-changes-on-the-way) for the prototype, without anybody checking them.
 
 ## Three drafts
 
@@ -205,6 +205,62 @@ Statements that may be security holes are not listed here, and are left out of t
 - **Marking a product must not touch the evidence.** At first, Loom dated the evidence anew and named whoever set the mark. Now it keeps who found it and when. The other 103 scenarios were described again from a backup, and a comparison showed that nothing else had changed.
 - **One agent wrote it, and nobody has challenged it yet.** No step was run.
 
+## In effect, with changes on the way
+
+To show Loom as a company would see it after a while, all 114 scenarios were brought into effect, and 64 real changes that Solidus made after 3.2.0 were added as open proposals, PP-222 to PP-285.
+
+**The approvals mean nothing.** They come from invented people, at the request of the person who runs the prototype. Each one says that nobody has checked the content. The 13 questions that were open were closed without an answer, with a note that the doubt remains.
+
+| The proposed changes | Number |
+|---|--:|
+| Proposals | 64 |
+| For each business process | 2 to 5 |
+| Scenarios they change | 55 |
+| Statements with new words | 44 |
+| Of these, marked "looks wrong" before | 26 |
+| New variations | 36 |
+| Open questions | 8 |
+| Other scenarios assessed as not affected | 55 |
+| Other scenarios where it cannot be told | 3 |
+
+- **How they were chosen.** From the changelog and the merged pull requests up to 23 December 2026: changes that someone in the business would notice, two or three for each process. Some processes have more, because a scenario can belong to two. Nine of the changes are in no released version yet.
+- **Changes that fix security problems are left out**, because Loom's [published copy](https://ant2012.github.io/sdlc-loom-prototype/) can be read by anyone.
+- **Each proposal links to the change and to its lines**, and says how to see that it is true. The changes were read, not run. The reasons and the rejected alternatives were written for the prototype, and are not those of the Solidus team.
+- **Some changes belong to a new part.** Discounts in groups, shown prices, and rules for coupon codes come with the new promotions. Several pages exist only in the new administration. The statements say so where the old pages still behave differently.
+- **26 of the 44 changed statements had been marked "looks wrong".** The agent had marked them from the code of 3.2.0, before it read the changelog. The changes were chosen by the same agent, so this shows that such marks can be right, not how often they are.
+- **One question can hold up strangers.** A question that is asked while drafting belongs to the scenario, so it stops every open proposal for it. The 8 questions about a single change were therefore asked about the proposal. Since then, a question can be about one proposed version, and one asked while drafting is.
+- **A link shows more than a name.** Dropping the setting "one condition is enough" also changes what happens when a product is deleted (SC-170). It was found because that scenario refers to the changed one.
+
+## Needs and tickets
+
+User needs and tickets come from the [public issues of Solidus](https://github.com/solidusio/solidus/issues), as of 24 December 2026.
+
+| What was read in | Number |
+|---|--:|
+| User needs | 34 |
+| Of these, answered by an open proposal | 18 |
+| Without an answer | 16 |
+| Needs that contradict a scenario | 4 |
+| Tickets | 17 |
+| Of these, without a scenario | 10 |
+
+- **What a user would notice is a need, and work on the software is a ticket.** Every need quotes its issue word for word and links to it. The title and the reason are partly the agent's words.
+- **The teams are invented.** Each need is recorded by the fictional team that would hear of it, because no person who wrote to Solidus should be named.
+- **The 18 answered needs are the issues that the proposed changes closed** in Solidus. They were recorded after the proposals, so `relate_need` can now link a need to a proposal that is not agreed yet.
+- **Nothing was written into "Pointed out".** Loom worked out its 31 points itself: needs without an answer or against a scenario, a ticket that wants something else than its scenario, and tickets without one. Whether such a ticket changes what is expected is left to a team lead.
+- **Some needs are about later versions.** They were not tried on 3.2.0.
+- **Left out:** one issue marked as a security problem, and faults in the new administration, which 3.2.0 does not have.
+
+## Conversations
+
+What the Solidus team discussed about these changes and issues was read in as conversations: 36 questions with 73 answers, and 5 opinions, about 29 proposals and 7 scenarios.
+
+- **The words are not quotes.** Each message says in business words what one comment on GitHub says, and links to that comment. Talk about code, tests, and style was left out.
+- **The people are invented**, so nobody from the Solidus team is named. Who says what was chosen to fit the role. One invented person may speak for several real ones.
+- **A question was closed where the discussion came to a result.** The note with the result is the agent's summary. Four questions about proposals stay open, because the comments show no clear end. They hold up these proposals, as they would in a company.
+- **Questions about scenarios are closed as "moved"**, and name the user need that keeps them alive. An open one would hold up every proposal for the scenario.
+- **The dates are those of the reading**, not of the discussion.
+
 ## First run compared with the first draft
 
 Of the 84 outcomes and variations drafted by hand, the first run found 80, missed 2, and left 1 as a question. It contradicted 1, and was right.
@@ -259,4 +315,4 @@ Later versions run with Ruby 3.3 and Rails 7.2. Those from before autumn 2026 al
 - The agents that described and challenged are the same model, so they can share a mistake.
 - One agent compared the drafts, chose the claims to run, and judged the results.
 - The claims that were not run are read from code only.
-- No real owner has read the scenarios. People and teams in Loom are invented.
+- No real owner has read the scenarios. People and teams in Loom are invented, and so are their approvals.

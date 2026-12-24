@@ -10,6 +10,9 @@ const alertVariants = cva(
         default: "bg-card text-card-foreground",
         destructive:
           "bg-card text-destructive *:data-[slot=alert-description]:text-destructive/90 *:[svg]:text-current",
+        // Loom's own: what a note is about.
+        warn: "bg-card *:[svg]:text-warn-foreground",
+        bad: "border-transparent bg-bad *:data-[slot=alert-title]:text-bad-foreground *:data-[slot=alert-description]:text-foreground *:[svg]:text-bad-foreground",
       },
     },
     defaultVariants: {

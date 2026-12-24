@@ -3,9 +3,10 @@ import { useContext } from 'react';
 import { CircleCheck } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
-import { linkTo, many, Me, useApi, when } from '@/lib/api';
+import { linkTo, many, Me, useApi, versionOf, when } from '@/lib/api';
 import { Bars, Numbers, numbers } from '@/charts';
 import { Action, Box, Fact, Buttons, First, Loaded, Nothing, Page, Ref, Refs, Row, Rows, Section } from '@/parts';
+import { Talk } from '@/talk';
 import { PointRows } from './more';
 
 export const waiting = (a: any) => a.to_approve.length + a.to_confirm.length + a.objections.length + a.questions.length + a.asked_for_an_opinion.length + a.pointed_out.total;
@@ -27,11 +28,11 @@ export function Attention() {
         {kindsOf(a).length > 1 && <Box><Fact title="What waits"><Bars list={kindsOf(a)} /></Fact></Box>}{numbers(told, 'What concerns you')}</div>} lead={waiting(a) ? `${many(waiting(a), 'thing')} waiting for ${a.for.name}.` : undefined}>
         {!waiting(a) && <Empty className="border border-dashed py-14"><EmptyHeader><EmptyMedia variant="icon"><CircleCheck /></EmptyMedia><EmptyTitle>Everything is up to date</EmptyTitle>
           <EmptyDescription>Nothing is waiting for {a.for.name}. Choose another person at the bottom of the menu to see theirs.</EmptyDescription></EmptyHeader></Empty>}
-        <List title="Approve" list={a.to_approve} row={(p) => <Row key={p.id} to={linkTo(p.id)} title={p.name} note={`${p.id}, by ${p.by}`} tags={p.in_the_way > 0 ? <Badge variant="bad">{p.in_the_way} in the way</Badge> : <Badge variant="good">ready</Badge>} />} />
+        <List title="Approve" list={a.to_approve} row={(p) => <Row key={p.id} to={linkTo(p.id)} title={p.name} note={`${p.id}, by ${p.by}`} tags={<><Talk about={p} />{p.in_the_way > 0 ? <Badge variant="bad">{p.in_the_way} in the way</Badge> : <Badge variant="good">ready</Badge>}</>} />} />
         <List title="Confirm that these are not affected" list={a.to_confirm} row={(c) => <Row key={c.proposal.id + (c.scenario ?? c.module).id} to={linkTo(c.proposal.id)} title={(c.scenario ?? c.module).name} note={`by “${c.proposal.name}”: ${c.reason}`} />} />
         <List title="Objections to your proposals" list={a.objections} row={(o) => <Row key={o.proposal.id + o.by.id} to={linkTo(o.proposal.id)} title={o.proposal.name} note={`${o.by.name}: ${o.reason}`} />} />
-        <List title="Answer" list={a.questions} row={(q) => <Row key={q.id} to={linkTo(q.about.id)} title={q.question} note={`${q.about.id} ${q.about.name}`} />} />
-        <List title="Say what you think" list={a.asked_for_an_opinion} row={(p) => <Row key={p.id} to={linkTo(p.id)} title={p.name} note={`${p.id}, by ${p.by}`} />} />
+        <List title="Answer" list={a.questions} row={(q) => <Row key={q.id} to={q.proposal ? versionOf(q.about.id, q.proposal.id) : linkTo(q.about.id)} title={q.question} note={`${q.about.id} ${q.about.name}${q.proposal ? ` as proposed in ${q.proposal.id}` : ''}`} />} />
+        <List title="Say what you think" list={a.asked_for_an_opinion} row={(p) => <Row key={p.id} to={linkTo(p.id)} title={p.name} note={`${p.id}, by ${p.by}`} tags={<Talk about={p} />} />} />
         {a.pointed_out.total > 0 && <Section title="Loom points out" count={a.pointed_out.total}><PointRows list={a.pointed_out.found.slice(0, 8)} done={from.reload} />
           {a.pointed_out.total > 8 && <a href="#/points" className="text-sm text-link hover:underline">See all {a.pointed_out.total}</a>}</Section>}
         {a.notifications.length > 0 && <div className="grid gap-3"><List title="News" n={5} list={a.notifications} row={(n) => <Row key={n.id} to={linkTo(n.about.id)} title={n.about.name} note={n.text} tags={<span className="text-xs text-muted-foreground">{when(n.at)}</span>} />} />
@@ -61,7 +62,7 @@ const Team = ({ team }: { team: any }) => (
     <Loaded from={useApi(`/attention/${team.id}`)}>{(a) => (
       <Rows>
         {waiting(a) === 0 && <Row note="Nothing is waiting." />}
-        {a.to_approve.slice(0, 5).map((p: any) => <Row key={p.id} to={linkTo(p.id)} title={p.name} note={`${p.id}, waits for approval`} />)}
+        {a.to_approve.slice(0, 5).map((p: any) => <Row key={p.id} to={linkTo(p.id)} title={p.name} note={`${p.id}, waits for approval`} tags={<Talk about={p} />} />)}
         {([['to_confirm', 'to confirm as not affected'], ['questions', 'to answer'], ['objections', 'to settle with someone who objects'], ['asked_for_an_opinion', 'where an opinion is wanted']] as const)
           .filter(([key]) => a[key].length).map(([key, label]) => <Row key={key}><p><strong>{a[key].length}</strong> {label}</p></Row>)}
         {a.pointed_out.total > 0 && <Row><p><strong>{a.pointed_out.total}</strong> pointed out by Loom</p></Row>}
