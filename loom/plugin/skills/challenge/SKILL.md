@@ -38,6 +38,6 @@ If the scenario has steps, compare their order with the way you followed. Correc
 
 Run what differs or stays unclear with /loom:prove, if the software can be run. Running decides, not the number of readers.
 
-Then correct the statement with `revise_statements`, if its proposal is open and yours to change, and record the evidence for the corrected version. Otherwise `ask_question` for the author. If a fault is missing, add it.
+Then correct the statement with `revise_statements`, if its proposal is open and yours to change, and record the evidence for the corrected version. If its proposal is open but not yours, `ask_question` there. If it is in effect, `mark_as_wrong`, or start a proposal. If a fault is missing, add it.
 
 Finish by telling the user what you checked, what was wrong, what is still open, and which statements nobody has challenged.

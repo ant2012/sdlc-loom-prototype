@@ -41,7 +41,7 @@ erDiagram
     PERSON ||--o{ NEED : has
 ```
 
-Messages can be about anything in both diagrams. Events record who did what, and for whom.
+Messages are about proposals, or about their versions of scenarios. Events record who did what, and for whom.
 
 ## Objects
 
@@ -64,7 +64,7 @@ Messages can be about anything in both diagrams. Events record who did what, and
 | Module version | A version of a module: which scenarios it implements and affects, and whether it is released. |
 | Contract version | What a module promises, and which modules use that version. |
 | Ticket | What Loom has read from the work tracker, and which scenarios it refers to. |
-| Message | A question, answer, or opinion about an item. About a scenario, it can name a proposal: then it is about the scenario as this proposal would change it. |
+| Message | A question, answer, or opinion about an open proposal. It can name a scenario: then it is about the scenario as this proposal would change it. It ends with the proposal. |
 | Notification | What Loom told a person. |
 | Event | One action: who did it, for whom, and when. Every row above points to the event that created it. |
 

@@ -13,7 +13,7 @@ import * as proposals from './proposals.ts';
 import { closeConflict, closeMark, findScenarios, readScenario, who } from './scenarios.ts';
 import * as talk from './talk.ts';
 import { summary } from './summary.ts';
-import { readTree } from './tree.ts';
+import { above, aboveScenario, readTree } from './tree.ts';
 import * as watch from './watch.ts';
 import * as work from './work.ts';
 
@@ -37,10 +37,16 @@ const gets: Record<string, Get> = {
   '/questions': (tx, _id, q) => talk.listQuestions(tx, { skip: skip(q) }),
   '/not-covered': (tx, _id, q) => talk.listNotCovered(tx, { skip: skip(q) }),
   '/items': (tx, _id, q) => findItems(tx, { kind: q.kind as ItemKind, words: q.words, skip: skip(q) }),
-  '/items/:id': (tx, id) => readItem(tx, id),
+  '/items/:id': async (tx, id) => {
+    const item = await readItem(tx, id);
+    return { ...item, above: await above(tx, item.id) };
+  },
   '/items/:id/history': history,
   '/scenarios': (tx, _id, q) => findScenarios(tx, { ...q, looks_wrong: q.looks_wrong === 'yes', skip: skip(q) }),
-  '/scenarios/:id': (tx, id) => readScenario(tx, id),
+  '/scenarios/:id': async (tx, id) => {
+    const scenario = await readScenario(tx, id);
+    return { ...scenario, above: await aboveScenario(tx, scenario) };
+  },
   '/proposals': (tx, _id, q) => proposals.listProposals(tx, { ...q, skip: skip(q) }),
   '/proposals/:id': (tx, id) => proposals.readProposal(tx, id),
   '/points': (tx, _id, q) => watch.listPoints(tx, { concerns: q.concerns, kind: q.kind, skip: skip(q) }),

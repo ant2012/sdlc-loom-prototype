@@ -3,7 +3,7 @@ import { LoomError, refusedForAgents, row, rows, type Actor, type Tx } from './d
 import { Editor, Graph, PAGE, unique, type Page } from './graph.ts';
 import { notify } from './people.ts';
 import { openForEditing } from './proposals.ts';
-import { who, withTalk } from './scenarios.ts';
+import { who } from './scenarios.ts';
 
 export type NeedState = 'unanswered' | 'proposed' | 'agreed' | 'in_effect' | 'answered_by_scenario' | 'declined';
 
@@ -127,7 +127,7 @@ export async function listNeeds(tx: Tx, filter: { state?: string; concerns?: str
   for (const n of list) states[n.state] = (states[n.state] ?? 0) + 1;
   if (filter.state) list = list.filter((n) => (filter.state === 'unanswered' ? n.state === 'unanswered' : n.state !== 'unanswered'));
   const skip = filter.skip ?? 0;
-  return { total: list.length, states, found: await withTalk(tx, list.slice(skip, skip + PAGE)) };
+  return { total: list.length, states, found: list.slice(skip, skip + PAGE) };
 }
 
 /** Tells everyone whose need it answers that a proposal is in effect. */

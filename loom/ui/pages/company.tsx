@@ -8,12 +8,12 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Glyph, kindIcons, stateIcons } from '@/icons';
 import { linkTo, many, Me, plural, useApi, useKept, usePages, useSettled, words } from '@/lib/api';
-import { Box, Fact, First, Kind, Loaded, Page, Pages, Ref, Refs, Row, Rows, SearchBox, Section, State, Tags, upper, Wrong } from '@/parts';
+import { Box, companyStep, Fact, First, Kind, Loaded, Page, Pages, Ref, Refs, Row, Rows, SearchBox, Section, State, Tags, upper, wayTo, Wrong } from '@/parts';
 import { ItemFacts } from './more';
 import { numbers } from '@/charts';
 import { ProcessMap } from '@/flow';
 import { Overview } from './overview';
-import { Messages, Talk } from '@/talk';
+import { Talk } from '@/talk';
 import { ScenarioRows } from './scenario';
 
 const views: [string, string, LucideIcon][] = [['overview', 'Overview', LayoutDashboard], ['business', 'Business', kindIcons.process!], ['systems', 'Systems', kindIcons.system!], ['people', 'Teams and people', kindIcons.team!], ['gaps', 'Nobody responsible', UserX]];
@@ -36,15 +36,15 @@ export function Company() {
 
 const Found = ({ typed }: { typed: string }) => (
   <Pages from={usePages(`/items?${new URLSearchParams({ words: typed })}`)} none="Nothing has this name.">{(list) => (
-    <Rows>{list.map((i) => <Row key={i.id} to={linkTo(i.id)} title={i.name} note={`${i.kind} ${i.id}`} tags={<><Talk about={i} inside={!!i.coverage || i.kind === 'domain'} /><Covered c={i.coverage} /></>} />)}</Rows>
+    <Rows>{list.map((i) => <Row key={i.id} to={linkTo(i.id)} title={i.name} note={`${i.kind} ${i.id}`} tags={<><Talk about={i} inside /><Covered c={i.coverage} /></>} />)}</Rows>
   )}</Pages>
 );
 
 /** All items of one kind, behind the numbers of the overview. */
 export const OfKind = ({ kind }: { kind: string }) => (
-  <Page path={[<a href="#/company">Company</a>, upper(plural(kind))]} title={upper(plural(kind))}>
+  <Page path={[companyStep, { name: upper(plural(kind)) }]} title={upper(plural(kind))}>
     <Pages from={usePages(`/items?${new URLSearchParams({ kind })}`)} none="None yet.">{(list) => (
-      <Rows>{list.map((i) => <Row key={i.id} to={linkTo(i.id)} title={i.name} note={i.description ? `${i.id}, ${i.description}` : i.id} tags={<><Talk about={i} inside={!!i.coverage || i.kind === 'domain'} /><Covered c={i.coverage} /></>} />)}</Rows>
+      <Rows>{list.map((i) => <Row key={i.id} to={linkTo(i.id)} title={i.name} note={i.description ? `${i.id}, ${i.description}` : i.id} tags={<><Talk about={i} inside /><Covered c={i.coverage} /></>} />)}</Rows>
     )}</Pages>
   </Page>
 );
@@ -78,7 +78,7 @@ function Branch({ b }: { b: any }) {
         {b.kind !== 'scenario' && <span className="text-xs text-muted-foreground">{b.kind}</span>}
         {b.note && <State value={b.note} />}
         {b.missing?.map((m: string) => <Badge key={m} variant="bad"><UserX aria-hidden="true" />{m}</Badge>)}
-        <Talk about={b} inside={b.can_open} />
+        <Talk about={b} inside />
         <Covered c={b.coverage} />
       </div>
       <CollapsibleContent className="ml-4.5 border-l pl-2 max-sm:ml-2 max-sm:pl-1">{open && <Branches path={`/tree?under=${b.id}`} />}</CollapsibleContent>
@@ -103,9 +103,8 @@ export function Thing({ id }: { id: string }) {
   return (
     <Loaded from={from}>{(i) => {
       const groups = Map.groupBy(i.links as any[], (l) => (reads[l.kind] ? reads[l.kind]![l.from.id === i.id ? 0 : 1] : l.from.id === i.id ? l.kind : `${l.kind} (from)`));
-      const parent = i.links.find((l: any) => ['parent_of', 'consists_of'].includes(l.kind) && l.to.id === i.id)?.from;
       return (
-        <Page path={[<a href="#/company">Company</a>, ...(parent ? [<Ref plain to={parent} />] : []), i.id]} title={i.name}
+        <Page path={i.need ? [{ name: 'Needs', to: '#/needs' }, { name: i.id, id: i.id }] : i.decision ? [companyStep, { name: 'Decisions', to: '#/company/decisions' }, { name: i.id, id: i.id }] : wayTo(i.above, i.id)} title={i.name}
           tags={<><Kind is={i.kind}>{i.team_type ? `${words(i.team_type)} ` : ''}{i.kind}</Kind>{i.fictional && <Badge variant="quiet">invented for the prototype</Badge>}</>} lead={i.need?.words ?? i.description} wide={i.flow && <ProcessMap flow={i.flow} />}
           aside={<div className="grid grid-cols-1 gap-4">{told}{groups.size > 0 && <Box className="[&>div]:gap-4">{[...groups].map(([label, links]) => (
             <Fact key={label} title={`${label}${links.length > 8 ? ` (${links.length})` : ''}`}><First list={links}>{(some) => <Refs plain list={some.map((l) => (l.from.id === i.id ? l.to : l.from))} />}</First></Fact>
@@ -113,7 +112,6 @@ export function Thing({ id }: { id: string }) {
           <ItemFacts i={i} me={me} done={from.reload} />
           {filter && <Section title={id.startsWith('PE') ? 'Scenarios that concern them' : 'Scenarios'}><ScenarioRows filter={{ [filter]: id }} none="None yet." /></Section>}
           {i.not_covered.length > 0 && <Section title="Known, but not described" count={i.not_covered.length}><Rows>{i.not_covered.map((n: string) => <Row key={n} icon={SearchX}><p>{n}</p></Row>)}</Rows></Section>}
-          <Messages list={i.messages} about={i.id} done={from.reload} />
         </Page>
       );
     }}</Loaded>

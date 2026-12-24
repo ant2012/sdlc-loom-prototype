@@ -4,7 +4,7 @@ import { LoomError, rows, type Tx } from './db.ts';
 import { Editor, Graph, PAGE, type Page, type Item, type ItemKind, type LinkKind } from './graph.ts';
 import { readNeeds } from './needs.ts';
 import { delegationsAbout } from './people.ts';
-import { coverageOf, currentContents, messagesAbout, scenariosLinkedTo, withTalkInside, type Conversations, type Coverage } from './scenarios.ts';
+import { coverageOf, currentContents, scenariosLinkedTo, withTalkInside, type Conversations, type Coverage } from './scenarios.ts';
 import { readDecision } from './watch.ts';
 
 type Named = { name: string; description?: string };
@@ -218,7 +218,6 @@ export async function readItem(tx: Tx, ref: string) {
       from: graph.brief(l.from_id), kind: l.label || l.kind, to: graph.brief(l.to_id),
     })),
     not_covered: (await rows(tx, 'select description from uncovered_part where item_id = $1 order by id', [item.id])).map((r) => r.description),
-    messages: await messagesAbout(tx, graph, item.id),
   };
 }
 

@@ -1,5 +1,5 @@
 // The company as trees. A branch is read only when someone opens it.
-import { LoomError, type Tx } from './db.ts';
+import { LoomError, rows, type Tx } from './db.ts';
 import { Graph, PAGE, unique, type Brief, type Item, type ItemKind, type Page } from './graph.ts';
 import { coverageOf, findScenarios, withTalkInside, type Conversations, type Coverage } from './scenarios.ts';
 
@@ -57,4 +57,29 @@ export async function readTree(tx: Tx, input: { view?: string; under?: string; s
       };
     }), ...(scenarios?.found ?? []).map((s) => ({ id: s.id, name: s.title, kind: 'scenario' as const, can_open: false, note: s.state === 'in_effect' ? undefined : s.state }))]),
   };
+}
+
+/** What an item is in, from the top down: the way to it in the trees. With several, the first one counts. */
+export async function above(tx: Tx, id: string): Promise<Brief[]> {
+  const path: Brief[] = [];
+  for (let at = id; ;) {
+    const [parent] = await rows<Brief>(
+      tx,
+      `select i.id, i.name from link l join item i on i.id = case when l.kind in ('member_of', 'leads') then l.to_id else l.from_id end
+       where l.ended_event is null and (l.to_id = $1 and l.kind in ('parent_of', 'consists_of', 'exposes') or l.from_id = $1 and l.kind in ('member_of', 'leads'))
+       order by l.kind = 'leads', l.id limit 1`,
+      [at],
+    );
+    if (!parent) return path;
+    path.unshift(parent);
+    at = parent.id;
+  }
+}
+
+/** A scenario is in its process, or in its module if it has none. */
+export async function aboveScenario(tx: Tx, scenario: { processes: Brief[]; modules: Brief[] }): Promise<Brief[]> {
+  const parent = scenario.processes[0] ?? scenario.modules[0];
+  if (!parent) return [];
+  const [{ name }] = await rows(tx, 'select name from item where id = $1', [parent.id]);
+  return [...await above(tx, parent.id), { id: parent.id, name }];
 }

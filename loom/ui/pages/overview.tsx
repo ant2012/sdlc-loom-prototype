@@ -8,8 +8,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Bars, Known, Processes } from '@/charts';
 import { Glyph, kindIcons, pointIcon, stateIcons } from '@/icons';
 import { linkTo, many, plural, useApi, usePages, versionOf, when, words } from '@/lib/api';
-import { Fold, Kind, Loaded, Page, Pages, Quiet, Ref, Refs, Row, Rows, State } from '@/parts';
-import { Talk } from '@/talk';
+import { companyStep, Fold, Kind, Loaded, Page, Pages, Quiet, Ref, Refs, Row, Rows, State } from '@/parts';
 import { kinds } from './more';
 
 /** One number, what it is part of, and the list behind it. Without `n`, it is still loading. */
@@ -44,7 +43,7 @@ export function Overview() {
           <Stat n={s.decisions} icon={kindIcons.decision} label="Decisions" to="#/company/decisions" note={decisions?.found[0] && `the latest on ${when(decisions.found[0].decided_at)}`} />
           <Stat n={needs && (needs.states.unanswered ?? 0)} icon={kindIcons.need} label="Needs without an answer" to="#/needs" note={needs && `of ${many(needs.total, 'need')}`} />
           <Stat n={points?.total} icon={Flag} label="Pointed out" to="#/points" note={points && many(Object.keys(points.kinds).length, 'kind')} />
-          <Stat n={s.open_questions} icon={CircleQuestionMark} label="Open questions" to="#/company/questions" note={`${many(s.conversations.all, 'conversation')} in all`} />
+          <Stat n={s.open_questions} icon={CircleQuestionMark} label="Open questions" to="#/company/questions" note={`${many(s.conversations.all, 'conversation')} about open proposals`} />
           <Stat n={s.not_covered} icon={SearchX} label="Known gaps" to="#/company/known-gaps" note="found, but not described" />
         </div>
         {s.statements > 0 && <Panel title={`How the ${s.statements.toLocaleString()} statements are known`} lead="“Seen running” means at least once. Reading the source shows what it says, not what happens."><Known s={s} /></Panel>}
@@ -71,10 +70,9 @@ export function Overview() {
   );
 }
 
-const company = <a href="#/company">Company</a>;
 
 export const Questions = () => (
-  <Page path={[company, 'Open questions']} title="Open questions" lead="What the software or the people could not settle yet. Open one to answer it.">
+  <Page path={[companyStep, { name: 'Open questions' }]} title="Open questions" lead="What the software or the people could not settle yet. Open one to answer it.">
     <Pages from={usePages('/questions')} none="No question is open.">{(list) => (
       <Rows>{list.map((q) => <Row key={q.id} icon={CircleQuestionMark} to={q.proposal ? versionOf(q.about.id, q.proposal.id) : linkTo(q.about.id)} title={q.question} note={`${q.about.id} ${q.about.name}${q.proposal ? ` as proposed in ${q.proposal.id}` : ''}, asked by ${q.by}`} tags={q.asked_to && <Badge variant="quiet">for {q.asked_to.name}</Badge>} />)}</Rows>
     )}</Pages>
@@ -82,7 +80,7 @@ export const Questions = () => (
 );
 
 export const KnownGaps = () => (
-  <Page path={[company, 'Known gaps']} title="Known gaps" lead="Parts that someone found but left out, each with the item it belongs to.">
+  <Page path={[companyStep, { name: 'Known gaps' }]} title="Known gaps" lead="Parts that someone found but left out, each with the item it belongs to.">
     <Pages from={usePages('/not-covered')} none="No gap is noted.">{(list) => (
       <Rows>{list.map((g) => <Row key={g.item.id + g.description} icon={SearchX} to={linkTo(g.item.id)} title={g.description} note={`${g.item.id} ${g.item.name}`} tags={<Kind is={g.item.kind} />} />)}</Rows>
     )}</Pages>
@@ -90,7 +88,7 @@ export const KnownGaps = () => (
 );
 
 export const AllTickets = () => (
-  <Page path={[company, 'Tickets']} title="Tickets" lead="Work in the issue tracker, and the scenarios and proposals it is about.">
+  <Page path={[companyStep, { name: 'Tickets' }]} title="Tickets" lead="Work in the issue tracker, and the scenarios and proposals it is about.">
     <Pages from={usePages('/tickets')} none="No ticket is known.">{(list) => (
       <Rows>{list.map((t) => <Row key={t.id} icon={Ticket} title={t.url ? <a href={t.url} target="_blank" rel="noreferrer" className="text-link underline-offset-4 hover:underline">{t.title}</a> : t.title} tags={<State value={t.state} />}>
         <Quiet>{t.id}{t.team && `, ${t.team.name}`}</Quiet>{t.refers_to.length > 0 && <Refs list={t.refers_to} />}</Row>)}</Rows>
@@ -99,10 +97,10 @@ export const AllTickets = () => (
 );
 
 export const Decisions = () => (
-  <Page path={[company, 'Decisions']} title="Decisions" lead="What was agreed, the latest first. Open one to see why, who approved it, and what it changed.">
+  <Page path={[companyStep, { name: 'Decisions' }]} title="Decisions" lead="What was agreed, the latest first. Open one to see why, who approved it, and what it changed.">
     <Pages from={usePages('/decisions')} none="Nothing is decided yet.">{(list) => (
       <Rows>{list.map((d) => <Row key={d.id} to={linkTo(d.id)} title={d.name} note={`${d.id} from ${d.proposal.id}, ${many(d.scenarios, 'scenario')}`}
-        tags={<><Talk about={d} />{d.look_again_on && <Badge variant="quiet">look again on {d.look_again_on}</Badge>}{!d.still_stands && <State value="given up" />}<span className="text-xs text-muted-foreground">{when(d.decided_at)}</span></>} />)}</Rows>
+        tags={<>{d.look_again_on && <Badge variant="quiet">look again on {d.look_again_on}</Badge>}{!d.still_stands && <State value="given up" />}<span className="text-xs text-muted-foreground">{when(d.decided_at)}</span></>} />)}</Rows>
     )}</Pages>
   </Page>
 );

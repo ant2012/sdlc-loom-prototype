@@ -6,17 +6,27 @@ import { agreeWhereReady, examine, loadProposal, openProposalsNear } from './pro
 import { coverageOf, currentContents, evidenceLevels, openQuestions, scenariosLinkedTo, who, withTalk, type EvidenceLevel } from './scenarios.ts';
 import { listPoints } from './watch.ts';
 
-/** The proposal whose version of a scenario is meant. A scenario that is only proposed has no other version to talk about. */
+const instead = 'If it looks like a mistake, mark the statement. If someone needs it to be different, record the need. To change it, start a proposal, and talk there.';
+
+/** Conversations are about changes that are not decided yet: an open proposal, or its version of a scenario. Returns the proposal if a version is meant. */
 async function versionAsked(tx: Tx, graph: Graph, about: Item, ref?: string): Promise<string | null> {
-  if (about.kind !== 'scenario') {
-    if (ref) throw new LoomError('Name a proposal only together with one of its scenarios.');
-    return null;
+  if (about.kind !== 'scenario' && about.kind !== 'proposal') throw new LoomError(`Conversations are about proposals and the scenarios in them, not about a ${about.kind}. ${instead}`);
+  if (about.kind === 'proposal' && ref) throw new LoomError('Name a proposal only together with one of its scenarios.');
+  const id = about.kind === 'proposal' ? about.id : ref ? graph.find(ref, 'proposal').id
+    : (await row<{ proposal_id: string }>(tx, "select proposal_id from scenario_now where scenario_id = $1 and state = 'proposed'", [about.id]))?.proposal_id;
+  if (!id) {
+    const open = await rows<{ id: string }>(
+      tx, `select p.id from proposal p join proposal_item i on i.proposal_id = p.id
+           where i.scenario_id = $1 and i.dropped_event is null and p.state in ('draft', 'open') order by p.event_id`, [about.id],
+    );
+    throw new LoomError(`What counts now of ${about.id} is decided. ${open.length ? `Name the proposal that you mean: ${open.map((p) => p.id).join(', ')}. ` : ''}${instead}`);
   }
-  if (!ref) return (await row<{ proposal_id: string }>(tx, "select proposal_id from scenario_now where scenario_id = $1 and state = 'proposed'", [about.id]))?.proposal_id ?? null;
-  const { id } = graph.find(ref, 'proposal');
-  const there = await row(tx, "select id from version_now where scenario_id = $1 and proposal_id = $2 and state not in ('withdrawn', 'revised') limit 1", [about.id, id]);
-  if (!there) throw new LoomError(`${id} has no version of ${about.id}.`);
-  return id;
+  if (about.kind === 'scenario' && !await row(tx, "select id from version_now where scenario_id = $1 and proposal_id = $2 and state not in ('withdrawn', 'revised') limit 1", [about.id, id])) {
+    throw new LoomError(`${id} has no version of ${about.id}.`);
+  }
+  const { state } = (await row<{ state: string }>(tx, 'select state from proposal where id = $1', [id]))!;
+  if (!['draft', 'open'].includes(state)) throw new LoomError(`${id} is ${state}, so its conversations are closed.`);
+  return about.kind === 'scenario' ? id : null;
 }
 
 export async function askQuestion(tx: Tx, event: number, input: { about: string; question: string; to?: string; proposal?: string }) {
@@ -58,9 +68,10 @@ export async function closeQuestion(
 
 export async function giveOpinion(tx: Tx, event: number, input: { proposal: string; opinion: string; scenario?: string }) {
   const graph = await Graph.load(tx);
-  const { id } = graph.find(input.proposal, 'proposal');
+  const proposal = graph.find(input.proposal, 'proposal');
+  const { id } = proposal;
   const scenario = input.scenario && graph.find(input.scenario, 'scenario');
-  if (scenario) await versionAsked(tx, graph, scenario, id);
+  await versionAsked(tx, graph, scenario || proposal, scenario ? id : undefined);
   await tx.query("insert into message (about, proposal_id, kind, body, event_id) values ($1, $2, 'opinion', $3, $4)", [scenario ? scenario.id : id, scenario ? id : null, input.opinion, event]);
   return { proposal: id, ...(scenario && { scenario: scenario.id }) };
 }
@@ -161,10 +172,16 @@ export async function attention(tx: Tx, ref: string) {
 
   const teams = me.kind === 'team' ? [me.id] : graph.teamsOf(me.id);
   const byScenario = new Map(contents.map((c) => [c.scenario_id, c]));
-  const questions = (await openQuestions(tx)).filter((q) => {
+  const open = await openQuestions(tx);
+  const asking = new Map((await rows<{ id: string; acts_for: string; scenarios: string[] }>(
+    tx, `select p.id, e.acts_for, array(select i.scenario_id from proposal_item i where i.proposal_id = p.id and i.dropped_event is null) as scenarios
+         from proposal p join event e on e.id = p.event_id where p.id = any($1)`, [unique(open.map((q) => q.proposal_id ?? q.about))],
+  )).map((p) => [p.id, p]));
+  // One to nobody in particular is for who made the proposal, and for those responsible for what it changes.
+  const questions = open.filter((q) => {
     if (q.asked_to) return people.includes(q.asked_to) || teams.includes(q.asked_to);
-    const content = byScenario.get(q.about);
-    return content ? responsible(content) : mine(q.about);
+    const proposal = asking.get(q.proposal_id ?? q.about)!;
+    return people.includes(proposal.acts_for) || (q.proposal_id ? [q.about] : proposal.scenarios).some((s) => byScenario.has(s) && responsible(byScenario.get(s)!));
   });
   return {
     for: graph.brief(me.id),

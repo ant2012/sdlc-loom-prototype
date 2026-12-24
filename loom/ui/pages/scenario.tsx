@@ -8,7 +8,7 @@ import { linkTo, many, Me, useApi, useKept, usePages, useSettled, versionOf, whe
 import { Known, numbers } from '@/charts';
 import { Messages, Talk, ToConversations } from '@/talk';
 import { placeOf, StepsSection, StepsView } from '@/flow';
-import { Action, Box, Buttons, Choice, Fact, Filters, Fold, Loaded, More, Note, Nothing, Out, Page, Pages, Picker, Quiet, Ref, Refs, Row, Rows, SearchBox, Section, State, Tags, Wrong } from '@/parts';
+import { Action, Box, Buttons, Choice, Fact, Filters, Fold, Loaded, More, Note, Nothing, Out, Page, Pages, Picker, Quiet, Ref, Refs, Row, Rows, SearchBox, Section, State, Tags, wayTo, Wrong } from '@/parts';
 
 const states: [string, string, LucideIcon?][] = ['', 'in_effect', 'agreed', 'proposed', 'retired'].map((s) => [s, s ? words(s) : 'any state', stateIcons[s]]);
 
@@ -156,8 +156,6 @@ export function Scenario({ id, proposal }: { id: string; proposal?: string }) {
   );
 }
 
-const pathTo = (s: any) => [<a href="#/scenarios">Scenarios</a>, ...(s.processes[0] ? [<Ref plain to={s.processes[0]} />] : []), s.id];
-
 const Around = ({ s }: { s: any }) => (
   <>
     <Fact title="Expected by"><Refs plain list={s.processes} /></Fact>
@@ -177,7 +175,7 @@ function Proposed({ s: now, by, choice }: { s: any; by: any; choice: ReactNode }
       const others = p.messages.filter((m: any) => m.kind !== 'answer').length - talk.filter((m: any) => m.kind !== 'answer').length;
       const gone = now.statements.filter((n: any) => !s.statements.some((x: any) => x.key === n.key || same(n, x)));
       return (
-        <Page path={pathTo(s)} title={s.title} tags={<><State value={s.state} /><State value={s.evidence_level} evidence /><ToConversations list={talk} /></>} lead={s.situation} aside={<Box><Around s={s} /></Box>}>
+        <Page path={wayTo(now.above, s.id)} title={s.title} tags={<><State value={s.state} /><State value={s.evidence_level} evidence /><ToConversations list={talk} /></>} lead={s.situation} aside={<Box><Around s={s} /></Box>}>
           {choice}
           <Note tone="warn" title="This does not count yet"><p>It is how <Ref plain to={by} /> would change it. Changed and new statements are marked.</p></Note>
           <StepsSection s={s} />
@@ -194,9 +192,10 @@ function Proposed({ s: now, by, choice }: { s: any; by: any; choice: ReactNode }
 
 function Current({ s, choice, done }: { s: any; choice: ReactNode; done: () => void }) {
   const told = useApi(`/summary?about=${s.id}`).data;
+  const waits = s.state === 'proposed' ? s.open_proposals[0]?.id : undefined;
   return (
-    <Page path={pathTo(s)} title={s.title}
-      tags={<><State value={s.state} /><State value={s.evidence_level} evidence />{s.version && <span className="text-muted-foreground">version {s.version}</span>}<ToConversations list={s.messages} /></>} lead={s.situation}
+    <Page path={wayTo(s.above, s.id)} title={s.title}
+      tags={<><State value={s.state} /><State value={s.evidence_level} evidence />{s.version && <span className="text-muted-foreground">version {s.version}</span>}{waits && <ToConversations list={s.messages} />}</>} lead={s.situation}
       aside={<Box>
         {told && Object.values(told.known).filter(Boolean).length > 1 && <Fact title="How it is known"><Known s={told} /></Fact>}
         <Around s={s} />
@@ -214,7 +213,7 @@ function Current({ s, choice, done }: { s: any; choice: ReactNode; done: () => v
       <StepsSection s={s} />
       <Section title="What should happen" count={s.statements.length}><Box><Statements list={s.statements} of={s.id} done={done} /><Checked list={s.checked} /></Box></Section>
       {s.delivery.length > 0 && <Delivery list={s.delivery} done={done} />}
-      <Messages list={s.messages} about={s.id} proposal={s.state === 'proposed' ? s.open_proposals[0]?.id : undefined} done={done} />
+      <Messages list={s.messages} about={s.id} proposal={waits} closed={!waits} done={done} />
       {s.history.length > 0 && <Section title="Other versions">{s.history.map((v: any) => (
         <Fold key={v.version} title={`Version ${v.version}`} tags={<State value={v.state} />}><p>{v.situation}</p><Statements list={v.statements} /></Fold>))}</Section>}
     </Page>

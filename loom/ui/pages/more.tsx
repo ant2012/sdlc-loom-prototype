@@ -5,7 +5,6 @@ import { Badge } from '@/components/ui/badge';
 import { Glyph, iconOf, kindIcons, pointIcon, stateIcons } from '@/icons';
 import { linkTo, many, Me, useApi, useKept, usePages, when, words } from '@/lib/api';
 import { Bars } from '@/charts';
-import { Talk } from '@/talk';
 import { Action, Box, Buttons, Choice, Fact, Filters, First, Page, Pages, Quiet, Quote, Ref, Refs, Row, Rows, Section, State, Tags, Linked } from '@/parts';
 
 /** What each kind of point is called in the filter. */
@@ -77,7 +76,7 @@ export function Needs() {
 
 const NeedRows = ({ path }: { path: string }) => (
   <Pages from={usePages(path)} none="No need here.">{(list) => <Rows>{list.map((n) => (
-    <Row key={n.id} to={linkTo(n.id)} title={n.name} note={`${n.stakeholder.name}${n.about ? `, about ${n.about.name}` : ''}: ${n.words}`} tags={<><Talk about={n} /><State value={n.state} /></>} />
+    <Row key={n.id} to={linkTo(n.id)} title={n.name} note={`${n.stakeholder.name}${n.about ? `, about ${n.about.name}` : ''}: ${n.words}`} tags={<State value={n.state} />} />
   ))}</Rows>}</Pages>
 );
 
