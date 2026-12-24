@@ -30,6 +30,7 @@ Answers are short, because agents pay for every word they read. `read_scenario` 
 | `start_proposal` | Start a proposal, with the reason and rejected alternatives |
 | `draft_scenario` | Add a scenario to a proposal, or send it again as a whole |
 | `revise_statements` | Change, add, or remove single statements. The rest of the scenario stays as it is |
+| `describe_steps` | Say in what order things happen, where variations leave that order, and which scenario comes next |
 | `propose_retiring` | Add the retirement of a scenario to a proposal |
 | `drop_from_proposal` | Take a scenario or contract change out of a proposal |
 | `plan_rollout` | Who gets a change first, and what ends the rollout. For an agreed change, propose to go further |
@@ -56,5 +57,7 @@ Lists come 50 at a time, with the total. `skip` gets the next ones.
 The describing tools can be repeated: an item with the same name is updated, not added twice.
 
 `start_proposal` returns the kinds of cases to look for, and `draft_scenario` takes what was found for each in `checked`. For a small correction, `revise_statements` takes only what is different. Sources and marks of a changed statement stay unless they are named. Evidence from running it does not, because other words can mean something else. With a `source_base` on the proposal, sources are given as paths.
+
+`describe_steps` replaces the whole order of a scenario and leaves its statements alone. Later edits keep the order, and a variation that gets another number keeps its place. The answer names the variations without a place, and the names already used for those who take part, so that "Shop" does not become "Store" in the next scenario.
 
 An answer from an agent does not close a question. A person closes it, or the agent revises the scenario with the answer and names the question it settles.

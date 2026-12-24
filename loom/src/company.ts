@@ -1,3 +1,4 @@
+import { processFlow } from './steps.ts';
 import { readContract } from './contracts.ts';
 import { LoomError, rows, type Tx } from './db.ts';
 import { Editor, Graph, PAGE, type Page, type Item, type ItemKind, type LinkKind } from './graph.ts';
@@ -210,7 +211,7 @@ export async function readItem(tx: Tx, ref: string) {
     ...(need && { need }),
     ...(item.kind === 'contract' && { contract: await readContract(tx, graph, item.id) }),
     ...(item.kind === 'decision' && { decision: await readDecision(tx, graph, item.id) }),
-    ...(item.kind === 'process' && { products_differ: await differences(tx, graph, item.id) }),
+    ...(item.kind === 'process' && { products_differ: await differences(tx, graph, item.id), flow: await processFlow(tx, graph, item.id) }),
     ...(item.kind === 'system' && { what_is_left: await whatIsLeft(tx, graph, item.id) }),
     delegations: await delegationsAbout(tx, graph, item.id),
     links: graph.linksOf(item.id).map((l) => ({

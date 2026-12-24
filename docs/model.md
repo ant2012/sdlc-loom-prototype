@@ -28,6 +28,8 @@ erDiagram
     SCENARIO }o--o{ SCENARIO : "refers to"
     SCENARIO ||--|{ VERSION : has
     VERSION }o--|{ STATEMENT : states
+    VERSION ||--o{ STEP : "goes through"
+    VERSION }o--o{ SCENARIO : "leads to"
     STATEMENT ||--o{ EVIDENCE : "is supported by"
     PROPOSAL ||--o{ VERSION : drafts
     PROPOSAL ||--o{ IMPACT : "is assessed for"
@@ -48,6 +50,7 @@ Messages can be about anything in both diagrams. Events record who did what, and
 | Item | Anything that can be linked or discussed: domain, product, process, person, team, system, module, contract, scenario, user need, proposal, decision, audience. It has a readable ID such as `SC-12`. |
 | Link | A relationship between two items, with its kind. An ended link is kept. |
 | Version | The content of a scenario at one moment: situation, statements, processes, modules, business ops teams, and the scenarios it refers to. |
+| Step | One part of the normal way to the outcome: who does what, for whom. It belongs to a version. The version also says where each variation leaves the steps, and which scenarios come next. |
 | Statement | One thing that can be proven: the expected outcome or one variation. It says when, then, how it is proven, and whether it is a manual step. |
 | Evidence | A reference that supports or contradicts a statement, the module, and the software version it was seen on. |
 | Proposal | Adds, changes, or retires scenarios. It is a proposal for existing behavior or for a change, never both. |

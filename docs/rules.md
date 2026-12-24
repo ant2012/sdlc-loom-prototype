@@ -110,6 +110,25 @@ One list shows everything that does not fit together, with the people who can do
 | Tickets | None for an agreed version. One that describes something else, or an outdated version. All closed, but not proven. One without a scenario, until the team lead decides |
 | Responsibility | Anything nobody is responsible for |
 
+## Products
+
+A process often serves several products. What a scenario says then holds for all of them, unless it names one:
+
+- **A variation** can be only for one product. Changing only such variations needs only the owners of that product.
+- **A whole scenario** can be only about one product. Its outcome says so. The owners of the other products are told, but not asked.
+- Naming a product changes no words, so what was seen running still counts.
+- "Another program does this" is no reason by itself. Name a product only if the others cannot get into this case.
+
+## Steps
+
+A scenario can say in what order things happen: who does what, for whom, where each variation leaves that order, and which scenario comes next.
+
+- The order belongs to the version, so it is approved with the scenario. For a change, a new order needs the same people as new statements.
+- For existing behavior, every step needs a source, like every statement.
+- Loom refuses an order that cannot be: a place at a step that does not exist, a way back that leads forward, or a scenario that leads to itself.
+- A variation goes on with the next step, goes back to an earlier one, or ends there. One that belongs to no single step has no place.
+- Steps are optional. A scenario without them is shown as before.
+
 ## What looks wrong
 
 A scenario describes what the software does, also when that is a mistake. So a statement can be marked as looking wrong, with the reason.

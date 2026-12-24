@@ -9,7 +9,7 @@ const groups: [title: string, about: string, tables: string[]][] = [
   ['Items and links', `Everything that can be linked or discussed is a row in \`item\`, and \`kind\` says what it is. **People and teams are items too**, so there is no table for them. Who leads, belongs to, approves, or delivers what is in \`link\`.`,
     ['item', 'link', 'uncovered_part', 'event']],
   ['Scenarios', 'The scenario itself is an item. Its content is in versions, and a version consists of statements.',
-    ['version', 'version_link', 'version_state', 'statement', 'version_statement', 'version_check', 'evidence', 'looks_wrong', 'looks_wrong_closing', 'version_search', 'version_alike']],
+    ['version', 'version_link', 'version_state', 'statement', 'version_statement', 'version_check', 'version_step', 'version_branch', 'version_next', 'evidence', 'looks_wrong', 'looks_wrong_closing', 'version_search', 'version_alike']],
   ['Proposals and decisions', '`person_id` is always an item of the kind `person`.',
     ['proposal', 'proposal_item', 'proposal_need', 'impact', 'impact_confirmation', 'approval', 'overlap_dismissal', 'decision', 'decision_version']],
   ['User needs', 'What stakeholders asked for, and what an owner answered. What became of a need follows from the proposals that answer it.', ['need', 'need_answer', 'need_link']],

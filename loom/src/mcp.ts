@@ -204,7 +204,7 @@ Leave out "scenario" for a new one. The answer lists what still stands in the wa
     proposal: ref('proposal'), scenario: ref('scenario to change or revise').optional(),
     title: text('A short sentence that says what happens'),
     situation: text('Who, and in what circumstances'),
-    outcome: z.strictObject(statement).describe('What is expected normally'),
+    outcome: z.strictObject({ ...statement, only_for_product: optional('If the whole scenario is only about one product') }).describe('What is expected normally'),
     variations: z.array(z.strictObject({
       when: text('The case'), ...statement, only_for_product: optional('If only one product behaves this way'),
     })).optional().describe('Cases where the outcome differs'),
@@ -223,7 +223,7 @@ For a changed statement, what you leave out stays too, with its sources. If you 
     change: z.array(z.strictObject({
       statement: text('"outcome", "V1", "V2", and so on'), when: optional('The case'), ...statement, then: optional('What happens, in business language'),
       looks_wrong: z.string().optional().describe('Why it looks wrong. It replaces an earlier mark of yours, and empty takes that back. Leave it out to keep it'),
-      only_for_product: optional('If only one product behaves this way'),
+      only_for_product: z.string().optional().describe('If only one product behaves this way. On the outcome: if the whole scenario is only about it. Empty takes it back'),
     })).optional(),
     add: z.array(z.strictObject({ when: text('The case'), ...statement, only_for_product: optional('If only one product behaves this way') })).optional().describe('New variations. They come last'),
     remove: names('Statements that are not true or not needed, such as "V4"'),
@@ -231,6 +231,23 @@ For a changed statement, what you leave out stays too, with its sources. If you 
     seen_on: optional('Version of the software that new sources belong to'),
     checked: checkedCases,
   }, (tx, event, i) => proposals.reviseStatements(tx, event, actor, i));
+  change('describe_steps', `Say in what order things happen in a scenario, where each variation leaves that order, and which scenario comes next. People see it as a diagram.
+Always send all of it: it replaces the earlier order. The statements stay as they are.`, {
+    proposal: ref('proposal'), scenario: ref('scenario'),
+    steps: z.array(z.strictObject({
+      who: text('Who or what acts, in one or two words: "Shopper", "Shop", "Payment provider". Always the same name for the same one'),
+      does: text('What they do, in a few words that go on from the name: "reserves the amount"'),
+      to: optional('Who or what receives it, if that is someone else'),
+      source: optional('Link to the line that shows it happens at this point. Only the path, if the proposal has a source_base. Required for existing behavior'),
+    })).min(2).max(12).describe('The normal way to the outcome, in order. Mostly 3 to 8. Only what someone in the business would name'),
+    variations: z.array(z.strictObject({
+      statement: text('"V1", "V2", and so on'), at_step: z.int().min(1).describe('Number of the step where it first differs'),
+      goes: z.enum(['on', 'back', 'ends']).describe('on: the next steps follow all the same. back: it starts again at an earlier step, or this one. ends: it stops there, and the next steps do not follow'),
+      back_to: z.int().min(1).optional().describe('For "back": the number of that step'),
+    })).optional().describe('Leave one out if it belongs to no single step'),
+    leads_to: z.array(z.strictObject({ scenario: ref('scenario that comes next'), when: optional('In a few words, if it is not the normal way') })).optional()
+      .describe('What happens next in the process. Not what it only depends on: that is refers_to'),
+  }, (tx, event, i) => proposals.describeSteps(tx, event, actor, i));
   change('propose_retiring', 'Add to a proposal that a scenario is no longer wanted.', {
     proposal: ref('proposal'), scenario: ref('scenario'), reason: text('Why'),
   }, (tx, event, i) => proposals.proposeRetiring(tx, event, actor, i));

@@ -73,13 +73,18 @@ erDiagram
     version |o--o{ version : based_on
     version ||--o{ version_alike : version_a
     version ||--o{ version_alike : version_b
+    version ||--o{ version_branch : version_id
+    statement ||--o{ version_branch : statement_id
     version ||--o{ version_check : version_id
     version ||--o{ version_link : version_id
     item ||--o{ version_link : item_id
+    version ||--o{ version_next : version_id
+    item ||--o{ version_next : scenario_id
     version ||--o| version_search : version_id
     version ||--o{ version_state : version_id
     version ||--o{ version_statement : version_id
     statement ||--o{ version_statement : statement_id
+    version ||--o{ version_step : version_id
     version {
         int8 id PK
         text scenario_id FK
@@ -122,6 +127,26 @@ erDiagram
         int8 version_id PK, FK
         text looked_for PK
         text finding
+    }
+    version_step {
+        int8 version_id PK, FK
+        int4 position PK
+        text who
+        text does
+        text receiver
+        text source
+    }
+    version_branch {
+        int8 version_id PK, FK
+        int8 statement_id PK, FK
+        int4 at_step
+        text goes
+        int4 back_to "optional"
+    }
+    version_next {
+        int8 version_id PK, FK
+        text scenario_id PK, FK
+        text condition PK
     }
     evidence {
         int8 id PK
