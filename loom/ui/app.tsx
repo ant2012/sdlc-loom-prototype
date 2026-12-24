@@ -12,7 +12,7 @@ import { Kbd } from '@/components/ui/kbd';
 import { Sidebar, SidebarContent, SidebarFooter, SidebarGroup, SidebarGroupContent, SidebarHeader, SidebarInset, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, SidebarProvider, SidebarRail, SidebarTrigger, useSidebar } from '@/components/ui/sidebar';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
-import { Changed, linkTo, Me, useApi, useKept } from '@/lib/api';
+import { Changed, copied, file, linkTo, Me, useApi, useKept, when } from '@/lib/api';
 import { Finder, Person } from '@/parts';
 import { Attention, Teams, waiting } from '@/pages/attention';
 import { Company, Thing } from '@/pages/company';
@@ -61,9 +61,14 @@ function Menu({ page, count, name, choose }: { page: string; count: number; name
   );
 }
 
-function App() {
+/** Says what a visitor of the copy is looking at. */
+const Copied = ({ at }: { at: string }) => (
+  <p className="border-b bg-muted px-4 py-2 text-[13px] text-muted-foreground md:px-8">A read-only copy from {when(at)}. It describes <a className="text-link hover:underline" href="https://github.com/solidusio/solidus/tree/v3.2.0">Solidus 3.2.0</a>, mostly from reading its code. The company and its people are invented. <a className="text-link hover:underline" href="https://github.com/ant2012/sdlc-loom-prototype">About this prototype</a></p>
+);
+
+function App({ copy }: { copy?: { at: string; person: string } }) {
   const [page = '', id] = useHash();
-  const [me, setMe] = useKept('loom-me', 'PE-1');
+  const [me, setMe] = useKept('loom-me', copy?.person ?? 'PE-1');
   const [choosing, setChoosing] = useState(false);
   const [searching, setSearching] = useState(false);
   const { theme = 'system', setTheme } = useTheme();
@@ -89,6 +94,7 @@ function App() {
             <DropdownMenu><DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="Colors"><Now /></Button></DropdownMenuTrigger>
               <DropdownMenuContent align="end"><DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>{themes.map(([t, label, Icon]) => <DropdownMenuRadioItem key={t} value={t}><Icon />{label}</DropdownMenuRadioItem>)}</DropdownMenuRadioGroup></DropdownMenuContent></DropdownMenu>
           </div>
+          {copy && <Copied at={copy.at} />}
           <div key={`${page}/${id}/${me}`} className="mx-auto w-full max-w-6xl px-4 pt-8 pb-24 md:px-8">
             {page === 'scenarios' ? (id && id !== 'looks-wrong' ? <Scenario id={id} /> : <Scenarios />)
               : page === 'proposals' ? (id ? <Proposal id={id} /> : <Proposals />)
@@ -106,6 +112,7 @@ function App() {
   );
 }
 
+const copy = copied ? await file('about') : undefined;
 createRoot(document.getElementById('root')!).render(
-  <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange storageKey="loom-colors"><TooltipProvider><App /></TooltipProvider></ThemeProvider>,
+  <ThemeProvider attribute="class" defaultTheme="system" enableSystem disableTransitionOnChange storageKey="loom-colors"><TooltipProvider><App copy={copy} /></TooltipProvider></ThemeProvider>,
 );

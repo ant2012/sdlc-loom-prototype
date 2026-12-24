@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { exportAll, holdBack } from '../src/export.ts';
+import { answerFrom } from '../ui/lib/copy.ts';
 import { readdir, readFile } from 'node:fs/promises';
 import { after, before, test } from 'node:test';
 import { describeDatabase, file } from '../db/diagram.ts';
@@ -511,4 +513,31 @@ test('single statements can be changed without sending the whole scenario', asyn
   assert.equal(last.V2.then, 'Nobody looks for it.');
   assert.equal(last.V2.looks_wrong, undefined, 'an empty mark takes it back');
   assert.deepEqual(last.V2.evidence.map((e: any) => e.reference), ['parcel.rb:three']);
+});
+
+test('a copy without a server gives the same answers as the API', async () => {
+  const get = world.person(people.Dina);
+  const files = await exportAll(get);
+  const copy = (path: string) => answerFrom(async (name) => files[name]!, path);
+  const { found: items } = await get('/items');
+  const process = items.find((i: any) => i.kind === 'process').id;
+  const same = [
+    '/summary', `/summary?about=${process}`, `/attention/${people.Dina}`, `/items/${process}`, '/tree?view=business', '/questions', '/gaps', '/not-covered',
+    '/items', '/items?kind=person', `/items?words=${process}`, '/scenarios', '/scenarios?state=in_effect', '/scenarios?looks_wrong=yes', `/scenarios?process=${process}`,
+    `/scenarios?concerns=${people.Dina}&state=proposed`, '/proposals?state=live', '/proposals?state=closed', `/proposals?state=live&concerns=${people.Dina}`,
+    '/points', `/points?concerns=${people.Dina}`, '/needs', '/needs?state=unanswered',
+  ];
+  for (const path of same) assert.deepEqual(await copy(path), await get(path), path);
+  const { found: [one] } = await get('/scenarios');
+  assert.ok((await copy(`/scenarios?${new URLSearchParams({ words: one.title })}`)).found.slice(0, 3).some((s: any) => s.id === one.id), 'words find a scenario by its title');
+  const shown = (await get('/scenarios')).found.find((s: any) => s.looks_wrong);
+  const [{ statement, why }] = shown.looks_wrong;
+  const { then } = (await get(`/scenarios/${shown.id}`)).statements.find((s: any) => s.key === statement);
+  const text = JSON.stringify(holdBack(files, [`${shown.id} ${statement}`]));
+  assert.ok(JSON.stringify(files).includes(why) && !text.includes(why) && !text.includes(then), 'a statement can be held back');
+  const withChecks = { scenarios: files.scenarios!, proposals: { a: { scenarios: [{ id: shown.id, proposed: { checked: { who: 'told elsewhere' } } }, { id: 'SC-0', proposed: { checked: { who: 'stays' } } }] } } };
+  const rest = JSON.stringify(holdBack(withChecks, [`${shown.id} ${statement}`]));
+  assert.ok(!rest.includes('told elsewhere') && rest.includes('stays'), 'and so is what was looked for');
+  assert.throws(() => holdBack(files, ['SC-1 V99']), /no statement/);
+  await assert.rejects(copy('/items/BP-99999'), /not part of the copy/);
 });

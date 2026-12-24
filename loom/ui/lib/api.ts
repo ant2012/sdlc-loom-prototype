@@ -1,6 +1,16 @@
 // Talking to the API, and what is remembered between visits.
 import { createContext, useCallback, useEffect, useState } from 'react';
 
+import { answerFrom } from './copy';
+
+/** Whether this is a copy without a server, as on GitHub Pages. */
+export const copied = import.meta.env.MODE === 'site';
+const loaded = new Map<string, Promise<any>>();
+export const file = (name: string): Promise<any> => {
+  if (!loaded.has(name)) loaded.set(name, fetch(`./data/${name}.json`).then((r) => (r.ok ? r.json() : Promise.reject(new Error('This part of the copy could not be loaded.')))));
+  return loaded.get(name)!;
+};
+
 export type Brief = { id: string; name: string };
 
 export const Me = createContext<string>('');
@@ -8,6 +18,7 @@ export const Me = createContext<string>('');
 export const Changed = createContext<() => void>(() => {});
 
 export async function call(path: string, me?: string, body?: unknown): Promise<any> {
+  if (copied) return answerFrom(file, path);
   const response = await fetch(`/api${path}`, body === undefined ? {} : {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-loom-person': me ?? '' }, body: JSON.stringify(body),
   });

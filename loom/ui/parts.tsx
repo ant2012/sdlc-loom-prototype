@@ -24,7 +24,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { call, Changed, linkTo, Me, useApi, useSettled, words, type Brief, type usePages } from '@/lib/api';
+import { call, Changed, copied, linkTo, Me, useApi, useSettled, words, type Brief, type usePages } from '@/lib/api';
 
 // ---- Page ----
 
@@ -269,6 +269,11 @@ export function Action({ label, path, body = {}, reason, required, fields = [], 
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const run = async () => {
+    if (copied) {
+      setOpen(false);
+      toast.info(`“${label}” does nothing here`, { description: 'This is a read-only copy, so nothing is saved.' });
+      return;
+    }
     setBusy(true);
     setError('');
     try {
