@@ -538,6 +538,8 @@ test('a copy without a server gives the same answers as the API', async () => {
   const withChecks = { scenarios: files.scenarios!, proposals: { a: { scenarios: [{ id: shown.id, proposed: { checked: { who: 'told elsewhere' } } }, { id: 'SC-0', proposed: { checked: { who: 'stays' } } }] } } };
   const rest = JSON.stringify(holdBack(withChecks, [`${shown.id} ${statement}`]));
   assert.ok(!rest.includes('told elsewhere') && rest.includes('stays'), 'and so is what was looked for');
+  const notes = JSON.stringify(holdBack(withChecks, [shown.id]));
+  assert.ok(!notes.includes('told elsewhere') && notes.includes('stays'), 'also without holding back a statement');
   assert.throws(() => holdBack(files, ['SC-1 V99']), /no statement/);
   await assert.rejects(copy('/items/BP-99999'), /not part of the copy/);
 });

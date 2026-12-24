@@ -49,16 +49,17 @@ export async function exportAll(ask: Ask) {
   return files;
 }
 
-/** Leaves out single statements, such as possible security holes that nobody should read before they are fixed. `held` has lines like "SC-12 V3". */
+/** Leaves out single statements, such as possible security holes that nobody should read before they are fixed. `held` has lines like "SC-12 V3", or "SC-12" for only what the author of a scenario looked for. */
 export function holdBack(files: Record<string, Record<string, unknown>>, held: string[]) {
   const texts = new Set<string>();
   const scenarios = new Set<string>();
   for (const line of held) {
-    const [id, key] = line.split(/\s+/) as [string, string];
+    const [id, key] = line.split(/\s+/) as [string, string?];
     const scenario = files.scenarios?.[`/scenarios/${id}`] as any;
     const statement = scenario?.statements.find((s: any) => s.key === key);
-    if (!statement) throw new Error(`There is no statement ${line}.`);
+    if (!scenario || (key && !statement)) throw new Error(`There is no statement ${line}.`);
     scenarios.add(id);
+    if (!key) continue;
     for (const text of [statement.then, ...(statement.looks_wrong ?? []).map((w: any) => w.why)]) texts.add(text);
   }
   const hidden = (x: any) => x && typeof x === 'object' && (texts.has(x.then) || texts.has(x.why));
@@ -86,7 +87,7 @@ if (import.meta.url === pathToFileURL(process.argv[1]!).href) {
   const list = process.env.LOOM_HOLD_BACK;
   const held = list ? (await readFile(list, 'utf8')).split('\n').map((l) => l.trim()).filter(Boolean) : [];
   const files = holdBack(all, held);
-  if (held.length) console.log(`${held.length} statements are held back`);
+  if (held.length) console.log(`${held.filter((l) => /\s/.test(l)).length} statements are held back`);
   await mkdir(folder, { recursive: true });
   for (const [name, content] of Object.entries(files)) {
     const text = JSON.stringify(content);
