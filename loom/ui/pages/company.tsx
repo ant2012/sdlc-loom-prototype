@@ -93,7 +93,7 @@ export function Thing({ id }: { id: string }) {
       return (
         <Page path={[<a href="#/company">Company</a>, ...(parent ? [<Ref plain to={parent} />] : []), i.id]} title={i.name}
           tags={<><Badge variant="quiet">{i.team_type ? `${words(i.team_type)} ` : ''}{i.kind}</Badge>{i.fictional && <Badge variant="quiet">invented for the prototype</Badge>}</>} lead={i.need?.words ?? i.description}
-          aside={<div className="grid gap-4">{told}{groups.size > 0 && <Box className="[&>div]:gap-4">{[...groups].map(([label, links]) => (
+          aside={<div className="grid grid-cols-1 gap-4">{told}{groups.size > 0 && <Box className="[&>div]:gap-4">{[...groups].map(([label, links]) => (
             <Fact key={label} title={`${label}${links.length > 8 ? ` (${links.length})` : ''}`}><First list={links}>{(some) => <Refs plain list={some.map((l) => (l.from.id === i.id ? l.to : l.from))} />}</First></Fact>
           ))}</Box>}</div>}>
           <ItemFacts i={i} me={me} done={from.reload} />

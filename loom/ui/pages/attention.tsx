@@ -23,7 +23,7 @@ export function Attention() {
   const told = useApi(`/summary?about=${me}`);
   return (
     <Loaded from={from}>{(a) => (
-      <Page title="My attention" aside={(kindsOf(a).length > 1 || !told.data || told.data.statements > 0) && <div className="grid gap-4">
+      <Page title="My attention" aside={(kindsOf(a).length > 1 || !told.data || told.data.statements > 0) && <div className="grid grid-cols-1 gap-4">
         {kindsOf(a).length > 1 && <Box><Fact title="What waits"><Bars list={kindsOf(a)} /></Fact></Box>}{numbers(told, 'What concerns you')}</div>} lead={waiting(a) ? `${many(waiting(a), 'thing')} waiting for ${a.for.name}.` : undefined}>
         {!waiting(a) && <Empty className="border border-dashed py-14"><EmptyHeader><EmptyMedia variant="icon"><CircleCheck /></EmptyMedia><EmptyTitle>Everything is up to date</EmptyTitle>
           <EmptyDescription>Nothing is waiting for {a.for.name}. Choose another person at the bottom of the menu to see theirs.</EmptyDescription></EmptyHeader></Empty>}

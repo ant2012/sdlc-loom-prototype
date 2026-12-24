@@ -66,8 +66,8 @@ export const Section = ({ title, count, children }: { title: string; count?: num
   </section>
 );
 
-export const Box = ({ children, className }: { children: ReactNode; className?: string }) => <Card className={className}><CardContent className="grid gap-3">{children}</CardContent></Card>;
-export const Fact = ({ title, children }: { title: string; children: ReactNode }) => <div className="grid gap-1.5"><h3 className="text-xs font-medium text-muted-foreground">{title}</h3>{children}</div>;
+export const Box = ({ children, className }: { children: ReactNode; className?: string }) => <Card className={className}><CardContent className="grid grid-cols-1 gap-3">{children}</CardContent></Card>;
+export const Fact = ({ title, children }: { title: string; children: ReactNode }) => <div className="grid grid-cols-1 gap-1.5"><h3 className="text-xs font-medium text-muted-foreground">{title}</h3>{children}</div>;
 export const Quiet = ({ children, className }: { children: ReactNode; className?: string }) => <p className={cn('text-[13px] text-muted-foreground', className)}>{children}</p>;
 export const Tags = ({ children, className }: { children: ReactNode; className?: string }) => <div className={cn('flex flex-wrap items-center gap-1.5 text-[13px]', className)}>{children}</div>;
 export const Buttons = ({ children }: { children: ReactNode }) => <div className="flex flex-wrap gap-2 empty:hidden">{children}</div>;

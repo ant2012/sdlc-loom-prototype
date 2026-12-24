@@ -21,7 +21,7 @@ const known = [
 export function Known({ s }: { s: any }) {
   const parts = known.filter(([k]) => s.known[k] > 0);
   return (
-    <div className="grid gap-3">
+    <div className="grid grid-cols-1 gap-3">
       <ul className="flex h-7 gap-0.5">{parts.map(([k, label, look]) => {
         const text = `${s.known[k].toLocaleString()} ${label}, ${share(s.known[k], s.statements)}`;
         return (
@@ -74,8 +74,8 @@ export function Bars({ list, n = 8 }: { list: { key: string; label: string; n: n
   const [all, setAll] = useState(false);
   const most = Math.max(...list.map((b) => b.n), 1);
   return (
-    <div className="grid gap-1.5">
-      <ul className="-mx-2 grid gap-0.5">{(all ? list : list.slice(0, n)).map((b) => {
+    <div className="grid grid-cols-1 gap-1.5">
+      <ul className="-mx-2 grid grid-cols-1 gap-0.5">{(all ? list : list.slice(0, n)).map((b) => {
         const inside = (
           <>
             <span className="flex items-baseline justify-between gap-3 text-[13px]"><span className={cn('min-w-0 truncate first-letter:uppercase', b.active && 'font-semibold')}>{b.label}</span>
@@ -86,7 +86,7 @@ export function Bars({ list, n = 8 }: { list: { key: string; label: string; n: n
                 {b.n > b.part && <i className={cn('rounded-r-full bg-mark-rest', !b.part && 'rounded-l-full')} style={{ flex: b.n - b.part }} />}</>}</span>
           </>
         );
-        const look = 'grid w-full gap-1.5 rounded-md px-2 py-1.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50';
+        const look = 'grid w-full grid-cols-1 gap-1.5 rounded-md px-2 py-1.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring/50';
         return <li key={b.key}>{b.to ? <a href={b.to} className={look} title={b.label}>{inside}</a> : b.pick ? <button type="button" aria-pressed={b.active} onClick={b.pick} className={cn(look, b.active && 'bg-muted')}>{inside}</button> : <div className={cn(look, 'hover:bg-transparent')}>{inside}</div>}</li>;
       })}</ul>
       {list.length > n && <Button variant="ghost" size="sm" className="-ml-1 justify-self-start text-link" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${list.length}`}</Button>}
