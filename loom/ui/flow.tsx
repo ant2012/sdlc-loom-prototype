@@ -222,7 +222,8 @@ export function ProcessMap({ flow }: { flow: any }) {
   const scenarios = flow.scenarios.filter((s: any) => !product || !s.only_for || s.only_for.id === product.id).map((s: any) => ({ ...s, ...(product && s.by_product?.[product.id]) }));
   const leads = flow.leads.filter((l: any) => [l.from, l.to].every((id) => scenarios.some((s: any) => s.id === id)));
   const linked = scenarios.filter((s: any) => leads.some((l: any) => l.from === s.id || l.to === s.id));
-  const alone = scenarios.filter((s: any) => !linked.includes(s));
+  // One of another process is only there for its arrow.
+  const alone = scenarios.filter((s: any) => !linked.includes(s) && !s.outside);
   const back = leadsBack(linked.map((s: any) => s.id), leads);
   const byId = new Map<string, any>(linked.map((s: any) => [s.id, s]));
   const node = (id: string) => id.replace('-', '');
@@ -240,8 +241,8 @@ export function ProcessMap({ flow }: { flow: any }) {
   return (
     <Section title="How it goes"><Box>
       {choice && <div>{choice}</div>}
-      <Drawing label="What leads where in this process" make={make} open={open} />
-      <Quiet>Solid arrows are the normal way, dashed ones a special case. With an orange frame, some of it looks wrong. {returns.length > 0 && '↑ goes back to an earlier one. '}{linked.some((s: any) => s.outside) && 'Other round boxes belong to another process. '}Click a box to open it.</Quiet>
+      {leads.length > 0 ? <><Drawing label="What leads where in this process" make={make} open={open} />
+      <Quiet>Solid arrows are the normal way, dashed ones a special case. With an orange frame, some of it looks wrong. {returns.length > 0 && '↑ goes back to an earlier one. '}{linked.some((s: any) => s.outside) && 'Other round boxes belong to another process. '}Click a box to open it.</Quiet></> : <p className="text-sm">{product ? `For ${product.name}, no` : 'No'} scenario here leads to another, so there is nothing to draw.</p>}
       {scenarios.length < flow.scenarios.length && <Quiet>Left out: {many(flow.scenarios.length - scenarios.length, 'scenario')} of another product.</Quiet>}
       {alone.length > 0 && <p className="text-sm"><span className="text-muted-foreground">At any time: </span>{alone.map((s: any, i: number) => <span key={s.id}>{i > 0 && ', '}<Ref plain to={s} /></span>)}</p>}
     </Box></Section>

@@ -23,7 +23,7 @@ const statements = `
     left join wrong w on w.version_id = live.id and w.statement_id = vs.statement_id)`;
 
 /** What a company consists of, in the order it is shown. */
-const described = ['product', 'domain', 'process', 'system', 'module', 'contract', 'team', 'person'];
+const described = ['domain', 'product', 'process', 'system', 'module', 'contract', 'team', 'person'];
 
 /** The processes, modules, and teams whose scenarios count for an item. */
 function partsOf(graph: Graph, { id, kind }: Item): string[] {

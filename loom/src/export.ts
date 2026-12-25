@@ -35,7 +35,7 @@ export async function exportAll(ask: Ask) {
     await one(kind === 'scenario' ? `/scenarios/${id}` : kind === 'proposal' ? `/proposals/${id}` : `/items/${id}`);
     await one(`/summary?about=${id}`);
   });
-  await each(of('domain', 'system', 'team', 'process', 'module'), (id) => list(`/tree?under=${id}`));
+  await each(of('domain', 'product', 'system', 'team', 'process', 'module'), (id) => list(`/tree?under=${id}`));
   await each(of('process', 'module', 'product', 'team'), async (id) => {
     const kind = items.find((i) => i.id === id)!.kind;
     await ids(`/scenarios?${kind}=${id}`);

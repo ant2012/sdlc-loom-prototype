@@ -17,6 +17,14 @@ Returns and refunds were later [described again](#returns-described-again-one-pr
 
 The first draft and all probes are in the [last commit that has them](https://github.com/ant2012/sdlc-loom-prototype/blob/79854239aa5a7213a2a54258189fec100a788b55/scenarios/returns-and-refunds/README.md). They were removed because Loom now holds the scenarios.
 
+## One domain, and products that are a stand-in
+
+Whoever makes Solidus offers one thing: the whole shop software. That makes it a poor example for [products and domains](model.md#domains-products-and-processes).
+
+- **There is one domain for what is offered, "Shop software".** Support, consulting, or a mobile app could stand beside its products or in domains of their own. The agent had first described eight domains, such as "Payments" and "Returns". Those were areas of the software, and six had no product. They were replaced directly in the database, so the history does not show them.
+- **"Online shop", "Shop administration", and "Commerce API" are ways to use Solidus, not things that are sold.** They stay as products, because 149 scenarios and variations are only about one of them.
+- **20 of the 28 processes serve more than one of them.** The tree shows them in each. Only installing and maintaining the software served none, so it got an invented product, "Running the shop software", in an invented domain, "Internal services".
+
 ## What the results show
 
 - **An agent can describe a whole shop.** 28 processes with links to the code, in one run.

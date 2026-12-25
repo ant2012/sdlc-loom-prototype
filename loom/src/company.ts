@@ -34,7 +34,7 @@ export async function describeOrganization(
   const edit = await Editor.open(tx, event);
   const report = new Report();
   const { fictional } = input;
-  for (const d of input.domains ?? []) report.note(await edit.describe('domain', d.name, d));
+  for (const d of input.domains ?? []) report.note(await edit.describe('domain', d.name, { ...d, fictional }));
   for (const p of input.people ?? []) report.note(await edit.describe('person', p.name, { ...p, fictional }));
   for (const t of input.teams ?? []) {
     const team = report.note(await edit.describe('team', t.name, { description: t.description, team_type: t.type, fictional }));
@@ -116,14 +116,13 @@ export async function describeSystems(tx: Tx, event: number, input: { systems: (
 export async function describeProcess(
   tx: Tx, event: number,
   input: Named & {
-    fictional: boolean; domain?: string; owners?: string[]; stakeholders?: string[]; carried_out_by?: string[]; serves?: string[]; not_covered?: string[];
+    fictional: boolean; owners?: string[]; stakeholders?: string[]; carried_out_by?: string[]; serves?: string[]; not_covered?: string[];
   },
 ) {
   const edit = await Editor.open(tx, event);
   const { graph } = edit;
   const report = new Report();
   const process = report.note(await edit.describe('process', input.name, input));
-  if (input.domain) await edit.link('parent_of', graph.find(input.domain, 'domain'), process);
   for (const o of input.owners ?? []) await edit.link('approves', graph.find(o, 'person', 'team'), process);
   for (const s of input.stakeholders ?? []) await edit.link('has_stake', graph.find(s, 'person', 'team'), process);
   for (const t of input.carried_out_by ?? []) {

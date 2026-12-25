@@ -41,8 +41,8 @@ const useHash = () => {
 };
 
 const nav: [to: string, label: string, icon: LucideIcon][] = [
-  ['', 'My attention', Inbox], ['teams', 'My teams', kindIcons.team!], ['proposals', 'Proposals', kindIcons.proposal!], ['scenarios', 'Scenarios', kindIcons.scenario!],
-  ['needs', 'Needs', kindIcons.need!], ['points', 'Pointed out', Flag], ['company', 'Company', Building2],
+  ['', 'My attention', Inbox], ['teams', 'My teams', kindIcons.team!], ['needs', 'Needs', kindIcons.need!], ['proposals', 'Proposals', kindIcons.proposal!], ['scenarios', 'Scenarios', kindIcons.scenario!],
+  ['points', 'Pointed out', Flag], ['company', 'Company', Building2],
 ];
 const themes: [value: string, label: string, icon: LucideIcon][] = [['system', 'As the system', Monitor], ['light', 'Light', Sun], ['dark', 'Dark', Moon]];
 

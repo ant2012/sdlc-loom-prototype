@@ -104,7 +104,7 @@ const conversations = (list: Message[]) => list.filter((m) => m.kind === 'questi
 /** In a list: how many conversations there are about open changes to an item, highlighted while a question is open. */
 export function Talk({ about: { conversations: n }, inside }: { about: { conversations?: { all: number; open: number } }; inside?: boolean }) {
   if (!n) return null;
-  const text = `${many(n.all, 'conversation')}, ${n.open ? `${many(n.open, 'question')} open` : 'nothing open'}. ${inside ? 'About open proposals that change something here' : 'About open proposals'}`;
+  const text = `${many(n.all, 'conversation')}, ${n.open ? `${many(n.open, 'question')} open` : 'nothing open'}. ${inside ? 'About open proposals that change something here. One that is shared counts in each place, but only once above' : 'About open proposals'}`;
   return <Tooltip><TooltipTrigger asChild><Badge variant={n.open ? 'warn' : 'quiet'}><MessagesSquare aria-hidden="true" /><span aria-hidden="true">{n.all}</span><span className="sr-only">{text}</span></Badge></TooltipTrigger><TooltipContent>{text}</TooltipContent></Tooltip>;
 }
 

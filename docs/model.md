@@ -13,7 +13,6 @@ erDiagram
     TEAM |o--o{ MODULE : delivers
     TEAM }o--o{ PROCESS : "carries out"
     DOMAIN |o--o{ PRODUCT : "parent of"
-    DOMAIN |o--o{ PROCESS : "parent of"
     PROCESS }o--o{ PRODUCT : serves
     SYSTEM ||--o{ MODULE : "consists of"
     MODULE }o--o{ CONTRACT : "exposes, uses"
@@ -68,11 +67,31 @@ Messages are about proposals, or about their versions of scenarios. Events recor
 | Notification | What Loom told a person. |
 | Event | One action: who did it, for whom, and when. Every row above points to the event that created it. |
 
+## Domains, products, and processes
+
+These are the view of the business, not of the software. A car maker shows it best:
+
+| Item | What it is | At a car maker |
+| --- | --- | --- |
+| Domain | A business unit that groups products | Passenger cars, Trucks, Financing |
+| Product | What the company sells | A car model, a leasing plan |
+| Process | How work gets done | Order a car, Build it, Deliver it, Handle a recall |
+| Scenario | One situation in a process | A customer changes the color after ordering |
+| System | The software behind it | Configurator, Factory planning, Dealer portal |
+
+- **A process can serve many products.** Every car model is ordered, built, and delivered in mostly the same way. That is one process, not one for each model. Where a model differs, that is a variation.
+- **A process is in a domain only through its products.** A recall of cars and trucks is in both domains. A process that serves no product of a domain is not in it.
+- **Work inside the company serves an internal product**, such as "Bookkeeping" in the domain "Internal services". So every process has a place.
+- **An area of work, such as payments, is not a domain.** It is a group of processes, or a module.
+- **A domain is optional.** A company that sells one thing needs none.
+
+The concept leaves open what a product is, and only calls a domain an optional parent. This says it more exactly. In the version of the concept that is linked here, a process is still the child of a domain. That was corrected afterwards.
+
 ## Links
 
 | Kind | From | To |
 | --- | --- | --- |
-| parent of | domain | product, process |
+| parent of | domain, a business unit | product |
 | member of, leads | person | team |
 | approves | person, team | product, process, system, module, scenario, contract, decision |
 | delivers | team | process, system, module, scenario |

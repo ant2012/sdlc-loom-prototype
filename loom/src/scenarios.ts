@@ -376,7 +376,7 @@ export type ScenarioRow = {
   id: string; title: string; state: string; version: number | null; processes: Brief[]; modules: Brief[];
   evidence_level: EvidenceLevel; open_questions: number; looks_wrong?: { statement: string; why: string }[]; conversations?: Conversations;
   /** The open proposal that this version belongs to, if it does not count yet. */
-  proposal?: Brief;
+  only_for?: Brief; proposal?: Brief;
 };
 
 export type ScenarioFilter = {
@@ -440,6 +440,7 @@ export async function findScenarios(tx: Tx, filter: ScenarioFilter): Promise<Pag
       ...(c.statements.some((s) => s.wrong.length) && {
         looks_wrong: c.statements.flatMap((s) => s.wrong.map((m) => ({ statement: s.key, why: m.why }))),
       }),
+      ...(c.statements[0]?.product_id && { only_for: graph.brief(c.statements[0].product_id) }),
       ...(c.state === 'proposed' && { proposal: graph.brief(c.proposal_id) }),
     })), proposed ? (s, t) => t.about === s.id && t.proposal_id === s.proposal?.id : undefined),
   };
