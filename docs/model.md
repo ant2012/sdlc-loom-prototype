@@ -1,6 +1,6 @@
 # Model
 
-What Loom knows and how it is connected. The terms come from the [concept](https://github.com/ant2012/sdlc-loom/blob/concept-v1/docs/concept.md). For tables and columns, see the [database](database.md).
+What Loom knows and how it is connected. The terms come from the [concept](https://github.com/ant2012/sdlc-loom/blob/main/docs/concept.md). For tables and columns, see the [database](database.md).
 
 ## The company
 
@@ -85,7 +85,7 @@ These are the view of the business, not of the software. A car maker shows it be
 - **An area of work, such as payments, is not a domain.** It is a group of processes, or a module.
 - **A domain is optional.** A company that sells one thing needs none.
 
-The concept leaves open what a product is, and only calls a domain an optional parent. This says it more exactly. In the version of the concept that is linked here, a process is still the child of a domain. That was corrected afterwards.
+The concept leaves open what a product is, and only calls a domain an optional parent. This says it more exactly.
 
 ## Links
 

@@ -1,6 +1,6 @@
 # SDLC Loom Prototype
 
-Tries out the [SDLC Loom concept](https://github.com/ant2012/sdlc-loom/blob/concept-v1/docs/concept.md) on a real system.
+Tries out the [SDLC Loom concept](https://github.com/ant2012/sdlc-loom/blob/main/docs/concept.md) on a real system.
 
 The system is [Solidus](https://github.com/solidusio/solidus), an open-source online shop, at version 3.2.0. An agent described all 28 of its business processes from the code.
 

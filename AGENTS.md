@@ -2,7 +2,7 @@
 
 Tries out the SDLC Loom concept on Solidus, an open-source shop. Start with [README.md](README.md) and the [architecture](docs/architecture.md).
 
-The concept is in a separate repo, checked out next to this one: `../sdlc-loom/docs/concept.md`. It is frozen at the tag `concept-v1`. Read it, don't edit it.
+The concept is in a separate repo, checked out next to this one: `../sdlc-loom/docs/concept.md`. Read it, and edit it only when asked.
 
 ## Working rules
 
