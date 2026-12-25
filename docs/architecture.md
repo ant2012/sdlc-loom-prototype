@@ -1,6 +1,6 @@
 # Architecture
 
-A working Loom that agents fill through MCP and people use through a UI. It follows the [concept](https://github.com/ant2012/sdlc-loom/blob/concept-v1/docs/concept.md).
+A working Loom that agents fill through MCP and people use through a UI. It follows the [concept](https://github.com/ant2012/sdlc-loom/blob/main/docs/concept.md).
 
 ```mermaid
 flowchart LR
