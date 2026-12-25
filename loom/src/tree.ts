@@ -5,26 +5,33 @@ import { coverageOf, findScenarios, withTalkInside, type Conversations, type Cov
 
 export type Branch = Brief & {
   kind: ItemKind; can_open: boolean; note?: string; coverage?: Coverage; missing?: string[]; conversations?: Conversations;
+  /** For a process: the other products it serves. */
+  serves?: Brief[];
+  /** For a scenario that is only about one product. */
+  only_for?: Brief;
 };
 
 const views = {
-  business: ['domain', 'process', 'product'],
+  business: ['domain', 'product', 'process'],
   systems: ['system'],
   people: ['team', 'person'],
 } satisfies Record<string, ItemKind[]>;
 
 /** Items that are not below another one. */
 function top(graph: Graph, view: keyof typeof views): Item[] {
-  const isTop = (i: Item) => (i.kind === 'person' ? !graph.teamsOf(i.id).length : !graph.to(i.id, 'parent_of').length);
+  const isTop = (i: Item) => {
+    if (i.kind === 'person') return !graph.teamsOf(i.id).length;
+    // A process is only in the products it serves, and through them in domains.
+    return i.kind === 'process' ? !graph.from(i.id, 'serves').length : !graph.to(i.id, 'parent_of').length;
+  };
   return views[view].flatMap((kind) => [...graph.items.values()].filter((i) => i.kind === kind && isTop(i)));
 }
 
-const rank = (graph: Graph, id: string) => (graph.item(id).kind === 'process' ? 0 : 1);
-
 function below(graph: Graph, item: Item): string[] {
   switch (item.kind) {
-    // Processes hold the scenarios, so they come first. A product is a leaf: its processes are in the tree already.
-    case 'domain': return graph.from(item.id, 'parent_of').toSorted((a, b) => rank(graph, a) - rank(graph, b));
+    case 'domain': return graph.from(item.id, 'parent_of');
+    // A process that serves several products is in each of them.
+    case 'product': return graph.to(item.id, 'serves');
     case 'system': return graph.from(item.id, 'consists_of');
     // The contracts it offers. Its scenarios follow them, but they are not in the graph.
     case 'module': return graph.from(item.id, 'exposes');
@@ -52,10 +59,11 @@ export async function readTree(tx: Tx, input: { view?: string; under?: string; s
         id: i.id, name: i.name, kind: i.kind,
         can_open: (['process', 'module'].includes(i.kind) && scenarios > 0) || below(graph, i).length > 0,
         ...(parent?.kind === 'team' && graph.from(i.id, 'leads').includes(parent.id) && { note: 'lead' }),
+        ...(i.kind === 'process' && { serves: graph.from(i.id, 'serves').filter((p) => p !== parent?.id).map((p) => graph.brief(p)) }),
         ...(covered && { coverage: covered }),
         ...(missing.length && { missing }),
       };
-    }), ...(scenarios?.found ?? []).map((s) => ({ id: s.id, name: s.title, kind: 'scenario' as const, can_open: false, note: s.state === 'in_effect' ? undefined : s.state }))]),
+    }), ...(scenarios?.found ?? []).map((s) => ({ id: s.id, name: s.title, kind: 'scenario' as const, can_open: false, only_for: s.only_for, note: s.state === 'in_effect' ? undefined : s.state }))]),
   };
 }
 
@@ -65,8 +73,8 @@ export async function above(tx: Tx, id: string): Promise<Brief[]> {
   for (let at = id; ;) {
     const [parent] = await rows<Brief>(
       tx,
-      `select i.id, i.name from link l join item i on i.id = case when l.kind in ('member_of', 'leads') then l.to_id else l.from_id end
-       where l.ended_event is null and (l.to_id = $1 and l.kind in ('parent_of', 'consists_of', 'exposes') or l.from_id = $1 and l.kind in ('member_of', 'leads'))
+      `select i.id, i.name from link l join item i on i.id = case when l.kind in ('member_of', 'leads', 'serves') then l.to_id else l.from_id end
+       where l.ended_event is null and (l.to_id = $1 and l.kind in ('parent_of', 'consists_of', 'exposes') or l.from_id = $1 and l.kind in ('member_of', 'leads', 'serves'))
        order by l.kind = 'leads', l.id limit 1`,
       [at],
     );

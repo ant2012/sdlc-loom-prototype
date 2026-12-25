@@ -76,6 +76,8 @@ function Branch({ b }: { b: any }) {
         {b.can_open ? <CollapsibleTrigger asChild><Button variant="ghost" size="icon-sm" aria-label={`${open ? 'Close' : 'Open'} ${b.name}`} className="group/b text-muted-foreground"><ChevronRight className="transition-transform group-data-[state=open]/b:rotate-90" /></Button></CollapsibleTrigger> : <span className="w-7" />}
         <Ref plain icon to={b} className="text-[15px] text-foreground" />
         {b.kind !== 'scenario' && <span className="text-xs text-muted-foreground">{b.kind}</span>}
+        {b.serves?.length > 0 && <span className="text-xs text-muted-foreground">also for {b.serves.map((p: any) => p.name).join(', ')}</span>}
+        {b.only_for && <span className="text-xs text-muted-foreground">only {b.only_for.name}</span>}
         {b.note && <State value={b.note} />}
         {b.missing?.map((m: string) => <Badge key={m} variant="bad"><UserX aria-hidden="true" />{m}</Badge>)}
         <Talk about={b} inside />

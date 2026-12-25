@@ -1,14 +1,14 @@
 // What each icon means. One icon stands for the same thing everywhere, always next to its word, never instead of it.
 import {
-  Archive, BadgeCheck, BookOpen, CalendarX, Check, CheckCheck, CircleAlert, CircleCheck, CircleQuestionMark, CircleSlash, CircleX, Clapperboard, Clock, CornerUpRight, Crown, EqualNot, EyeOff,
-  FastForward, Flag, Gavel, Ghost, Hand, Handshake, History, Hourglass, Layers, Lightbulb, Map as MapIcon, Minus, Package, PencilLine, Plug, Plus, PowerOff, Puzzle, RefreshCw, Rocket,
+  Archive, BadgeCheck, BookOpen, Boxes, CalendarX, Check, CheckCheck, CircleAlert, CircleCheck, CircleQuestionMark, CircleSlash, CircleX, Clock, CornerUpRight, Crown, EqualNot, EyeOff,
+  FastForward, Flag, Ghost, Hand, Handshake, History, Hourglass, Layers, Lightbulb, Minus, Package, PencilLine, Plug, Plus, PowerOff, Puzzle, RefreshCw, Rocket, Route, Scale,
   Server, ShieldCheck, Swords, Target, ThumbsDown, ThumbsUp, Ticket, TicketX, Undo2, Unplug, User, Users, UserX, Workflow, Zap, type LucideIcon,
 } from 'lucide-react';
 import { cn } from 'cn';
 
 /** The kinds of items. */
 export const kindIcons: Record<string, LucideIcon> = {
-  scenario: Clapperboard, proposal: Lightbulb, decision: Gavel, need: Hand, domain: MapIcon, product: Package, process: Workflow,
+  scenario: Route, proposal: Lightbulb, decision: Scale, need: Hand, domain: Boxes, product: Package, process: Workflow,
   person: User, team: Users, system: Server, module: Puzzle, contract: Plug, audience: Target,
 };
 const prefixes: Record<string, string> = {
@@ -25,7 +25,7 @@ export const stateIcons: Record<string, LucideIcon> = {
   // Approvals and impact
   approved: ThumbsUp, objected: ThumbsDown, missing: Hourglass, affected: Zap, not_affected: ShieldCheck, cannot_tell: CircleQuestionMark, not_assessed: EyeOff,
   // Needs and questions
-  unanswered: CircleQuestionMark, answered_by_scenario: Clapperboard, declined: CircleX, answered: Check, answered_in_scenario: Clapperboard, does_not_matter: Minus, moved: CornerUpRight,
+  unanswered: CircleQuestionMark, answered_by_scenario: Route, declined: CircleX, answered: Check, answered_in_scenario: Route, does_not_matter: Minus, moved: CornerUpRight,
   // Evidence
   closed: Check, matches: Check, differs: EqualNot, full: BadgeCheck, from_source: BookOpen, none: CircleAlert, contradicted: EqualNot, outdated: RefreshCw,
   // What a proposal does to a scenario
@@ -37,7 +37,7 @@ export const stateIcons: Record<string, LucideIcon> = {
 /** What Loom points out. */
 export const pointIcons: Record<string, LucideIcon> = {
   drift: EqualNot, renew_evidence: RefreshCw, evidence_overdue: Clock, conflict: Swords, not_ready: CircleAlert, beyond_rollout: Target, switched_off: PowerOff, rollout_overdue: Clock,
-  batch_apart: Layers, not_proven: ShieldCheck, leftover_code: Ghost, revisit_decision: Gavel, old_contract: Unplug, need_unanswered: CircleQuestionMark, need_contradicts: Swords,
+  batch_apart: Layers, not_proven: ShieldCheck, leftover_code: Ghost, revisit_decision: Scale, old_contract: Unplug, need_unanswered: CircleQuestionMark, need_contradicts: Swords,
   no_ticket: TicketX, ticket_differs: Ticket, ticket_outdated: CalendarX, closed_unproven: CircleAlert, work_without_scenario: Ticket, nobody_responsible: UserX,
 };
 export const pointIcon = (kind: string) => pointIcons[kind] ?? Flag;

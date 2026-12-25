@@ -16,7 +16,7 @@ type Link = { kind: LinkKind; from_id: string; to_id: string; label?: string };
 const anything: ItemKind[] = ['domain', 'product', 'process', 'person', 'team', 'system', 'module', 'contract', 'scenario', 'need', 'proposal', 'decision', 'audience'];
 
 const allowed: Record<LinkKind, [ItemKind[], ItemKind[]]> = {
-  parent_of: [['domain'], ['product', 'process']],
+  parent_of: [['domain'], ['product']],
   member_of: [['person'], ['team']],
   leads: [['person'], ['team']],
   approves: [['person', 'team'], ['product', 'process', 'system', 'module', 'scenario', 'contract', 'decision']],

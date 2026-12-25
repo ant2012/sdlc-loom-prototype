@@ -74,8 +74,8 @@ The UI follows the same idea:
 | Need | Answer |
 | --- | --- |
 | See the whole at a glance | An overview of the company: what is described and how it is known, proposals, decisions, needs, what Loom points out, open questions, and known gaps. Each number opens the list behind it |
-| See what exists | The company as a tree. Branches load when they are opened, and every item is in it once. A module shows the contracts it offers, then its scenarios. The numbers on the overview lead to a list of each kind |
-| Know where something is | Every item shows the way to it, as in the tree: company, domain, process, scenario, or company, system, module, contract. If it is in several, the first one counts, and the page lists the others. A small screen shows the start, the step above, and the item. The rest opens from the dots |
+| See what exists | The company as a tree. Branches load when they are opened, and every item is in it once, except a process that serves several products: it is in each of them, and says for whom else it is. A scenario that is only about one product names it. A module shows the contracts it offers, then its scenarios. The numbers on the overview lead to a list of each kind |
+| Know where something is | Every item shows the way to it, as in the tree: company, domain, product, process, scenario, or company, system, module, contract. If it is in several, the first one counts, and the page lists the others. A small screen shows the start, the step above, and the item. The rest opens from the dots |
 | Find something | Search by name or ID from every page |
 | See only what matters | "Concern me" on scenarios, proposals, needs, and what Loom points out, and a page for my teams |
 | Decide | Approvals grouped by answer. Who is missing comes first |

@@ -10,7 +10,7 @@ Goal: scenarios that a product owner can read and approve, each traced to the co
 ## Order
 
 1. `get_overview`. Continue what is there. Agree with the user on one business process to describe, and on the version of the software.
-2. Describe what is missing, in this order: `describe_organization`, `describe_products`, `describe_systems`, `describe_process`. Ask the user for teams and owners. Never guess real people. If they are invented, mark them as fictional.
+2. Describe what is missing, in this order: `describe_organization`, `describe_products`, `describe_systems`, `describe_process`. A product is what the company sells, and a domain is a business unit that groups products. A process can serve several products, and is in the domains of all of them. Work inside the company serves an internal product. Do not take either from the structure of the code. Ask the user for them, and for teams and owners. Never guess real people. If they are invented, mark them as fictional.
 3. List the situations of the process before drafting any: who starts something, and what do they want? One situation is one scenario. Show the list to the user.
 4. `start_proposal` with kind "existing", and the start of the source links in `source_base`. Use one proposal for each group of scenarios that the same people approve.
 5. For each situation, `find_scenarios`, read the code, go through the cases below, then `draft_scenario`.

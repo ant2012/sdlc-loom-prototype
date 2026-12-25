@@ -132,9 +132,9 @@ To find what is not described yet, give the paths of all files that matter: the 
   look('list_tickets', 'Tickets Loom has read from the work tracker, and what they refer to.', { state: z.enum(['open', 'closed']).optional(), skip }, listTickets);
 
   // Describe the company
-  change('describe_organization', 'Describe business domains, people, and teams. Add people before or together with the teams they belong to.', {
+  change('describe_organization', 'Describe business domains, people, and teams. A domain is a business unit: a group of products, such as "Passenger cars" or "Financing" of a car maker. A company that sells one thing has one or none. It is never an area of the software or of the work, such as "Payments". Add people before or together with the teams they belong to.', {
     fictional,
-    domains: z.array(z.strictObject({ name: text('Name'), description: optional('What it covers') })).optional(),
+    domains: z.array(z.strictObject({ name: text('Name'), description: optional('What it sells, and to whom') })).optional(),
     people: z.array(z.strictObject({ name: text('Name'), description: optional('What they do') })).optional(),
     teams: z.array(z.strictObject({
       name: text('Name'), description: optional('What it is responsible for'),
@@ -142,7 +142,7 @@ To find what is not described yet, give the paths of all files that matter: the 
       lead: optional('The person who approves for the team'), members: names('Other people in the team'),
     })).optional(),
   }, company.describeOrganization);
-  change('describe_products', 'Describe products: what customers or the company get, not the software behind it. Also audiences: groups that get the same behavior during a rollout.', {
+  change('describe_products', 'Describe products: what the company sells, such as a car model or a leasing plan, not the software behind it and not a part of it. Also audiences: groups that get the same behavior during a rollout.', {
     fictional,
     audiences: z.array(z.strictObject({ name: text('Name'), description: optional('Who belongs to it') })).optional(),
     products: z.array(z.strictObject({
@@ -164,11 +164,11 @@ To find what is not described yet, give the paths of all files that matter: the 
       })).optional().describe('Leave out for a small system: it counts as one module'),
     })).min(1),
   }, company.describeSystems);
-  change('describe_process', 'Describe one business process: work done from start to finish, across systems and people.', {
+  change('describe_process', 'Describe one business process: work done from start to finish, across systems and people. Most processes serve several products: describe such a process once, and name them all.', {
     fictional: z.boolean().describe('True if the process is invented. False if it is taken from what the software does'),
-    name: text('Name'), description: optional('Where it starts, where it ends, who takes part'), domain: ref('domain').optional(),
+    name: text('Name'), description: optional('Where it starts, where it ends, who takes part'),
     owners: names('Product owners, who approve its scenarios'), stakeholders: names('People or teams who depend on it'),
-    carried_out_by: names('Business ops teams that do the work'), serves: names('Products it serves. None if it serves the company itself'),
+    carried_out_by: names('Business ops teams that do the work'), serves: names('Products it serves. They also say in which domains it is. For work inside the company, describe an internal product first, such as "Bookkeeping" in the domain "Internal services"'),
     not_covered: names('Known parts of it that no scenario describes. Added to earlier notes. correct_item removes one'),
   }, company.describeProcess);
   change('describe_contract', 'Say which versions of a contract exist side by side, what each promises, and which modules use it. A contract is named first with describe_systems.', {
