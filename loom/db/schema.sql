@@ -286,11 +286,25 @@ create table outcome (
 create table version_outcome (
   scenario_version_id bigint not null references scenario_version on delete cascade,
   outcome_id          bigint not null references outcome,
-  position            int not null,                       -- people read "V2" as the name of a variation. 0 is the main outcome
+  number              int not null check (number >= 0),      -- Added: people read "V2" as the name of a variation. It says nothing about the order. 0 is the main outcome
+  position            int check (position > 0),              -- the point where a variation leaves the normal way. Empty if it can happen at any time
+  ends_here           boolean,                               -- whether the expected outcome no longer happens then
   primary key (scenario_version_id, outcome_id),
-  unique (scenario_version_id, position)
+  unique (scenario_version_id, number),
+  check ((number = 0) = (ends_here is null)),
+  check (number > 0 or position is null)
 );
 create index on version_outcome (outcome_id);
+
+-- Which scenario can come next in the process after an outcome. Its situation says when it applies.
+create table outcome_next (
+  scenario_version_id bigint not null,
+  outcome_id          bigint not null,
+  next_scenario_id    text not null references scenario,
+  primary key (scenario_version_id, outcome_id, next_scenario_id),
+  foreign key (scenario_version_id, outcome_id) references version_outcome on delete cascade
+);
+create index on outcome_next (next_scenario_id);
 
 create table outcome_product (
   outcome_id bigint not null references outcome,
@@ -347,34 +361,6 @@ create table version_check (
   found               text not null check (found <> ''),
   primary key (scenario_version_id, looked_for)
 );
-
--- Added: the order of things, for the diagrams. Steps, where variations leave them, and what comes next.
-create table version_step (
-  scenario_version_id bigint not null references scenario_version on delete cascade,
-  position            int not null check (position > 0),
-  who                 text not null check (who <> ''),
-  does                text not null check (does <> ''),
-  receiver            text not null default '',
-  source              text not null default '',
-  primary key (scenario_version_id, position)
-);
-
-create table version_branch (
-  scenario_version_id bigint not null references scenario_version on delete cascade,
-  outcome_id          bigint not null references outcome,
-  at_step             int not null,
-  goes                text not null check (goes in ('on', 'back', 'ends')),
-  back_to             int check ((goes = 'back') = (back_to is not null) and back_to <= at_step),
-  primary key (scenario_version_id, outcome_id)
-);
-
-create table version_next (
-  scenario_version_id bigint not null references scenario_version on delete cascade,
-  scenario_id         text not null references scenario,
-  condition           text not null default '',
-  primary key (scenario_version_id, scenario_id, condition)
-);
-create index on version_next (scenario_id);
 
 -- ---- Proposals
 

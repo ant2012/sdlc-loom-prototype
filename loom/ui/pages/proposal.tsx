@@ -6,11 +6,10 @@ import { Progress } from '@/components/ui/progress';
 import { Glyph, iconOf, stateIcons } from '@/icons';
 import { linkTo, many, Me, named, useApi, useKept, usePages, useSettled, versionOf, when } from '@/lib/api';
 import { Bars, Known, Steps } from '@/charts';
-import { StepsView } from '@/flow';
 import { PastActions } from './more';
 import { Action, Box, Buttons, Choice, Fact, Filters, First, Fold, Loaded, More, Note, Page, Pages, Person, Quiet, Quote, Ref, Refs, Row, Rows, SearchBox, Section, State, Linked, Wrong } from '@/parts';
 import { Messages, Talk, ToConversations } from '@/talk';
-import { Checked, Delivery, Difference, Statements, Tickets } from './scenario';
+import { Checked, Delivery, Difference, Tickets, WhatHappens } from './scenario';
 
 const live = (p: any) => ['draft', 'open'].includes(p.state);
 const kinds: Record<string, string> = { change: 'change', existing: 'existing behavior', withdraw: 'gives up a change' };
@@ -90,7 +89,7 @@ export function Proposal({ id }: { id: string }) {
                 tags={<>{wrong > 0 && <Wrong n={wrong} />}<Badge variant="quiet"><Glyph is={stateIcons[s.action]} className="text-current" />{actions[s.action]}</Badge>{p.scenarios.filter((x: any) => x.batch && x.batch === s.batch).length > 1 && <Badge variant="quiet"><Layers aria-hidden="true" />together{batches > 1 && ` ${s.batch}`}</Badge>}</>}>
                 {s.reason && <p>{s.reason}</p>}
                 <Places s={s} />
-                {s.proposed && s.now ? <Difference now={s.now} proposed={s.proposed} /> : <><p className="text-[15px] text-muted-foreground">{(s.proposed ?? s.now)?.situation}</p>{s.proposed?.steps && <div className="border-b pb-5"><StepsView s={s.proposed} of={s.id} /></div>}<Statements list={(s.proposed ?? s.now)?.statements ?? []} of={s.id} /></>}
+                {s.proposed && s.now ? <Difference now={s.now} proposed={s.proposed} /> : <><p className="text-[15px] text-muted-foreground">{(s.proposed ?? s.now)?.situation}</p>{(s.proposed ?? s.now) && <WhatHappens s={{ ...(s.proposed ?? s.now), id: s.id }} />}</>}
                 <Checked list={s.proposed?.checked} />
                 <p><a href={['draft', 'open'].includes(p.state) && s.proposed && s.now ? versionOf(s.id, p.id) : linkTo(s.id)} className="text-link underline-offset-4 hover:underline">Open {s.id}</a></p>
               </Fold>

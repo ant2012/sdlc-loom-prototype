@@ -95,7 +95,7 @@ export const proofs = (what: string, more: Record<string, unknown> = {}) => [{ w
 export const draft = (more: Record<string, unknown> = {}) => ({
   title: 'A refund is paid to the customer', situation: 'Staff accepted a returned item.',
   outcome: { then: 'The customer gets the price back.', proofs: proofs('Refund against a test provider'), sources: [{ reference: 'refund.rb:50' }] },
-  variations: [{ when: 'The provider refuses', then: 'Staff see an error.', proofs: proofs('Use a refusing provider'), sources: [{ reference: 'refund.rb:67' }] }],
+  variations: [{ when: 'The provider refuses', then: 'Staff see an error.', ends_here: false, proofs: proofs('Use a refusing provider'), sources: [{ reference: 'refund.rb:67' }] }],
   processes: [{ process: 'Returns' }], modules: ['Payments'], seen_on: '3.2.0', checked, ...more,
 });
 

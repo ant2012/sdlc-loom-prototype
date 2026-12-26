@@ -53,6 +53,11 @@ const statement = {
     module: optional('ID or name of the module, if the scenario has several'),
     observed: optional('A short note on what it shows. No source code'),
   })).optional().describe('Required for existing behavior'),
+  leads_to: names('Scenarios that can come next in the process after this. Their situation has to say when they apply. Not what it only depends on: that is refers_to. Leave it out to keep what is there. An empty list ends it'),
+};
+const place = {
+  position: z.int().min(1).nullable().optional().describe('Point where it leaves the normal way: 1 for the first, and the same number for all that leave there. Null if it can happen at any time. Leave it out to keep what is there'),
+  ends_here: z.boolean().describe('True if the expected outcome no longer happens then. False if it still does, together with this'),
 };
 const onlyFor = z.array(z.string().trim().min(1)).optional().describe('If only some of the products behave this way: which');
 const inProcesses = z.array(z.strictObject({
@@ -207,12 +212,12 @@ To find what is not described yet, give the paths of all files that matter: the 
   change('start_proposal', `Start a proposal. It is agreed as a whole, so keep together only what belongs together. Then add changes and submit it. Until then, only the person you act for sees it.`, {
     title: text('What it proposes, in a few words'),
     kind: z.enum(['existing', 'change']).describe('existing: this is how it works today. change: this is how it should work. A single scenario can differ'),
-    why: text('The reason. It becomes part of the decision'),
+    why: text('The reason, for product owners and stakeholders: what it means for customers, staff, or the business. No code, file names, or links to code: those are sources of the statements. It becomes part of the decision'),
     rejected_alternatives: optional('What else was considered, and why not'),
     source_base: optional('Start of the links to the software at one version, such as "https://github.com/o/r/blob/v1/". Sources can then be given as a path: "app/order.rb#L5"'),
   }, (tx, event, i) => proposals.startProposal(tx, event, actor, i));
   change('revise_proposal', 'Change what a proposal says about itself: its title, the reason, or the alternatives. It also settles questions about the whole proposal.', {
-    proposal: ref('proposal'), title: optional('New title'), why: optional('New reason'), rejected_alternatives: optional('What else was considered, and why not'), source_base: optional('New start of the links'),
+    proposal: ref('proposal'), title: optional('New title'), why: optional('New reason, in business language and without code'), rejected_alternatives: optional('What else was considered, and why not'), source_base: optional('New start of the links'),
     settles_questions: z.array(z.int()).optional().describe('Numbers of open questions that this answers'),
   }, (tx, event, i) => proposals.reviseProposal(tx, event, actor, i));
   change('draft_scenario', `Add a scenario to a proposal, change one, or revise it there. Always send the whole scenario. For single statements, use revise_statements.
@@ -222,7 +227,7 @@ Leave out "scenario" for a new one. The answer lists what still stands in the wa
     title: text('A short sentence that says what happens'),
     situation: text('Who, and in what circumstances'),
     outcome: z.strictObject(statement).describe('What is expected normally'),
-    variations: z.array(z.strictObject({ when: text('The case'), ...statement, only_for_products: onlyFor })).optional().describe('Cases where the outcome differs'),
+    variations: z.array(z.strictObject({ when: text('The case'), ...statement, ...place, only_for_products: onlyFor })).optional().describe('Cases where the outcome differs. They get the numbers V1, V2, and so on, as you send them'),
     processes: inProcesses.describe('Processes that expect it'),
     modules: z.array(z.string()).describe('Modules that deliver it'),
     refers_to: names('Scenarios it depends on'),
@@ -236,11 +241,11 @@ Leave out "scenario" for a new one. The answer lists what still stands in the wa
 For a changed statement, what you leave out stays too, with its sources. If you name sources, they replace the earlier ones when the words change, and are added to them when the words stay. Evidence from running it does not stay when the words change: record it again.`, {
     proposal: ref('proposal'), scenario: ref('scenario'), title: optional('New title'), situation: optional('New situation'),
     change: z.array(z.strictObject({
-      statement: text('"outcome", "V1", "V2", and so on'), when: optional('The case'), ...statement, then: optional('What happens, in business language'),
+      statement: text('"outcome", "V1", "V2", and so on'), when: optional('The case'), ...statement, then: optional('What happens, in business language'), ...place, ends_here: place.ends_here.optional(),
       looks_wrong: z.string().optional().describe('Why it looks wrong. It replaces an earlier mark of yours, and empty takes that back. Leave it out to keep it'),
       only_for_products: z.array(z.string().trim().min(1)).optional().describe('If only some of the products behave this way: which. An empty list takes it back'),
     })).optional(),
-    add: z.array(z.strictObject({ when: text('The case'), ...statement, only_for_products: onlyFor })).optional().describe('New variations. They come last'),
+    add: z.array(z.strictObject({ when: text('The case'), ...statement, ...place, only_for_products: onlyFor })).optional().describe('New variations. They get the next free numbers'),
     remove: names('Statements that are not true or not needed, such as "V4"'),
     processes: inProcesses.optional().describe('Processes that expect it, if that changes. Always all of them'), modules: names('Modules that deliver it, if that changes. Always all of them'),
     refers_to: names('Scenarios it depends on, if that changes. Always all of them'), answers_needs: answersNeeds,
@@ -248,23 +253,6 @@ For a changed statement, what you leave out stays too, with its sources. If you 
     seen_on: optional('Version of the software that new sources belong to'),
     checked: checkedCases,
   }, (tx, event, i) => proposals.reviseStatements(tx, event, actor, i));
-  change('describe_steps', `Say in what order things happen in a scenario, where each variation leaves that order, and which scenario comes next. People see it as a diagram.
-Always send all of it: it replaces the earlier order. The statements stay as they are.`, {
-    proposal: ref('proposal'), scenario: ref('scenario'),
-    steps: z.array(z.strictObject({
-      who: text('Who or what acts, in one or two words: "Shopper", "Shop", "Payment provider". Always the same name for the same one'),
-      does: text('What they do, in a few words that go on from the name: "reserves the amount"'),
-      to: optional('Who or what receives it, if that is someone else'),
-      source: optional('Link to the line that shows it happens at this point. Only the path, if the proposal has a source_base. Required for existing behavior'),
-    })).min(2).max(12).describe('The normal way to the outcome, in order. Mostly 3 to 8. Only what someone in the business would name'),
-    variations: z.array(z.strictObject({
-      statement: text('"V1", "V2", and so on'), at_step: z.int().min(1).describe('Number of the step where it first differs'),
-      goes: z.enum(['on', 'back', 'ends']).describe('on: the next steps follow all the same. back: it starts again at an earlier step, or this one. ends: it stops there, and the next steps do not follow'),
-      back_to: z.int().min(1).optional().describe('For "back": the number of that step'),
-    })).optional().describe('Leave one out if it belongs to no single step'),
-    leads_to: z.array(z.strictObject({ scenario: ref('scenario that comes next'), when: optional('In a few words, if it is not the normal way') })).optional()
-      .describe('What happens next in the process. Not what it only depends on: that is refers_to'),
-  }, (tx, event, i) => proposals.describeSteps(tx, event, actor, i));
   change('propose_retiring', 'Add to a proposal that a scenario is no longer wanted.', {
     proposal: ref('proposal'), scenario: ref('scenario'), reason, batch, answers_needs: answersNeeds,
   }, (tx, event, i) => proposals.proposeRetiring(tx, event, actor, i));

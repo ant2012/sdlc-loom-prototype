@@ -189,29 +189,29 @@ Loom now has 1,225 outcomes and variations, 393 of them marked. About nine of te
 
 Statements that may be security holes are not listed here, and are left out of the [published copy](https://ant2012.github.io/sdlc-loom-prototype/). They are unproven.
 
-## Steps for the whole shop
+## The order in the whole shop
 
-"Check out and place an order" was the first process to get [steps](rules.md#steps), to see whether diagrams help. The other 103 scenarios followed. Together, 114 scenarios have 552 steps, each with a source.
+At first, an agent described the steps of every scenario: 552 in 114 scenarios, each with a source. They were read from the code, because the statements say what happens, but rarely what happens first. The steps are gone now, and what they said about the order is kept: at which [point](rules.md#order) each variation leaves the normal way.
 
 | | Number |
 |---|--:|
-| Steps in a scenario | 3 to 7 |
-| Variations placed at a step | 1,073 of 1,111 |
-| Of these, going on | 659 |
-| Of these, ending there | 399 |
-| Of these, going back to an earlier step | 15 |
-| Links to what comes next | 123 |
+| Variations | 1,111 |
+| Of these, at a point of the normal way | 1,073 |
+| Of these, possible at any time | 38 |
+| Variations where the scenario ends early | 437 |
+| Variations after which it goes on | 674 |
+| Links from one scenario to the next | 123 |
 | Scenarios only about one product | 31 |
 | Variations only about one product | 118 |
 
-- **The order came from the code, not from the scenarios.** The statements say what happens, but rarely what happens first.
-- **What belongs to no step is mostly another action.** Most of the 38 variations without a place are about changing or deleting later what the scenario creates.
-- **Most of what looks wrong does not stop anything.** Of the 376 marked variations that have a place, 265 go on as if all were well, and 110 end there.
+- **The steps repeated the outcome.** They were invented to have something to draw. Drawing the variations themselves shows more, and there is no second text to keep the same.
+- **56 variations had to be read again.** The steps did not say whether the scenario ends there: 40 do, 16 do not. This counts the versions in open proposals too. An agent decided this from the words, and nobody has challenged it.
+- **83 links had a condition.** For 19 of them, an agent found the variations that lead there. The others start from the expected outcome. The situation of six next scenarios did not cover the condition, so six proposals correct it.
+- **A map shows what nobody linked.** With taxes and promotions as boxes in the map of the checkout, it was plain that no scenario of the checkout led to them. The code works them out between delivery and payment, so a proposal adds five links.
+- **What can happen at any time is mostly another action,** such as changing or deleting later what the scenario creates.
+- **Most of what looks wrong does not stop anything.** About two of three marked variations go on as if all were well.
 - **Products differ mostly between the API and the administration.** 73 marks are for the API, 68 for the administration, and 8 for the online shop. The storefront is separate software and was not read, so little can be said about it.
 - **Some processes are not a chain.** 17 scenarios lead nowhere and follow nothing. They can happen at any time, and three processes consist only of these, so they have no map.
-- **The large maps are wide.** Three are wider than the page and have to be moved sideways.
-- **Marking a product must not touch the evidence.** At first, Loom dated the evidence anew and named whoever set the mark. Now it keeps who found it and when. The other 103 scenarios were described again from a backup, and a comparison showed that nothing else had changed.
-- **One agent wrote it, and nobody has challenged it yet.** No step was run.
 
 ## In effect, with changes on the way
 

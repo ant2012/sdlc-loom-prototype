@@ -19,7 +19,7 @@ const scenario = (id: string) => agent('read_scenario', { scenario: id });
 const kinds = async (id: string) => (await agent('list_points')).found.filter((p: any) => p.about?.id === id && p.kind !== 'renew_evidence' /* has a test of its own */).map((p: any) => p.kind).sort();
 const stops = async (proposal: string) => (await read(proposal)).problems.filter((p: any) => p.holds_up_the_proposal).map((p: any) => p.text);
 const everywhere = { products: ['Web shop', 'Shop tills'] };
-const one = [{ when: 'Nobody is there', then: 'It waits for somebody.', proofs: proofs('It is still there'), sources: [{ reference: 'w.rb:1' }] }];
+const one = [{ when: 'Nobody is there', then: 'It waits for somebody.', ends_here: false, proofs: proofs('It is still there'), sources: [{ reference: 'w.rb:1' }] }];
 /** One product owner starts it, and the others approve. */
 const giveUp = async (proposal: string, reason: string) => {
   const { proposal: back } = await as('Olga')(`/proposals/${proposal}/give-up`, { reason });
@@ -166,7 +166,7 @@ test('manual steps: the team adopts them, and evidence can come later', async ()
   const { proposal } = await agent('start_proposal', { title: 'Parcels', kind: 'change', why: 'Fewer mistakes.' });
   const { scenario: parcels } = await agent('draft_scenario', {
     proposal, title: 'Parcels get a sticker', situation: 'A box arrives at the depot.', processes: [{ process: 'Returns' }], modules: ['Stock'],
-    outcome: { then: 'Staff put a sticker on the box.', proofs: [{ what: 'The scan of the sticker', how: 'The scan log', recheck_every: 'monthly', due_after_start: '30 days' }] }, variations: [{ when: 'Nobody is there', then: 'It waits for somebody.', proofs: proofs('It is still there') }],
+    outcome: { then: 'Staff put a sticker on the box.', proofs: [{ what: 'The scan of the sticker', how: 'The scan log', recheck_every: 'monthly', due_after_start: '30 days' }] }, variations: [{ when: 'Nobody is there', then: 'It waits for somebody.', ends_here: false, proofs: proofs('It is still there') }],
   });
   await agreed(proposal);
   await agent('record_module_version', { module: 'Stock', version: 's1', implements: [parcels], released: true });
@@ -261,7 +261,7 @@ test('a system shows what is left to take over, and a process where its products
   assert.ok(system.what_is_left.of_these_only_here > 0);
   await inEffect(world, agent, {
     ...draft(), title: 'Coins are counted', situation: 'A till closes for the day.', outcome: { then: 'The sum is shown.', sources: [{ reference: 'a:1' }] },
-    variations: [{ when: 'It is a web order', then: 'Nothing is counted.', only_for_products: ['Web shop'], sources: [{ reference: 'a:2' }] }],
+    variations: [{ when: 'It is a web order', then: 'Nothing is counted.', ends_here: false, only_for_products: ['Web shop'], sources: [{ reference: 'a:2' }] }],
   });
   const { products_differ } = await agent('read_item', { item: 'Returns' });
   assert.deepEqual(products_differ.map((d: any) => [d.product.name, d.statement]), [['Web shop', 'V1']]);

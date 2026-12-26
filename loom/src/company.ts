@@ -5,7 +5,7 @@ import { moduleVersion } from './delivery.ts';
 import { readNeeds } from './needs.ts';
 import { delegationsAbout } from './people.ts';
 import { counting, coverageOf, currentContents, scenariosLinkedTo, withTalkInside, type Conversations, type Coverage } from './scenarios.ts';
-import { processFlow, processParts } from './steps.ts';
+import { processFlow } from './flow.ts';
 import { everythingIn } from './tree.ts';
 
 type Named = { name: string; description?: string };
@@ -267,7 +267,7 @@ export async function readItem(tx: Tx, ref: string) {
     ...showItem(graph, item),
     ...(need && { need }),
     ...(item.kind === 'contract' && { contract: await readContract(tx, graph, item.id) }),
-    ...(item.kind === 'process' && { products_differ: await differences(tx, graph, item.id), flow: await processFlow(tx, graph, item.id), parts: await processParts(tx, graph, item.id) }),
+    ...(item.kind === 'process' && { products_differ: await differences(tx, graph, item.id), flow: await processFlow(tx, graph, item.id) }),
     ...(item.kind === 'system' && { what_is_left: await whatIsLeft(tx, graph, item.id) }),
     ...(item.kind === 'product' && {
       built_on: await builtOn(tx, graph, item.id),

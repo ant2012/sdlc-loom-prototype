@@ -62,7 +62,7 @@ There is no login. An agent that can run commands on this computer could also re
 | [src/company.ts](src/company.ts) | Organization, products, systems, processes |
 | [src/tree.ts](src/tree.ts) | The company as trees |
 | [src/scenarios.ts](src/scenarios.ts) | Scenarios and evidence |
-| [src/steps.ts](src/steps.ts) | The order of steps, which the diagrams are drawn from |
+| [src/flow.ts](src/flow.ts) | The order of variations, and which scenario leads to which, for the maps |
 | [src/proposals.ts](src/proposals.ts) | Proposals, approvals, impact |
 | [src/findings.ts](src/findings.ts) | What has to be sorted out before a proposal is agreed |
 | [src/contracts.ts](src/contracts.ts) | Versions of contracts, and changes to them |
@@ -77,4 +77,4 @@ There is no login. An agent that can run commands on this computer could also re
 | [src/talk.ts](src/talk.ts) | Messages, overview, what needs attention |
 | [src/mcp.ts](src/mcp.ts), [src/api.ts](src/api.ts) | The two ways in |
 | [plugin](plugin) | Skills and connection for Claude Code |
-| [ui](ui) | The UI, which uses only the API: [pages](ui/pages), [charts](ui/charts.tsx), [diagrams](ui/flow.tsx), shared [parts](ui/parts.tsx), and copied [shadcn/ui components](ui/components/ui) |
+| [ui](ui) | The UI, which uses only the API: [pages](ui/pages), [charts](ui/charts.tsx), [lines and maps](ui/flow.tsx), shared [parts](ui/parts.tsx), and copied [shadcn/ui components](ui/components/ui) |

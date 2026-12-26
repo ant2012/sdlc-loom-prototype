@@ -7,7 +7,7 @@ import { Glyph, iconOf, stateIcons } from '@/icons';
 import { linkTo, many, Me, named, useApi, useKept, usePages, useSettled, versionOf, when, words } from '@/lib/api';
 import { Known, numbers } from '@/charts';
 import { Messages, Talk, ToConversations } from '@/talk';
-import { placeOf, StepsSection, StepsView } from '@/flow';
+import { LeadsTo, Line } from '@/flow';
 import { PastActions } from './more';
 import { Action, Box, Buttons, Choice, Fact, Filters, Fold, Loaded, More, Note, Nothing, Out, Page, Pages, Picker, Quiet, Ref, Refs, Row, Rows, SearchBox, Section, State, Tags, upper, wayTo, Wrong } from '@/parts';
 
@@ -76,35 +76,62 @@ export function Scenarios() {
 }
 
 /** Proofs are left out: how something is proven does not change what happens. */
-const same = (a: any, b: any) => (a.when ?? '') === (b.when ?? '') && a.then === b.then && ids(a.only_for) === ids(b.only_for);
+const same = (a: any, b: any) => (a.when ?? '') === (b.when ?? '') && a.then === b.then && a.ends_here === b.ends_here && ids(a.only_for) === ids(b.only_for);
 const ids = (list: any[] = []) => list.map((i) => i.id).sort().join(' ');
 
 const Side = ({ is }: { is: 'new' | 'gone' | 'proposed' }) => <Badge variant={is === 'gone' ? 'bad' : 'good'} className="mb-1 bg-background/70">{{ new: 'after', gone: 'before', proposed: 'changed or new' }[is]}</Badge>;
 
-function Statement({ s, mark = '', of, done }: { s: any; mark?: '' | 'new' | 'gone' | 'proposed'; of?: string; done?: () => void }) {
+/** What else there is to say about a statement. `short` folds why it looks wrong. */
+function Details({ s, mark = '', short, done }: { s: any; mark?: string; short?: boolean; done?: () => void }) {
+  const wrong = s.looks_wrong?.map((w: any) => (
+    <Note key={w.mark} tone="bad" title="Looks wrong"><p>{w.why}</p><Quiet>{w.by}</Quiet>
+      {done && <Buttons><Action label="It is meant to be like this" about={s.then} path={`/marks/${w.mark}/close`} reason="note" required done={done} /></Buttons>}</Note>));
   return (
-    <li id={of && placeOf(of, s.key)} tabIndex={of ? -1 : undefined} className={cn('grid scroll-mt-20 outline-offset-4 outline-ring focus:outline-2 gap-x-7 gap-y-1 py-3.5 text-[15px] leading-relaxed first:pt-0 last:pb-0 md:grid-cols-[2fr_3fr]', mark && 'my-1.5 rounded-lg px-3.5 py-3! first:mt-0', ['new', 'proposed'].includes(mark) && 'bg-good', mark === 'gone' && 'bg-bad')}>
+    <>
+      {short && wrong ? <More label={<Badge variant="bad"><TriangleAlert aria-hidden="true" />looks wrong</Badge>}><div className="grid gap-2">{wrong}</div></More> : wrong}
+      {s.only_for && <Quiet>Only for {named(s.only_for)}</Quiet>}
+      {mark !== 'gone' && s.proofs?.map((p: any, n: number) => (
+        <Quiet key={n}>{s.proofs.length > 1 ? `Proof ${n + 1}` : 'To prove it'}: {p.what}. How: {p.how}.{p.recheck_every && ` Looked at again every ${p.recheck_every}.`}{p.due_after_start && ` Can be seen ${p.due_after_start} after the start.`}</Quiet>))}
+      {mark !== 'new' && !s.would_add && <HowKnown s={s} />}
+    </>
+  );
+}
+
+function Statement({ s, mark = '', done }: { s: any; mark?: '' | 'new' | 'gone' | 'proposed'; done?: () => void }) {
+  return (
+    <li className={cn('grid gap-x-7 gap-y-1 py-3.5 text-[15px] leading-relaxed first:pt-0 last:pb-0 md:grid-cols-[2fr_3fr]', mark && 'my-1.5 rounded-lg px-3.5 py-3! first:mt-0', ['new', 'proposed'].includes(mark) && 'bg-good', mark === 'gone' && 'bg-bad')}>
       <div>{mark && <Side is={mark} />}
-        <p className={s.when ? 'font-medium' : 'text-muted-foreground'}>{s.when ?? 'Normally'}</p></div>
+        <p className={s.when ? 'font-medium' : 'text-muted-foreground'}>{s.when ?? 'Normally'}</p>
+        {s.when && <Quiet>{s.ends_here ? 'It ends here' : 'Then it goes on'}{!s.position && '. Can happen at any time'}</Quiet>}</div>
       <div className="grid min-w-0 content-start gap-1.5">
         <p>{s.then}</p>
-        {s.looks_wrong?.map((w: any) => (
-          <Note key={w.mark} tone="bad" title="Looks wrong"><p>{w.why}</p><Quiet>{w.by}</Quiet>
-            {done && <Buttons><Action label="It is meant to be like this" about={s.then} path={`/marks/${w.mark}/close`} reason="note" required done={done} /></Buttons>}</Note>
-        ))}
-        {s.only_for && <Quiet>Only for {named(s.only_for)}</Quiet>}
-        {mark !== 'gone' && s.proofs?.map((p: any, n: number) => (
-          <Quiet key={n}>{s.proofs.length > 1 ? `Proof ${n + 1}` : 'To prove it'}: {p.what}. How: {p.how}.{p.recheck_every && ` Looked at again every ${p.recheck_every}.`}{p.due_after_start && ` Can be seen ${p.due_after_start} after the start.`}</Quiet>))}
-        {mark !== 'new' && <HowKnown s={s} />}
+        <Details s={s} mark={mark} done={done} />
+        <LeadsTo s={s} />
       </div>
     </li>
   );
 }
 
-/** `of` is the scenario, if a diagram on the same page leads to them. With `now`, what differs from it is marked. */
-export const Statements = ({ list, now, of, done }: { list: any[]; now?: any[]; of?: string; done?: () => void }) => (
-  <ol className="divide-y">{list.map((s) => <Statement key={s.key} s={s} mark={now && !now.some((n) => same(n, s)) ? 'proposed' : ''} of={of} done={done} />)}</ol>
+/** With `now`, what differs from it is marked. */
+const Statements = ({ list, now, done }: { list: any[]; now?: any[]; done?: () => void }) => (
+  <ol className="divide-y">{list.map((s) => <Statement key={s.key} s={s} mark={now && !now.some((n) => same(n, s)) ? 'proposed' : ''} done={done} />)}</ol>
 );
+
+/** What happens, as a line or as a list with everything unfolded. What open proposals would do is only in the line. */
+export function WhatHappens({ s, now, done }: { s: any; now?: any[]; done?: () => void }) {
+  const [view, setView] = useKept('loom-scenario-view', 'line');
+  const proposals = (s.open_proposals ?? []).filter((p: any) => p.changes || p.adds);
+  const link = (p: any, says: string) => <a key={p.id} href={versionOf(s.id, p.id)} className="w-fit"><Badge variant="warn">{p.id} would {says} this</Badge></a>;
+  const added = proposals.flatMap((p: any) => (p.adds ?? []).map((a: any) => ({ ...a, key: `${p.id} ${a.key}`, would_add: p })));
+  return (
+    <>
+      <div><Choice label="Shown as" options={[['line', 'as a line'], ['list', 'as a list']]} value={view} set={setView} /></div>
+      {view === 'list' ? <Statements list={s.statements} now={now} done={done} />
+        : <Line s={{ ...s, statements: [...s.statements, ...added] }} isNew={(x) => !!now && !now.some((n) => same(n, x))}
+          more={(x) => <><Details s={x} short done={done} />{x.would_add ? link(x.would_add, 'add') : proposals.filter((p: any) => p.changes?.includes(x.key)).map((p: any) => link(p, 'change'))}</>} />}
+    </>
+  );
+}
 
 /** Only what is different, before and after. The rest is folded away. */
 export function Difference({ now, proposed }: { now: any; proposed: any }) {
@@ -113,10 +140,16 @@ export function Difference({ now, proposed }: { now: any; proposed: any }) {
   const added = proposed.statements.filter((s: any) => !kept.includes(s));
   const texts = [['Title', now.title, proposed.title], ['Situation', now.situation, proposed.situation]].filter(([, a, b]) => a !== b);
   const names = (list: any[] = []) => list.map((i) => i.name);
-  const order = (x: any) => JSON.stringify([x.steps, x.statements.map((s: any) => s.place)]);
-  const moved = proposed.steps && order(now) !== order(proposed);
+  // The points are counted anew among what stays, so a new one between them moves none of the others.
+  const order = (x: any) => {
+    const list = x.statements.filter((s: any) => kept.some((k: any) => same(k, s)));
+    const points = [...new Set(list.flatMap((s: any) => s.position ?? []))].sort();
+    return JSON.stringify(list.map((s: any) => [s.when, s.then, points.indexOf(s.position)]).sort());
+  };
+  const moved = order(now) !== order(proposed);
+  const next = (x: any) => ({ leads_to: [...new Map(x.statements.flatMap((s: any) => (s.leads_to ?? []).map((n: any) => [`${n.id} ${s.key}`, { name: s.when ? `${n.name} (after “${s.when}”)` : n.name }]))).values()] });
   const links = [['Processes', 'processes'], ['Modules', 'modules'], ['Teams', 'teams'], ['Refers to', 'refers_to'], ['Leads to', 'leads_to']].flatMap(([label, key]) => {
-    const [a, b] = [names(now[key!]), names(proposed[key!])];
+    const [a, b] = [now, proposed].map((x) => names({ ...x, ...next(x) }[key!])) as [string[], string[]];
     const more = b.filter((x) => !a.includes(x));
     const less = a.filter((x) => !b.includes(x));
     return more.length || less.length ? [<p key={key}><strong className="font-medium">{label}:</strong> {[...more.map((x) => `added ${x}`), ...less.map((x) => `removed ${x}`)].join(', ')}</p>] : [];
@@ -129,7 +162,8 @@ export function Difference({ now, proposed }: { now: any; proposed: any }) {
         {gone.map((s: any) => <Statement key={`gone ${s.key}`} s={s} mark="gone" />)}
         {added.map((s: any) => <Statement key={s.key} s={s} mark="new" />)}
       </ol>
-      {moved && <More label={now.steps ? 'The order changes. This is the new one' : 'The order is new'}><StepsView s={proposed} of="" /></More>}
+      {moved && <Quiet>The order of the variations changes.</Quiet>}
+      {(moved || added.length > 0 || gone.length > 0) && <More label="See it as a line"><Line s={proposed} isNew={(x) => added.includes(x)} more={() => null} /></More>}
       {!moved && !texts.length && !links.length && !gone.length && !added.length && <Quiet>Nothing that happens is different.</Quiet>}
       {kept.length > 0 && <More label={`${kept.length} stay${kept.length === 1 ? 's' : ''} the same`}><Statements list={kept} /></More>}
     </>
@@ -204,8 +238,7 @@ function Proposed({ s: now, by, choice }: { s: any; by: any; choice: ReactNode }
         <Page path={wayTo(now.above, s.id)} title={s.title} tags={<><State value={s.state} /><State value={s.evidence_level} evidence /><ToConversations list={talk} /></>} lead={s.situation} aside={<Box><Around s={s} /></Box>}>
           {choice}
           <Note tone="warn" title="This does not count yet"><p>It is how <Ref plain to={by} /> would change it. Changed and new statements are marked.</p></Note>
-          <StepsSection s={s} />
-          <Section title="What should happen" count={s.statements.length}><Box><Statements list={s.statements} now={now.statements} of={s.id} />
+          <Section title="What should happen" count={s.statements.length}><Box><WhatHappens s={s} now={now.statements} />
             {gone.length > 0 && <Fact title="No longer there"><ol>{gone.map((g: any) => <Statement key={g.key} s={g} mark="gone" />)}</ol></Fact>}
             <Checked list={s.checked} /></Box></Section>
           <Messages list={talk} about={now.id} proposal={by.id} done={from.reload} />
@@ -243,8 +276,7 @@ function Current({ s, choice, done }: { s: any; choice: ReactNode; done: () => v
       {s.conflicts.map((c: any) => (
         <Note key={c.id} tone="bad" title="In conflict with another scenario"><p><Ref to={c.between.find((b: any) => b.id !== s.id)} /></p><p>{c.why}</p>
           <Quiet>Change one of them, or both, with a proposal. It ends once newer evidence shows no conflict.</Quiet></Note>))}
-      <StepsSection s={s} />
-      <Section title="What should happen" count={s.statements.length}><Box><Statements list={s.statements} of={s.id} done={done} /><Checked list={s.checked} /></Box></Section>
+      <Section title="What should happen" count={s.statements.length}><Box><WhatHappens s={s} done={done} /><Checked list={s.checked} /></Box></Section>
       {s.delivery.length > 0 && <Delivery list={s.delivery} done={done} />}
       <Messages list={s.messages} about={s.id} proposal={waits} closed={!waits} done={done} />
       {s.history.length > 0 && <Section title="Other versions">{s.history.map((v: any) => (

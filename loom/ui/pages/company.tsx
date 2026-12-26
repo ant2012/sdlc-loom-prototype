@@ -11,7 +11,7 @@ import { linkTo, many, Me, named, plural, useApi, useKept, usePages, useSettled,
 import { Box, Choice, companyStep, Fact, Filters, First, Kind, Loaded, Page, Pages, Ref, Refs, Row, Rows, SearchBox, Section, State, Tags, upper, wayTo, Wrong } from '@/parts';
 import { ItemFacts, PastActions } from './more';
 import { numbers } from '@/charts';
-import { PartsMap, ProcessMap } from '@/flow';
+import { ProcessMap } from '@/flow';
 import { Overview } from './overview';
 import { Talk } from '@/talk';
 import { ScenarioList, ScenarioRows } from './scenario';
@@ -148,7 +148,7 @@ export function Thing({ id }: { id: string }) {
       const hasTeams = i.kind === 'person' && i.links.some((l: any) => ['leads', 'product_owner_in', 'member_of'].includes(l.kind));
       return (
         <Page path={i.need ? [{ name: 'Needs', to: '#/needs' }, { name: i.id, id: i.id }] : wayTo(i.above, i.id)} title={i.name}
-          tags={<><Kind is={i.kind}>{i.team_type ? `${words(i.team_type)} ` : ''}{i.kind}</Kind>{i.fictional && <Badge variant="quiet">invented for the prototype</Badge>}</>} lead={i.need?.words ?? i.description} wide={(i.flow || i.parts) && <>{i.parts && <PartsMap parts={i.parts} />}{i.flow && <ProcessMap flow={i.flow} />}</>}
+          tags={<><Kind is={i.kind}>{i.team_type ? `${words(i.team_type)} ` : ''}{i.kind}</Kind>{i.fictional && <Badge variant="quiet">invented for the prototype</Badge>}</>} lead={i.need?.words ?? i.description} wide={i.flow && <ProcessMap flow={i.flow} />}
           aside={<div className="grid grid-cols-1 gap-4">{told}{groups.size > 0 && <Box className="[&>div]:gap-4">{[...groups].map(([label, links]) => (
             <Fact key={label} title={`${label}${links.length > 8 ? ` (${links.length})` : ''}`}><First list={links}>{(some) => <Refs plain list={some.map((l) => (l.from.id === i.id ? l.to : l.from))} />}</First></Fact>
           ))}

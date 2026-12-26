@@ -31,7 +31,6 @@ Answers are short, because agents pay for every word they read. `read_scenario` 
 | `revise_proposal` | Correct its title, reason, or alternatives |
 | `draft_scenario` | Add a scenario to a proposal, or send it again as a whole |
 | `revise_statements` | Change, add, or remove single statements. The rest of the scenario stays as it is |
-| `describe_steps` | Say in what order things happen, where variations leave that order, and which scenario comes next |
 | `propose_retiring` | Add the retirement of a scenario to a proposal |
 | `propose_joining` | One more process, or more of its products, expect a scenario as it is. Says whether the software does it there today |
 | `propose_leaving` | A process, or some of its products, no longer expect it |
@@ -63,6 +62,6 @@ The describing tools can be repeated: an item with the same name is updated, not
 
 `start_proposal` returns the kinds of cases to look for, and `draft_scenario` takes what was found for each in `checked`. For a small correction, `revise_statements` takes only what is different. Sources and marks of a changed statement stay unless they are named. Evidence from running it does not, because other words can mean something else. With a `source_base` on the proposal, sources are given as paths.
 
-`describe_steps` replaces the whole order of a scenario and leaves its statements alone. Later edits keep the order, and a variation that gets another number keeps its place. The answer names the variations without a place, and the names already used for those who take part, so that "Shop" does not become "Store" in the next scenario.
+In `draft_scenario` and `revise_statements`, every variation says with `ends_here` whether the scenario ends there, and with `position` at which point it leaves the normal way. The outcome or a variation names the scenarios that can come next in `leads_to`. The answer lists the variations without a point, as those that can happen at any time, so that a forgotten one is noticed.
 
 An answer from an agent does not close a question. A person closes it, or the agent revises the scenario with the answer and names the question it settles.
