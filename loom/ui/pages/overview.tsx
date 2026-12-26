@@ -7,7 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { Bars, Known, Processes } from '@/charts';
 import { Glyph, kindIcons, pointIcon, stateIcons } from '@/icons';
-import { linkTo, many, plural, useApi, usePages, versionOf, when, words } from '@/lib/api';
+import { aboutQuestion, linkTo, many, plural, toQuestion, useApi, usePages, when, words } from '@/lib/api';
 import { companyStep, Fold, Kind, Loaded, Page, Pages, Quiet, Ref, Refs, Row, Rows, State } from '@/parts';
 import { kinds } from './more';
 
@@ -74,7 +74,7 @@ export function Overview() {
 export const Questions = () => (
   <Page path={[companyStep, { name: 'Open questions' }]} title="Open questions" lead="What the software or the people could not settle yet. Open one to answer it.">
     <Pages from={usePages('/questions')} none="No question is open.">{(list) => (
-      <Rows>{list.map((q) => <Row key={q.id} icon={CircleQuestionMark} to={q.proposal ? versionOf(q.about.id, q.proposal.id) : linkTo(q.about.id)} title={q.question} note={`${q.about.id} ${q.about.name}${q.proposal ? ` as proposed in ${q.proposal.id}` : ''}, asked by ${q.by}`} tags={q.asked_to && <Badge variant="quiet">for {q.asked_to.name}</Badge>} />)}</Rows>
+      <Rows>{list.map((q) => <Row key={q.id} icon={CircleQuestionMark} to={toQuestion(q)} title={q.question} note={`${aboutQuestion(q)}, asked by ${q.by}`} tags={q.asked_to && <Badge variant="quiet">for {q.asked_to.name}</Badge>} />)}</Rows>
     )}</Pages>
   </Page>
 );
@@ -97,10 +97,10 @@ export const AllTickets = () => (
 );
 
 export const Decisions = () => (
-  <Page path={[companyStep, { name: 'Decisions' }]} title="Decisions" lead="What was agreed, the latest first. Open one to see why, who approved it, and what it changed.">
+  <Page path={[companyStep, { name: 'Decisions' }]} title="Decisions" lead="The proposals that were agreed, the latest first. Open one to see why, who approved it, and what it changed.">
     <Pages from={usePages('/decisions')} none="Nothing is decided yet.">{(list) => (
-      <Rows>{list.map((d) => <Row key={d.id} to={linkTo(d.id)} title={d.name} note={`${d.id} from ${d.proposal.id}, ${many(d.scenarios, 'scenario')}`}
-        tags={<>{d.look_again_on && <Badge variant="quiet">look again on {d.look_again_on}</Badge>}{!d.still_stands && <State value="given up" />}<span className="text-xs text-muted-foreground">{when(d.decided_at)}</span></>} />)}</Rows>
+      <Rows>{list.map((d) => <Row key={d.id} to={linkTo(d.id)} title={d.name} note={`${d.id}, ${many(d.scenarios, 'scenario')}`}
+        tags={<>{!d.still_stands && <State value="given up" />}<span className="text-xs text-muted-foreground">{when(d.decided_at)}</span></>} />)}</Rows>
     )}</Pages>
   </Page>
 );

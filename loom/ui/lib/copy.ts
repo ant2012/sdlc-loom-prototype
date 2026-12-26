@@ -31,7 +31,7 @@ export async function answerFrom(files: Files, path: string): Promise<any> {
   const whose = q.concerns && ['points', 'needs'].includes(name) ? `${address}?concerns=${q.concerns}` : proposed ? `${address}?state=proposed` : address;
   const { total: _, found: everything, ...more } = known(whose);
   let found: any[] = everything;
-  for (const link of ['process', 'module', 'product', 'team', 'concerns']) {
+  for (const link of ['process', 'module', 'product', 'team', 'domain', 'system', 'audience', 'concerns', 'inside']) {
     if (!q[link] || (whose !== address && !proposed)) continue;
     const ids: string[] = known(`${address}?${proposed ? 'state=proposed&' : ''}${link}=${q[link]}`);
     const byId = new Map(found.map((x) => [keyOf(x), x]));

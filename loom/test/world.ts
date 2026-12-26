@@ -36,8 +36,8 @@ export async function openWorld() {
     };
   };
   const person = (id: string) => async (path: string, body?: unknown): Promise<any> => {
-    const response = await fetch(`http://127.0.0.1:${api.port}/api${path}`, body === undefined ? {} : {
-      method: 'POST', headers: { 'content-type': 'application/json', 'x-loom-person': id }, body: JSON.stringify(body),
+    const response = await fetch(`http://127.0.0.1:${api.port}/api${path}`, {
+      headers: { 'content-type': 'application/json', 'x-loom-person': id }, ...(body !== undefined && { method: 'POST', body: JSON.stringify(body) }),
     });
     const result: any = await response.json();
     if (!response.ok) throw new Refused(result.error);
@@ -66,17 +66,19 @@ export async function describeShop(world: World) {
       { name: 'Payments team', type: 'dev', lead: 'Dina Pay' },
       { name: 'Stock team', type: 'dev', lead: 'Dirk Stock' },
       { name: 'Warehouse', type: 'business_ops', lead: 'Wanda Warehouse' },
+      ...[['Returns owners', 'Olga Owner'], ['Web owners', 'Webb Web'], ['Till owners', 'Paul Pos']].map(([name, who]) => ({ name, lead: who, product_owners: [who] })),
     ],
+    domains: [{ name: 'Retail' }],
   });
   await agent('describe_products', {
     fictional: true,
-    products: [{ name: 'Web shop', owners: ['Webb Web'] }, { name: 'Shop tills', owners: ['Paul Pos'] }],
+    products: [{ name: 'Web shop', domain: 'Retail', owners: ['Web owners'] }, { name: 'Shop tills', domain: 'Retail', owners: ['Till owners'] }],
   });
   await agent('describe_systems', {
-    systems: [{ name: 'Shop', team: 'Payments team', modules: [{ name: 'Payments' }, { name: 'Stock', team: 'Stock team', depends_on: ['Payments'] }] }],
+    systems: [{ name: 'Shop', version: '3.2.0', in_production: true, team: 'Payments team', modules: [{ name: 'Payments' }, { name: 'Stock', team: 'Stock team', depends_on: ['Payments'] }] }],
   });
   await agent('describe_process', {
-    fictional: false, name: 'Returns', owners: ['Olga Owner'], carried_out_by: ['Warehouse'], serves: ['Web shop', 'Shop tills'],
+    fictional: false, name: 'Returns', owners: ['Returns owners'], carried_out_by: ['Warehouse'], serves: ['Web shop', 'Shop tills'],
   });
   const people: Record<string, string> = {};
   for (const p of (await agent('find_items', { kind: 'person' })).found) people[p.name.split(' ')[0]] = p.id;
@@ -87,10 +89,13 @@ export const checked = Object.fromEntries(
   ['refused', 'failed', 'repeated', 'late', 'partly', 'who', 'settings', 'afterwards'].map((k) => [k, k === 'failed' ? 'V1' : 'Cannot happen here']),
 );
 
+/** One proof: what can be seen, and how. */
+export const proofs = (what: string, more: Record<string, unknown> = {}) => [{ what, how: 'An automated test', ...more }];
+
 export const draft = (more: Record<string, unknown> = {}) => ({
   title: 'A refund is paid to the customer', situation: 'Staff accepted a returned item.',
-  outcome: { then: 'The customer gets the price back.', proof: 'Refund against a test provider', sources: [{ reference: 'refund.rb:50' }] },
-  variations: [{ when: 'The provider refuses', then: 'Staff see an error.', proof: 'Use a refusing provider', sources: [{ reference: 'refund.rb:67' }] }],
+  outcome: { then: 'The customer gets the price back.', proofs: proofs('Refund against a test provider'), sources: [{ reference: 'refund.rb:50' }] },
+  variations: [{ when: 'The provider refuses', then: 'Staff see an error.', proofs: proofs('Use a refusing provider'), sources: [{ reference: 'refund.rb:67' }] }],
   processes: [{ process: 'Returns' }], modules: ['Payments'], seen_on: '3.2.0', checked, ...more,
 });
 

@@ -7,18 +7,30 @@ description: Turn a wish, problem, or idea into a Loom proposal that changes, ad
 
 Goal: one proposal that people can decide on without asking what it means.
 
-1. **The need.** If a stakeholder asked for it, record it with `record_user_need`, in their words, with the process it is `about`. Never identify a customer. If Loom names similar needs, connect them with `relate_need`.
+1. **The need.** If a stakeholder asked for it, record it with `record_user_need`, in their words, with the `processes` it is about, and the `team` that asks. Leave the team out for a customer, and never identify one. If Loom names similar needs, connect them with `relate_need`.
 2. **What counts now.** `find_scenarios`, then `read_scenario` for each that could be concerned. Look at open proposals for the same scenarios.
 3. **The choice.** Discuss with the user what should happen, and at least one alternative. Doing nothing is one. Do not choose for them where the business result differs.
-4. **The proposal.** `start_proposal` with kind "change": the reason, what was rejected and why, and `answers_needs` if there is a need.
-5. **The scenarios.** `draft_scenario` with the whole scenario, or `propose_retiring`. Change only the statements that really change. Every statement of a change needs a proof: how someone will see that it is true.
+4. **The proposal.** `start_proposal` with kind "change": the reason, and what was rejected and why.
+5. **The scenarios.** `draft_scenario` with the whole scenario, or one of the tools below. Name the need in `answers_needs` of the scenario that answers it. Change only the statements that really change. Every statement of a change needs `proofs`: what will show that it is true, and how to get it. For work that people do, say in `recheck_every` how often to look again.
 6. **The contracts.** If modules promise each other something else, add it with `propose_contract_change`.
-7. **The rollout.** If some people get it first, `plan_rollout`: who, in what order, and what ends it.
-8. **The impact.** Follow /loom:impact for this proposal. Affected scenarios have to join it.
-9. **Submit.** `read_proposal`, sort out what is in the way, then `submit_proposal`.
+7. **The impact.** Follow /loom:impact for this proposal. Affected scenarios have to join it.
+8. **Submit.** `read_proposal`, sort out what is in the way, then `submit_proposal`.
+
+| What changes | Tool |
+| --- | --- |
+| What happens | `draft_scenario`, or `revise_statements` for single statements |
+| It is no longer wanted | `propose_retiring` |
+| One more process or product expects it as it is | `propose_joining` |
+| A process or product no longer expects it | `propose_leaving` |
+| Other modules deliver it, and people notice nothing | `propose_moving` |
+| An agreed change is given up before everyone has it | `propose_withdrawing`, in a proposal of its own |
+
+Give changes that people have to get together the same `batch`, such as the parts of a scenario that was split. Who gets a change first is not part of the proposal: Loom sees that when it is switched on.
 
 Keep it small. If parts could be agreed separately, make separate proposals, or use `split_proposal`.
 
-A good proof can be run: "Return two of three items, and the refund is the price of two". "Test it" is not a proof.
+A good proof can be seen: "The refund is the price of two", by "returning two of three items in a test". "Test it" is not a proof.
+
+`delete_draft` removes a proposal that was never submitted. After that, `withdraw_proposal` keeps it with the reason.
 
 Finish by telling the user what changes, in two or three sentences, who has to approve, and what is still unclear.

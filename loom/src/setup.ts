@@ -1,31 +1,23 @@
 // Creates the tables and the first person, or brings an earlier database up to date.
 import { readFile } from 'node:fs/promises';
 import type pg from 'pg';
-import { openPool } from './db.ts';
+import { openPool, type Tx } from './db.ts';
+import { checkMove, moveApprovals, moveData } from './migrate.ts';
 
 const sql = (name: string) => readFile(new URL(`../db/${name}.sql`, import.meta.url), 'utf8');
 
-/** Each can be run again, and adds only what is missing. */
-const parts = ['search', 'marks', 'people', 'delivery', 'contracts', 'work', 'history', 'checks', 'steps', 'talk'];
+/** What is not a table can be replaced at any time. */
+export const applyRules = async (tx: Tx) => { await tx.query(await sql('rules')); };
 
-/** Adds what a database made by an earlier version lacks. */
-export const upgrade = async (pool: pg.Pool) => {
-  for (const part of parts) await pool.query(await sql(part));
-};
+const roles = `insert into role (name, approves_for) values ('Product owner', 'owns'), ('Team lead', 'delivers'), ('Member', null)`;
 
-export async function setup(pool: pg.Pool, firstPerson: string) {
+async function once<T>(pool: pg.Pool, run: (tx: Tx) => Promise<T>): Promise<T> {
   const tx = await pool.connect();
   try {
     await tx.query('begin');
-    await tx.query(await sql('schema'));
-    for (const part of parts) await tx.query(await sql(part));
-    await tx.query("insert into event (action) values ('setup')");
-    await tx.query(
-      `insert into item (id, kind, name, description, event_id)
-       values ('PE-' || nextval('item_number'), 'person', $1, 'Started this Loom', 1)`,
-      [firstPerson],
-    );
+    const result = await run(tx);
     await tx.query('commit');
+    return result;
   } catch (error) {
     await tx.query('rollback');
     throw error;
@@ -34,12 +26,36 @@ export async function setup(pool: pg.Pool, firstPerson: string) {
   }
 }
 
+export const setup = (pool: pg.Pool, firstPerson: string) => once(pool, async (tx) => {
+  await tx.query(await sql('schema'));
+  await tx.query("insert into event (action) values ('setup')");
+  await tx.query("select set_config('loom.event', '1', true)");
+  await tx.query(roles);
+  await tx.query("insert into person (id, name, description) values ('PE-' || nextval('item_number'), $1, 'Started this Loom')", [firstPerson]);
+  await applyRules(tx);
+});
+
+/** Moves a database from before the model of the concept into the new tables. The old ones stay, in a schema of their own. */
+export const upgrade = (pool: pg.Pool) => once(pool, async (tx) => {
+  const { rows: [old] } = await tx.query("select 1 from information_schema.tables where table_schema = 'public' and table_name = 'item' and table_type = 'BASE TABLE'");
+  if (!old) return applyRules(tx);
+  await tx.query('alter schema public rename to before_concept_model');
+  await tx.query('create schema public');
+  await tx.query('alter extension pg_trgm set schema public');
+  await tx.query(await sql('schema'));
+  await moveData(tx, () => tx.query(roles));
+  await applyRules(tx);
+  await moveApprovals(tx);
+  return checkMove(tx);
+});
+
 if (import.meta.main) {
   const pool = openPool();
   const name = process.argv[2] ?? 'Loom starter';
-  const exists = (await pool.query("select to_regclass('item') as t")).rows[0].t;
+  const exists = (await pool.query("select coalesce(to_regclass('public.item'), to_regclass('public.event')) as t")).rows[0].t;
   if (exists) {
-    await upgrade(pool);
+    const moved = await upgrade(pool);
+    if (moved) console.log('The data is in the tables of the new model. The old tables are in the schema before_concept_model.', moved);
     console.log('Loom is already set up. It is up to date.');
   } else {
     await setup(pool, name);

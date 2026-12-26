@@ -9,14 +9,14 @@ Goal: software that does what the agreed scenarios say, and nothing else that pe
 
 1. `read_proposal`. If it is not agreed, stop and tell the user what is in the way. Build a trial only if they ask for it.
 2. Read each of its scenarios in full, next to what counts now. Read those they refer to as well.
-3. Write a test for every statement that is new or changed, from its proof. See each one fail before you build.
+3. Write a test for every statement that is new or changed, from its proofs. See each one fail before you build.
 4. Build it. The statements that stay the same are the limits.
 5. If a scenario turns out to be unclear, wrong, or not possible, do not decide it in the code. What was agreed can no longer be asked about: prepare a new proposal, ask there with `ask_question` what is unclear, and tell the user.
 6. When the tests pass, follow /loom:impact with the real code change. It may do more than was agreed.
-7. Follow /loom:prove, and record the evidence for the proposal.
+7. Record the new version as described below, then follow /loom:prove, and record the evidence for the proposal.
 
 Name the proposal and the scenarios in the commit message or pull request.
 
-When it is built, `record_module_version`: which scenarios it implements, and which others it does not affect, with the reason. Record there when it is released.
+When it is built, `record_module_version` first: which scenarios it implements, and which others you checked and it does not affect. Evidence names this version. Record there when it is released.
 
-Once people really get the change, `record_switch`, for the audience that has it. A business ops team whose work changes confirms in the UI that it is ready. Remind the user.
+Once people really get the change, `record_switch`, for the audience that has it. If the software gets it to some first, say so there each time more people get it. Changes with the same `batch` have to reach people together. A business ops team whose work changes confirms in the UI that it is ready. Remind the user.

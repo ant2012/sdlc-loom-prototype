@@ -1,26 +1,27 @@
 // Numbers for the charts. They say what is described and how it is known, never how complete it is: nobody can know that.
 import { rows, row, type Tx } from './db.ts';
-import { Graph, PAGE, type Item } from './graph.ts';
+import { Graph, PAGE, unique, type Item } from './graph.ts';
 import { talkedAbout } from './scenarios.ts';
 
 /** What the latest look at each statement showed. "Seen" means at least once: later versions of the software may need another look. */
 const statements = `
-  with live as (
+  with links as materialized (select version_id, item_id from version_link where item_id = any($1) and kind in ('process', 'module', 'team')),
+  live as materialized (
     select n.id, n.scenario_id from scenario_now n where n.state not in ('withdrawn', 'retired') and $2::text is null
       and ($1::text[] is null or n.scenario_id = any($1)
-        or exists (select from version_link l where l.version_id = n.id and l.item_id = any($1) and l.kind in ('process', 'module', 'team')))
-    union all select v.id, v.scenario_id from version_now v where v.proposal_id = $2 and v.state not in ('withdrawn', 'revised')),
-  proof as (
-    select e.statement_id, (array_agg(e.result order by e.id desc) filter (where e.kind <> 'source' and e.result <> 'cannot_tell'))[1] as seen,
-      (array_agg(e.result order by e.id desc) filter (where e.kind = 'source' and e.result <> 'cannot_tell'))[1] as read
-    from evidence e where e.statement_id in (select vs.statement_id from version_statement vs join live on live.id = vs.version_id) group by 1),
-  wrong as (select distinct version_id, statement_id from version_wrong),
+        or n.id in (select version_id from links))
+    union all select v.id, v.scenario_id from version_now v where v.proposal_id = $2),
+  used as materialized (select distinct o.outcome_id from version_outcome o join live on live.id = o.scenario_version_id),
+  seen as (select f.outcome_id, (array_agg(e.matches order by e.id desc))[1] as matches from evidence e join proof f on f.id = e.proof_id where f.outcome_id in (select outcome_id from used) group by 1),
+  read as (select distinct outcome_id from outcome_source where outcome_id in (select outcome_id from used)),
+  wrong as (select distinct version_id, outcome_id from version_wrong),
   told as (
-    select live.id, live.scenario_id, w.statement_id is not null as wrong,
-      case when p.seen = 'differs' then 'differs' when p.seen = 'matches' then 'seen' when p.read = 'differs' then 'differs' when p.read = 'matches' then 'read' else 'nothing' end as known
-    from live join version_statement vs on vs.version_id = live.id
-    left join proof p on p.statement_id = vs.statement_id
-    left join wrong w on w.version_id = live.id and w.statement_id = vs.statement_id)`;
+    select live.id, live.scenario_id, w.outcome_id is not null as wrong,
+      case when not s.matches then 'differs' when s.matches then 'seen' when r.outcome_id is not null then 'read' else 'nothing' end as known
+    from live join version_outcome o on o.scenario_version_id = live.id
+    left join seen s on s.outcome_id = o.outcome_id
+    left join read r on r.outcome_id = o.outcome_id
+    left join wrong w on w.version_id = live.id and w.outcome_id = o.outcome_id)`;
 
 /** What a company consists of, in the order it is shown. */
 const described = ['domain', 'product', 'process', 'system', 'module', 'contract', 'team', 'person'];
@@ -28,9 +29,10 @@ const described = ['domain', 'product', 'process', 'system', 'module', 'contract
 /** The processes, modules, and teams whose scenarios count for an item. */
 function partsOf(graph: Graph, { id, kind }: Item): string[] {
   switch (kind) {
-    case 'domain': return [id, ...graph.from(id, 'parent_of').flatMap((i) => partsOf(graph, graph.item(i)))];
+    case 'domain': return [...graph.from(id, 'parent_of').flatMap((i) => partsOf(graph, graph.item(i)))];
     case 'system': return graph.from(id, 'consists_of');
-    case 'product': return graph.to(id, 'serves');
+    case 'product': return unique(graph.to(id, 'serves').flatMap((p) => graph.withParts(p)));
+    case 'process': return graph.withParts(id);
     case 'person': case 'team': return graph.concerns(id);
     default: return [id];
   }
@@ -59,16 +61,14 @@ export async function summary(tx: Tx, about?: string) {
   if (item) return { ...result, processes: list };
   const { waiting } = (await row<{ waiting: number }>(tx, "select count(*) as waiting from scenario_now where state = 'proposed'"))!;
   const { gaps } = (await row<{ gaps: number }>(tx, 'select count(*) as gaps from uncovered_part'))!;
-  const byState = async (table: 'proposal' | 'ticket') => Object.fromEntries(
-    (await rows<{ state: string; n: number }>(tx, `select state, count(*) as n from ${table} group by 1 order by 1`)).map((r) => [r.state, r.n]),
-  );
+  const byState = async (from: string) => Object.fromEntries((await rows<{ state: string; n: number }>(tx, `select state, count(*) as n from ${from} group by 1 order by 1`)).map((r) => [r.state, r.n]));
   const talks = await talkedAbout(tx);
   const sum = (key: 'all' | 'open') => talks.reduce((n, t) => n + t[key], 0);
-  const { decisions } = (await row<{ decisions: number }>(tx, 'select count(*) as decisions from decision'))!;
+  const { decisions } = (await row<{ decisions: number }>(tx, "select count(*) as decisions from proposal where state = 'agreed'"))!;
   const kinds = await rows<{ kind: string; n: number }>(tx, `select kind, count(*) as n from item where kind = any($1) group by 1`, [described]);
   return {
     ...result, waiting_for_approval: waiting, open_questions: sum('open'), not_covered: gaps, decisions,
-    proposals: await byState('proposal'), tickets: await byState('ticket'), conversations: { all: sum('all'), open: sum('open') },
+    proposals: await byState("proposal where state <> 'draft' or sees(author_id)"), tickets: await byState("(select case when is_closed then 'closed' else 'open' end as state from ticket) t"), conversations: { all: sum('all'), open: sum('open') },
     company: Object.fromEntries(described.map((kind) => [kind, kinds.find((k) => k.kind === kind)?.n ?? 0])), processes: list,
   };
 }

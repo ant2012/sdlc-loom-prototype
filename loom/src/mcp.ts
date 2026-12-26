@@ -32,7 +32,6 @@ Order of work when describing something that exists: organization, products, sys
 
 const text = (about: string) => z.string().trim().min(1).describe(about);
 const optional = (about: string) => text(about).optional();
-const date = (about: string) => z.iso.date().describe(`${about}. A date like 2027-01-31`);
 const names = (about: string) => z.array(z.string().trim().min(1)).optional().describe(about);
 const ref = (what: string) => text(`ID or exact name of the ${what}`);
 const fictional = z.boolean().describe('True if these are invented and not real');
@@ -43,10 +42,11 @@ const inFull = (about: string) => z.boolean().optional().describe(`${about}. Rar
 
 const statement = {
   then: text('What happens, in business language'),
-  proof: optional('How this will be proven. Required for a change'),
-  manual: z.boolean().optional().describe('True if people carry this out. "proof" then names the trace it leaves'),
-  recheck: optional('For a manual step: how often its traces are checked again, such as "monthly" or "every 2 weeks"'),
-  expected_by: date('Only if the evidence can be collected only after the start, as for a pilot or a manual step: by when').optional(),
+  proofs: z.array(z.strictObject({
+    what: text('What proves it: something to be seen, such as "The refund is in the payment report"'), how: text('How to get it: an automated test, trying it out, a report'),
+    recheck_every: optional('Only for work done by people: how often its traces are looked at again, such as "monthly" or "every 2 weeks"'),
+    due_after_start: optional('Only if it can be seen only some time after people get it, as for a monthly report: how long, such as "30 days"'),
+  })).optional().describe('What would prove it. Required for a change'),
   looks_wrong: optional('Only if the software should probably not do this: why, and who is harmed. State in "then" what it really does'),
   sources: z.array(z.strictObject({
     reference: text('Link to the line or document this was taken from. Only the path, if the proposal has a source_base'),
@@ -54,13 +54,20 @@ const statement = {
     observed: optional('A short note on what it shows. No source code'),
   })).optional().describe('Required for existing behavior'),
 };
+const onlyFor = z.array(z.string().trim().min(1)).optional().describe('If only some of the products behave this way: which');
+const inProcesses = z.array(z.strictObject({
+  process: ref('process'), position: z.int().optional().describe('Place in the reading order'),
+  products: names('The products of the process that it applies to. Leave it out for all of them'),
+}));
+const reason = text('Why');
+const batch = z.int().min(1).optional().describe('Same number for changes that people have to get together, such as the parts of a scenario that was split');
+const answersNeeds = names('IDs of the user needs this answers');
 
 const checkedCases = z.strictObject(Object.fromEntries(Object.entries(proposals.cases).map(([k, about]) => [k, text(about)])) as Record<keyof typeof proposals.cases, z.ZodString>).optional()
   .describe('Go through these in the code before you send the scenario. Name the statements that cover each ("V2, V4"), or say why it cannot happen. Required for existing behavior before the proposal is submitted. On a revision, leave it out if nothing changed');
 
-const itemKinds = ['domain', 'product', 'process', 'person', 'team', 'system', 'module', 'contract', 'scenario', 'need', 'proposal', 'decision', 'audience'] as const;
-const linkKinds = ['parent_of', 'member_of', 'leads', 'approves', 'delivers', 'has_stake', 'serves', 'built_on', 'sold_with',
-  'consists_of', 'depends_on', 'exposes', 'uses', 'other'] as const;
+const itemKinds = ['domain', 'product', 'process', 'person', 'team', 'system', 'module', 'contract', 'scenario', 'need', 'proposal', 'audience'] as const;
+const linkKinds = ['parent_of', 'member_of', 'leads', 'product_owner_in', 'owns', 'delivers', 'has_stake', 'serves', 'sold_with', 'depends_on', 'uses'] as const;
 
 export function buildServer(pool: pg.Pool, actor: Actor) {
   const server = new McpServer({ name: 'loom', version: '1.0.0' }, { instructions });
@@ -76,7 +83,7 @@ export function buildServer(pool: pg.Pool, actor: Actor) {
   };
   const look = <S extends z.ZodRawShape>(name: string, description: string, shape: S, run: (tx: Tx, input: z.infer<z.ZodObject<S>>) => Promise<unknown>) =>
     server.registerTool(name, { description, inputSchema: z.strictObject(shape), annotations: { readOnlyHint: true } },
-      (input: unknown) => answer(() => read(pool, async (tx) => {
+      (input: unknown) => answer(() => read(pool, actor.actsFor, async (tx) => {
         await requireActor(tx, actor);
         return run(tx, input as z.infer<z.ZodObject<S>>);
       })));
@@ -91,9 +98,9 @@ export function buildServer(pool: pg.Pool, actor: Actor) {
     kind: z.enum(itemKinds).optional(), words: optional('All of these words appear in the name or description'), skip,
   }, company.findItems);
   look('find_scenarios', `Find scenarios. With words, the ${BEST} best matches come first: name a process or module as well to narrow it down. Use it before drafting, to avoid describing a behavior twice. With the state "proposed", there is a line for each version in an open proposal, also of scenarios that are in effect.`, {
-    words: optional('Any words about the situation or outcome, or an ID'), process: ref('process').optional(), product: ref('product').optional(),
-    module: ref('module').optional(), state: z.enum(['proposed', 'agreed', 'in_effect', 'retired', 'withdrawn']).optional(),
-    team: ref('team that delivers or carries it out').optional(),
+    words: optional('Any words about the situation or outcome, or an ID'), process: ref('process, with those inside it').optional(), product: ref('product').optional(),
+    module: ref('module').optional(), state: z.enum(['proposed', 'agreed', 'partly_in_effect', 'in_effect', 'switched_off', 'retired', 'withdrawn']).optional(),
+    team: ref('team that delivers or carries it out, with those inside it').optional(),
     looks_wrong: z.boolean().optional().describe('True for only those with a statement that looks wrong'), skip,
     in_full: inFull('Also why each statement looks wrong, and the names of processes and modules'),
   }, async (tx, { in_full, ...filter }) => {
@@ -102,8 +109,8 @@ export function buildServer(pool: pg.Pool, actor: Actor) {
   });
   look('read_item', 'Read one item with its links and messages. For scenarios and proposals use their own tools.', { item: ref('item') },
     (tx, i) => company.readItem(tx, i.item));
-  look('read_scenario', 'Read one scenario: the version that counts now, evidence, open questions, earlier versions, and decisions.', {
-    scenario: ref('scenario'), in_full: inFull('Also the content of earlier versions, and who recorded each evidence and when'),
+  look('read_scenario', 'Read one scenario: the version that counts now, its sources and evidence, earlier versions, and what was decided about it.', {
+    scenario: ref('scenario'), in_full: inFull('Also the content of earlier versions, and who recorded each source and evidence and when'),
     only_situations: z.boolean().optional().describe('Only the situation and the cases, without what happens, to work out an answer of your own first'),
   }, async (tx, i) => {
     const shown = await scenarios.readScenario(tx, i.scenario);
@@ -117,11 +124,11 @@ export function buildServer(pool: pg.Pool, actor: Actor) {
     : proposals.readProposal(tx, i.proposal, { brief: true })));
   look('list_attention', 'What waits for the person or team you act for: approvals, confirmations, objections, questions, notifications, and what Loom points out to them.', {},
     (tx) => talk.attention(tx, actor.actsFor));
-  look('list_points', `Everything Loom points out: drift, evidence to renew, conflicts, rollouts that differ from what was approved, tickets that do not match, needs without an answer, and more.
+  look('list_points', `Everything Loom points out: drift, evidence to renew, conflicts, changes that only some people get, tickets that do not match, needs without an answer, and more.
 It blocks nothing. The answer counts each kind; name one to see only that.`, {
     concerns: ref('person or team who can do something about it').optional(), kind: optional('One of the kinds in the answer'), skip,
   }, listPoints);
-  look('list_needs', 'What stakeholders asked for, and what became of it: unanswered, proposed, agreed, in effect, or declined and why.', {
+  look('list_needs', 'What teams and customers asked for, and what became of it: unanswered, proposed, agreed, in effect, or declined and why.', {
     state: z.enum(['unanswered', 'answered']).optional(), concerns: ref('person or team').optional(), skip,
   }, needs.listNeeds);
   look('list_sources', `Which files the scenarios were taken from, and which scenarios cite each.
@@ -132,86 +139,94 @@ To find what is not described yet, give the paths of all files that matter: the 
   look('list_tickets', 'Tickets Loom has read from the work tracker, and what they refer to.', { state: z.enum(['open', 'closed']).optional(), skip }, listTickets);
 
   // Describe the company
-  change('describe_organization', 'Describe business domains, people, and teams. A domain is a business unit: a group of products, such as "Passenger cars" or "Financing" of a car maker. A company that sells one thing has one or none. It is never an area of the software or of the work, such as "Payments". Add people before or together with the teams they belong to.', {
+  change('describe_organization', 'Describe business domains, people, and teams. A domain is a business unit: a group of products, such as "Passenger cars" or "Financing" of a car maker. A company that sells one thing has one. It is never an area of the software or of the work, such as "Payments". Add people before or together with the teams they belong to.', {
     fictional,
     domains: z.array(z.strictObject({ name: text('Name'), description: optional('What it sells, and to whom') })).optional(),
     people: z.array(z.strictObject({ name: text('Name'), description: optional('What they do') })).optional(),
+    roles: z.array(z.strictObject({ name: text('Name'), approves_for: z.enum(['owns', 'delivers']).optional().describe('What people with this role approve: what their team owns, or what it delivers') })).optional()
+      .describe('Only if "Product owner", "Team lead", and "Member" are not enough'),
     teams: z.array(z.strictObject({
       name: text('Name'), description: optional('What it is responsible for'),
-      type: z.enum(['dev', 'business_ops']).describe('Dev teams build systems. Business ops teams carry out processes'),
-      lead: optional('The person who approves for the team'), members: names('Other people in the team'),
+      type: z.enum(['dev', 'business_ops']).optional().describe('Dev teams build systems. Business ops teams carry out processes. A team that only owns products or processes has none'),
+      part_of: ref('team it is a part of').optional(),
+      lead: optional('The person who approves for what the team delivers'), product_owners: names('People who approve for the products and processes the team owns'), members: names('Other people in the team'),
+      others: z.array(z.strictObject({ person: text('Name'), role: text('One of the roles') })).optional().describe('People with a role of your own'),
     })).optional(),
-  }, company.describeOrganization);
-  change('describe_products', 'Describe products: what the company sells, such as a car model or a leasing plan, not the software behind it and not a part of it. Also audiences: groups that get the same behavior during a rollout.', {
+  }, (tx, _event, i) => company.describeOrganization(tx, i));
+  change('describe_products', 'Describe products: what the company sells, such as a car model or a leasing plan, not the software behind it and not a part of it. Also audiences: users of a product who get a change before the others. Everyone is there already.', {
     fictional,
-    audiences: z.array(z.strictObject({ name: text('Name'), description: optional('Who belongs to it') })).optional(),
     products: z.array(z.strictObject({
-      name: text('Name'), description: optional('What it offers and to whom'), domain: ref('domain').optional(),
-      owners: names('People who approve changes to what the product offers'),
-      built_on: names('Products it relies on'), sold_with: names('Products it is offered together with'),
+      name: text('Name'), description: optional('What it offers and to whom'), domain: ref('domain. Required for a new product').optional(),
+      owners: names('The team that owns it. Its product owners approve changes to what the product offers'),
+      sold_with: names('Products that this one is only sold together with, such as the car for a service plan'),
     })).optional(),
-  }, company.describeProducts);
+    audiences: z.array(z.strictObject({ product: ref('product'), name: text('Name'), description: optional('Who belongs to it') })).optional(),
+  }, (tx, _event, i) => company.describeProducts(tx, i));
   change('describe_systems', 'Describe systems and their modules, the teams behind them, and how modules depend on each other.', {
     systems: z.array(z.strictObject({
       name: text('Name'), description: optional('What it does'), team: optional('The dev team responsible for it'),
+      version: optional('Version of the software you describe, such as a tag. What modules need is recorded for it. Required with depends_on or uses, unless there is a version already'),
+      in_production: z.boolean().optional().describe('True if this version is in production'),
       modules: z.array(z.strictObject({
         name: text('Name'), description: optional('What it covers, and where its code is'),
         team: optional('Only if it differs from the team of the system'),
         depends_on: names('Modules it needs'),
-        exposes: z.array(z.strictObject({ name: text('Name'), description: optional('What it promises') })).optional().describe('APIs and events it offers to other modules'),
+        exposes: z.array(z.strictObject({ name: text('Name'), kind: z.enum(['api', 'event']), description: optional('What it promises') })).optional().describe('APIs and events it offers to other modules'),
         uses: names('Contracts of other modules it uses'),
         not_covered: names('Known behavior that no scenario describes. Added to earlier notes. correct_item removes one'),
       })).optional().describe('Leave out for a small system: it counts as one module'),
     })).min(1),
-  }, company.describeSystems);
+  }, (tx, _event, i) => company.describeSystems(tx, i));
   change('describe_process', 'Describe one business process: work done from start to finish, across systems and people. Most processes serve several products: describe such a process once, and name them all.', {
     fictional: z.boolean().describe('True if the process is invented. False if it is taken from what the software does'),
     name: text('Name'), description: optional('Where it starts, where it ends, who takes part'),
-    owners: names('Product owners, who approve its scenarios'), stakeholders: names('People or teams who depend on it'),
+    part_of: ref('larger process it is a part of').optional(), position: z.int().optional().describe('Place in that process'),
+    owners: names('The team that owns it. Its product owners approve the scenarios. Without one, the larger process counts'), stakeholders: names('Teams that depend on it'),
     carried_out_by: names('Business ops teams that do the work'), serves: names('Products it serves. They also say in which domains it is. For work inside the company, describe an internal product first, such as "Bookkeeping" in the domain "Internal services"'),
     not_covered: names('Known parts of it that no scenario describes. Added to earlier notes. correct_item removes one'),
-  }, company.describeProcess);
+  }, (tx, _event, i) => company.describeProcess(tx, i));
   change('describe_contract', 'Say which versions of a contract exist side by side, what each promises, and which modules use it. A contract is named first with describe_systems.', {
     contract: ref('contract'),
     versions: z.array(z.strictObject({
-      name: text('For example "v2"'), promise: optional('What it promises. Required for a new version'), used_by: names('Modules that use it'),
-      no_longer_used_by: names('Modules that have stopped using it'), removed: z.boolean().optional().describe('True once it is gone. Only possible when nobody uses it'),
+      number: z.int().min(1).optional().describe('Number of the version. A new one gets the next number'), promise: optional('What it promises. Required for a new version'),
+      added_in: optional('Version of the module that offers it first'), used_by: names('Modules whose latest version uses it'),
+      no_longer_used_by: names('Modules whose latest version does not use it any more'), dropped_in: optional('Version of the module that no longer offers it. Only possible when nobody uses it'),
     })).min(1),
-  }, describeContract);
-  change('link_items', 'Say that a person or team is responsible for one particular thing, or link any two items in a way of your own, which Loom only shows. Other links are made by the describing tools.', {
-    from: ref('person or team, or for "other" any item'), to: ref('item'), kind: z.enum(['approves', 'delivers', 'has_stake', 'other']),
-    label: optional('For "other": what the link means'), ends: z.boolean().optional().describe('True to end the link'),
-  }, company.linkItems);
+  }, (tx, _event, i) => describeContract(tx, i));
+  change('link_items', 'Say that a team is responsible for one particular thing, or has a stake in a process. Other links are made by the describing tools.', {
+    from: ref('team'), to: ref('product, process, or module'), kind: z.enum(['owns', 'delivers', 'has_stake']).describe('owns: a product or process. delivers: a module, or a process that people carry out. has_stake: depends on a process'),
+    ends: z.boolean().optional().describe('True to end it'),
+  }, (tx, _event, i) => company.linkItems(tx, i));
   change('correct_item', 'Correct a name or description, end a wrong link, or remove a "not covered" note. Not for scenarios: those change through proposals.', {
     item: ref('item'), name: optional('New name'), description: z.string().optional().describe('New description'),
     end_links: z.array(z.strictObject({ kind: z.enum(linkKinds), other: ref('item at the other end') })).optional(),
     now_covered: names('"Not covered" notes to remove, word for word'),
-  }, company.correctItem);
+  }, (tx, _event, i) => company.correctItem(tx, i));
 
   // Propose
-  change('start_proposal', 'Start a proposal. It is agreed as a whole, so keep together only what belongs together. Then add scenarios and submit it.', {
+  change('start_proposal', `Start a proposal. It is agreed as a whole, so keep together only what belongs together. Then add changes and submit it. Until then, only the person you act for sees it.`, {
     title: text('What it proposes, in a few words'),
-    kind: z.enum(['existing', 'change']).describe('existing: this is how it works today. change: this is how it should work'),
+    kind: z.enum(['existing', 'change']).describe('existing: this is how it works today. change: this is how it should work. A single scenario can differ'),
     why: text('The reason. It becomes part of the decision'),
     rejected_alternatives: optional('What else was considered, and why not'),
-    revisit: optional('A condition for looking at the decision again'), revisit_on: date('Or a day for it').optional(),
-    batch: z.boolean().optional().describe('True if its scenarios are split or combined ones, so that nobody gets only some of them'),
-    answers_needs: names('IDs of the user needs it answers'),
     source_base: optional('Start of the links to the software at one version, such as "https://github.com/o/r/blob/v1/". Sources can then be given as a path: "app/order.rb#L5"'),
-  }, proposals.startProposal);
+  }, (tx, event, i) => proposals.startProposal(tx, event, actor, i));
+  change('revise_proposal', 'Change what a proposal says about itself: its title, the reason, or the alternatives. It also settles questions about the whole proposal.', {
+    proposal: ref('proposal'), title: optional('New title'), why: optional('New reason'), rejected_alternatives: optional('What else was considered, and why not'), source_base: optional('New start of the links'),
+    settles_questions: z.array(z.int()).optional().describe('Numbers of open questions that this answers'),
+  }, (tx, event, i) => proposals.reviseProposal(tx, event, actor, i));
   change('draft_scenario', `Add a scenario to a proposal, change one, or revise it there. Always send the whole scenario. For single statements, use revise_statements.
 Leave out "scenario" for a new one. The answer lists what still stands in the way of the proposal, for a change, which other scenarios to assess, and for a new scenario, the closest ones: read them and refer to one instead of repeating it.`, {
     proposal: ref('proposal'), scenario: ref('scenario to change or revise').optional(),
+    kind: z.enum(['existing', 'change']).optional().describe('Only if it differs from the kind of the proposal'),
     title: text('A short sentence that says what happens'),
     situation: text('Who, and in what circumstances'),
-    outcome: z.strictObject({ ...statement, only_for_product: optional('If the whole scenario is only about one product') }).describe('What is expected normally'),
-    variations: z.array(z.strictObject({
-      when: text('The case'), ...statement, only_for_product: optional('If only one product behaves this way'),
-    })).optional().describe('Cases where the outcome differs'),
-    processes: z.array(z.strictObject({ process: ref('process'), position: z.int().optional().describe('Place in the reading order') })).describe('Processes that expect it'),
+    outcome: z.strictObject(statement).describe('What is expected normally'),
+    variations: z.array(z.strictObject({ when: text('The case'), ...statement, only_for_products: onlyFor })).optional().describe('Cases where the outcome differs'),
+    processes: inProcesses.describe('Processes that expect it'),
     modules: z.array(z.string()).describe('Modules that deliver it'),
-    teams: names('Business ops teams that carry out its manual steps'),
     refers_to: names('Scenarios it depends on'),
+    reason: optional('Why this scenario, if the reason of the proposal does not say it'), batch, answers_needs: answersNeeds,
     questions: names('Anything unclear, or that looks unintended. It has to be settled before the scenario can be agreed. On a revision, name only new ones: earlier questions stay'),
     settles_questions: z.array(z.int()).optional().describe('Numbers of open questions that this text answers'),
     seen_on: optional('Version of the software the sources belong to'),
@@ -223,10 +238,12 @@ For a changed statement, what you leave out stays too, with its sources. If you 
     change: z.array(z.strictObject({
       statement: text('"outcome", "V1", "V2", and so on'), when: optional('The case'), ...statement, then: optional('What happens, in business language'),
       looks_wrong: z.string().optional().describe('Why it looks wrong. It replaces an earlier mark of yours, and empty takes that back. Leave it out to keep it'),
-      only_for_product: z.string().optional().describe('If only one product behaves this way. On the outcome: if the whole scenario is only about it. Empty takes it back'),
+      only_for_products: z.array(z.string().trim().min(1)).optional().describe('If only some of the products behave this way: which. An empty list takes it back'),
     })).optional(),
-    add: z.array(z.strictObject({ when: text('The case'), ...statement, only_for_product: optional('If only one product behaves this way') })).optional().describe('New variations. They come last'),
+    add: z.array(z.strictObject({ when: text('The case'), ...statement, only_for_products: onlyFor })).optional().describe('New variations. They come last'),
     remove: names('Statements that are not true or not needed, such as "V4"'),
+    processes: inProcesses.optional().describe('Processes that expect it, if that changes. Always all of them'), modules: names('Modules that deliver it, if that changes. Always all of them'),
+    refers_to: names('Scenarios it depends on, if that changes. Always all of them'), answers_needs: answersNeeds,
     questions: names('New open questions'), settles_questions: z.array(z.int()).optional().describe('Numbers of open questions that this answers'),
     seen_on: optional('Version of the software that new sources belong to'),
     checked: checkedCases,
@@ -249,20 +266,25 @@ Always send all of it: it replaces the earlier order. The statements stay as the
       .describe('What happens next in the process. Not what it only depends on: that is refers_to'),
   }, (tx, event, i) => proposals.describeSteps(tx, event, actor, i));
   change('propose_retiring', 'Add to a proposal that a scenario is no longer wanted.', {
-    proposal: ref('proposal'), scenario: ref('scenario'), reason: text('Why'),
+    proposal: ref('proposal'), scenario: ref('scenario'), reason, batch, answers_needs: answersNeeds,
   }, (tx, event, i) => proposals.proposeRetiring(tx, event, actor, i));
-  change('plan_rollout', `Say who gets a change first. It is approved with the proposal. Leave it out if everyone gets the change at once.
-For a change that is agreed already, this starts a new proposal to go beyond its rollout, which the same people approve.`, {
-    proposal: ref('proposal'),
-    steps: z.array(z.strictObject({ audience: text('ID or name of the audience, or "everyone" as the last one'), pilot: z.boolean().optional() })).optional().describe('In order'),
-    ends_on: date('When the partial rollout ends').optional(), ends_when: optional('Or the result that ends it'),
-    overlap: optional('If someone can be in two audiences: which version they get'),
-    running_rollout: z.enum(['continues', 'ends']).optional().describe('If an earlier version is still being rolled out: whether that goes on until this change replaces it'),
-    why: optional('For a change that is agreed already: why its rollout should go further'),
-  }, (tx, event, i) => delivery.planRollout(tx, event, actor, i));
+  change('propose_joining', 'Add to a proposal that one more process, or more products of a process, expect a scenario as it is. Its text stays, so only the owners of what joins approve, and the teams that have work with it.', {
+    proposal: ref('proposal'), scenario: ref('scenario'), process: ref('process that joins, or whose products do'), products: names('Only these products of the process. Leave it out for all'),
+    position: z.int().optional().describe('Place in the reading order'), behavior: z.enum(['existing', 'changed']).optional().describe('existing: the software does this there today, so it is in effect once agreed. changed: it still has to be delivered there. Only if it differs from the kind of the proposal'), reason, batch, answers_needs: answersNeeds,
+  }, (tx, event, i) => proposals.proposeJoining(tx, event, actor, i));
+  change('propose_leaving', 'Add to a proposal that a process, or some of its products, no longer expect a scenario. It stays as it is for the others.', {
+    proposal: ref('proposal'), scenario: ref('scenario'), process: ref('process'), products: names('Only these products of the process. Leave it out for all'),
+    behavior: z.enum(['existing', 'changed']).optional().describe('existing: it never applied there, and the description was wrong. changed: it still has to be switched off there. Only if it differs from the kind of the proposal'), reason, batch, answers_needs: answersNeeds,
+  }, (tx, event, i) => proposals.proposeLeaving(tx, event, actor, i));
+  change('propose_moving', 'Add to a proposal that other modules will deliver a scenario, which stays as it is. Only the leads of the old and new modules approve.', {
+    proposal: ref('proposal'), scenario: ref('scenario'), modules: z.array(z.string().trim().min(1)).min(1).describe('All modules that deliver it from then on'), reason, batch,
+  }, (tx, event, i) => proposals.proposeMoving(tx, event, actor, i));
+  change('propose_withdrawing', 'Add to a new proposal that an agreed change is given up, as far as not everyone has got it. The product owners who agreed to it have to approve. What everyone has got stays: going back on that is a new change.', {
+    proposal: ref('proposal, with nothing else in it'), withdraws: ref('agreed proposal to give up'), reason,
+  }, (tx, event, i) => proposals.proposeWithdrawing(tx, event, actor, i));
   change('propose_contract_change', `Add a new version of a contract to a proposal. A change that affects no module that uses it needs no proposal: record it with describe_contract.
 The leads behind affected modules approve. A module counts as affected until its lead confirms that it is not.`, {
-    proposal: ref('proposal'), contract: ref('contract'), version: text('Name of the new version'), promise: text('What it promises'), why: optional('Why it changes'),
+    proposal: ref('proposal'), contract: ref('contract'), promise: text('What the new version promises'), why: optional('Why it changes'),
     effects: z.array(z.strictObject({
       module: ref('module that uses the contract'), answer: z.enum(['affected', 'not_affected', 'cannot_tell']), reason: text('What you based the answer on'),
     })).optional(),
@@ -279,74 +301,78 @@ Loom lists scenarios that are linked. Add any other you find: effects outside th
     assessments: z.array(z.strictObject({
       scenario: ref('scenario'),
       answer: z.enum(['affected', 'not_affected', 'cannot_tell']).describe('Use cannot_tell for every doubt. It stays visible'),
-      effect: z.enum(['statement_no_longer_true', 'new_case']).optional().describe('Required if affected'),
-      reason: text('What you based the answer on'),
+      reason: text('What you based the answer on. If affected: which statement is no longer true, or what the new case is'),
     })).min(1),
-  }, proposals.assessImpact);
+  }, (tx, _event, i) => proposals.assessImpact(tx, i));
   change('submit_proposal', 'Open a proposal for approval. It can still have open questions for people to answer.', { proposal: ref('proposal') },
     (tx, event, i) => proposals.submitProposal(tx, event, actor, i.proposal));
   change('withdraw_proposal', 'Withdraw a proposal that is not agreed yet. It is kept with the reason.', { proposal: ref('proposal'), reason: text('Why') },
     (tx, event, i) => proposals.withdrawProposal(tx, event, actor, i));
 
+  change('delete_draft', 'Delete a proposal that was never submitted, with everything in it.', { proposal: ref('proposal') },
+    (tx, _event, i) => proposals.deleteProposal(tx, actor, i));
+
   // Prove and talk
-  change('record_evidence', 'Record what shows that statements of a scenario are true, or not. Record what differs as well. The level is "full" once every statement was seen in a test, run, or trace, in every module of the scenario.', {
+  change('record_evidence', `Record what was seen in the running software, or in the work of people, for a proof of a statement. Record what differs as well.
+The level is "full" once every proof was seen, and every process, product, and module of the scenario had a part in it. What was only read in the code is no evidence: that is record_source.`, {
     scenario: ref('scenario'), proposal: ref('proposal, if the evidence is for the version proposed there').optional(),
     evidence: z.array(z.strictObject({
-      statement: text('"outcome", "V1", "V2", and so on'), module: optional('The module it was seen in, if the scenario has several'),
-      kind: z.enum(['source', 'test', 'run', 'trace']).describe('source: read in code or a document. test: an automated test that passes. run: someone tried it. trace: what a manual step leaves behind'),
-      reference: text('Link or name, so others can find it'), result: z.enum(['matches', 'differs', 'cannot_tell']),
-      observed: optional('What was seen. No production data'), seen_on: text('Version of the software. Use the name given in record_module_version'),
-      seen_in: optional('The process or product it was seen in, if it does not speak for all that share the scenario'),
+      statement: text('"outcome", "V1", "V2", and so on'), proof: z.int().min(1).optional().describe('Which of its proofs, from 1, if it has several'),
+      result: z.enum(['matches', 'differs']), reference: text('Where it was seen: a link or name, so others can find it'), observed: optional('What happened. Required if it differs. No production data'),
+      module: optional('The module it was seen in, if the scenario has several'), seen_on: optional('Version of that module, as named in record_module_version. Leave it out only for work done by people'),
+      processes: names('The processes it was seen in, if the scenario has several'), products: names('The products it was seen for, if it applies to several'), audience: ref('audience, if it was not seen for everyone').optional(),
+      conflicts_with: ref('other scenario, if the software differs because it does what that one says. The two contradict each other').optional(),
     })).min(1),
-  }, async (tx, event, i) => {
+  }, (tx, event, i) => scenarios.recordEvidence(tx, event, i));
+  change('record_source', 'Add places in the code or a document that show a statement which is there already. If they show something else, ask a question or propose a correction instead. A source is no evidence.', {
+    scenario: ref('scenario'), proposal: ref('proposal, if it is about the version proposed there').optional(),
+    sources: z.array(z.strictObject({
+      statement: text('"outcome", "V1", "V2", and so on'), module: optional('The module, if the scenario has several'), reference: text('Link to the line or document, at a fixed version'),
+      observed: optional('What it shows. No source code'), seen_on: optional('Version of the module, as named in record_module_version. Another name is kept as text. Leave it out for a document'),
+    })).min(1),
+  }, async (tx, _event, i) => {
     const graph = await Graph.load(tx);
     const content = await scenarios.contentOf(tx, graph, i.scenario, i.proposal);
-    await scenarios.addEvidence(tx, event, graph, content, i.evidence, true);
-    const judged = (await scenarios.judge(tx, [content])).get(content.id)!;
-    return { scenario: content.scenario_id, evidence_level: judged.level, not_seen_yet: [...judged.missing, ...judged.expected, ...judged.overdue].map((s) => s.key) };
+    await scenarios.addSources(tx, graph, content, i.sources);
+    return { scenario: content.scenario_id, evidence_level: (await scenarios.judge(tx, [content])).get(content.id)!.level };
   });
-  change('record_module_version', `Record a new version of a module: what it implements, whether it is released, and which scenarios it affects.
+  change('record_module_version', `Record a new version of a module: what it implements, and whether it is released.
 Evidence belongs to a version, so it has to be renewed for every scenario that you do not name as "not_affected".`, {
     module: ref('module'), version: text('Name of the version, such as a tag or commit'), changes: optional('What changed, in a sentence'),
-    released: z.boolean().optional().describe('True once it is in production, also if switched off'),
-    implements: names('Scenarios whose agreed version it delivers'), removes_leftover_of: names('Retired scenarios whose code it removes'),
-    effects: z.array(z.strictObject({
-      scenario: ref('scenario'), answer: z.enum(['affected', 'not_affected', 'cannot_tell']), reason: text('What you based the answer on'),
-    })).optional(),
-  }, delivery.recordModuleVersion);
-  change('record_switch', 'Record that an agreed change was switched on or off, as seen in the software. Loom never switches anything itself, and points out what goes beyond the approved rollout.', {
-    proposal: ref('proposal that was agreed'), on: z.boolean(), audience: optional('ID or name of the audience. Leave it out for everyone'),
+    released: z.boolean().optional().describe('True once it is in production, also if switched off'), out_of_production: z.boolean().optional().describe('True once it is no longer in production'),
+    implements: names('Scenarios whose agreed change it delivers. For a retired scenario: its code is gone'),
+    not_affected: names('Scenarios that you checked, and whose evidence still holds'),
+  }, (tx, _event, i) => delivery.recordModuleVersion(tx, i));
+  change('record_switch', 'Record that people now get an agreed change, or no longer get it, as seen in the software. Loom never switches anything itself, and points out what is not ready or only for some.', {
+    proposal: ref('proposal that was agreed'), on: z.boolean(), audience: optional('ID or name of the audience, as "Product / Users". Leave it out for everyone'),
     scenarios: names('Only these scenarios of the proposal'), note: optional('Where this was seen'),
-    code_removed: z.boolean().optional().describe('For a retired scenario: true if the code is gone, not only switched off'),
   }, delivery.recordSwitch);
-  change('report_conflict', 'Report that the software cannot do what two scenarios say at the same time. This is not drift: the scenarios contradict each other.', {
-    scenario: ref('scenario'), other: ref('other scenario'), why: text('What shows it'),
-  }, scenarios.reportConflict);
   change('read_in_tickets', 'Tell Loom about tickets from the work tracker, so it can check that they match the scenarios. Send a ticket again when it changes. Nothing is changed in the tracker.', {
     tickets: z.array(z.strictObject({
       id: text('ID in the tracker'), title: text('Title'), url: optional('Link'), state: z.enum(['open', 'closed']), team: ref('team').optional(),
       refers_to: names('Scenarios it delivers or fixes, or the proposal if it changes no scenario'),
-      differs: optional('If the ticket describes something else than its scenario: what'), removes_leftover: z.boolean().optional().describe('True if it removes the code of a retired scenario'),
+      differs: optional('If the ticket describes something else than its scenario: what'),
     })).min(1),
-  }, readTickets);
+  }, (tx, _event, i) => readTickets(tx, i));
   change('mark_as_wrong', 'Mark a statement of a scenario that is there already: the software does this, but probably should not. The mark stays until the statement changes, or a person says it is meant to be so.', {
     scenario: ref('scenario'), statement: text('"outcome", "V1", "V2", and so on'), why: text('Why it looks wrong, and who is harmed. Say if it was seen to happen'),
-  }, async (tx, event, i) => {
+  }, async (tx, _event, i) => {
     const content = await scenarios.contentOf(tx, await Graph.load(tx), i.scenario);
-    await scenarios.markAsWrong(tx, event, content, i.statement, i.why);
+    await scenarios.markAsWrong(tx, content, i.statement, i.why);
     return { scenario: content.scenario_id, statement: i.statement, marked: true };
   });
-  change('record_user_need', 'Record what a stakeholder asks for, in their own words. Never identify a customer.', {
-    title: text('The need in a few words'), stakeholder: ref('person or team who needs it, or who records it for customers'),
-    words: text('What they said'), why: text('Why they need it'), about: ref('process, product, or scenario it concerns').optional(),
-  }, needs.recordNeed);
+  change('record_user_need', 'Record what a team or a customer asks for, in their own words. Never identify a customer.', {
+    title: text('The need in a few words'), team: ref('team that needs it. Leave it out for a customer').optional(),
+    words: text('What they said'), why: text('Why they need it'), processes: z.array(ref('process')).min(1).describe('The processes it is about. Their product owners answer it'),
+  }, (tx, event, i) => needs.recordNeed(tx, event, actor, i));
   change('relate_need', 'Say that a user need asks for the same as another one, contradicts another need or a scenario, or is answered by a proposal that is not agreed yet.', {
-    need: ref('user need'), other: ref('other user need, scenario, or proposal'), kind: z.enum(['similar', 'contradicts', 'answered_by']), why: text('Why'),
+    need: ref('user need'), other: ref('other user need, scenario, or proposal'), kind: z.enum(['similar', 'contradicts', 'answered_by']),
+    scenario: ref('scenario in that proposal, for "answered_by". Leave it out if everything in it is needed').optional(), why: reason,
   }, (tx, event, i) => needs.relateNeed(tx, event, actor, i));
   change('ask_question', 'Ask about an open proposal, or about its version of a scenario. While the question is open, it holds up this proposal, and no other. What is in effect cannot be asked about: mark what looks wrong, record a need, or start a proposal.', {
     about: ref('proposal, or scenario in one'), proposal: ref('proposal whose version of the scenario you mean. Only a scenario that is not in effect yet can go without').optional(), question: text('The question'), to: ref('person or team who should answer').optional(),
   }, talk.askQuestion);
-  change('answer_question', 'Answer an open question. It stays open until a person closes it, or a revised scenario settles it.', {
+  change('answer_question', 'Answer an open question. It stays open until the author settles it with a revision, or someone who approves dismisses it.', {
     question: z.int().describe('Number of the question'), answer: text('The answer'),
   }, talk.answerQuestion);
   change('give_opinion', 'Say what you think of a proposal, for example whether to approve it. It does not count as approval.', {

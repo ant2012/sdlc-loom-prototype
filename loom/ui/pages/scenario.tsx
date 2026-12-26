@@ -4,16 +4,33 @@ import { cn } from 'cn';
 import { Badge } from '@/components/ui/badge';
 import { Item } from '@/components/ui/item';
 import { Glyph, iconOf, stateIcons } from '@/icons';
-import { linkTo, many, Me, useApi, useKept, usePages, useSettled, versionOf, when, words } from '@/lib/api';
+import { linkTo, many, Me, named, useApi, useKept, usePages, useSettled, versionOf, when, words } from '@/lib/api';
 import { Known, numbers } from '@/charts';
 import { Messages, Talk, ToConversations } from '@/talk';
 import { placeOf, StepsSection, StepsView } from '@/flow';
-import { Action, Box, Buttons, Choice, Fact, Filters, Fold, Loaded, More, Note, Nothing, Out, Page, Pages, Picker, Quiet, Ref, Refs, Row, Rows, SearchBox, Section, State, Tags, wayTo, Wrong } from '@/parts';
+import { Action, Box, Buttons, Choice, Fact, Filters, Fold, Loaded, More, Note, Nothing, Out, Page, Pages, Picker, Quiet, Ref, Refs, Row, Rows, SearchBox, Section, State, Tags, upper, wayTo, Wrong } from '@/parts';
 
-const states: [string, string, LucideIcon?][] = ['', 'in_effect', 'agreed', 'proposed', 'retired'].map((s) => [s, s ? words(s) : 'any state', stateIcons[s]]);
+const states: [string, string, LucideIcon?][] = ['', 'in_effect', 'partly_in_effect', 'agreed', 'proposed', 'switched_off', 'retired'].map((s) => [s, s ? words(s) : 'any state', stateIcons[s]]);
 
-export function ScenarioRows({ filter, none }: { filter: Record<string, string>; none: string }) {
-  const from = usePages(`/scenarios?${new URLSearchParams(Object.entries(filter).filter(([, v]) => v))}`);
+type Filter = Record<string, string>;
+const listOf = (filter: Filter) => `/scenarios?${new URLSearchParams(Object.entries(filter).filter(([, v]) => v))}`;
+
+export const ScenarioRows = ({ filter, none }: { filter: Filter; none: string }) => <Listed from={usePages(listOf(filter))} filter={filter} none={none} />;
+
+/** The scenarios of one item. A long list can be searched. */
+export function ScenarioList({ filter, none }: { filter: Filter; none: string }) {
+  const [text, setText] = useState('');
+  const typed = useSettled(text);
+  const all = usePages(listOf(filter));
+  return (
+    <>
+      {all.total > 8 && <SearchBox label="Search these scenarios" hint="Describe a situation, or type an ID" value={text} set={setText} />}
+      {typed ? <ScenarioRows filter={{ ...filter, words: typed }} none="No scenario matches." /> : <Listed from={all} filter={filter} none={none} />}
+    </>
+  );
+}
+
+function Listed({ from, filter, none }: { from: ReturnType<typeof usePages>; filter: Filter; none: string }) {
   return (
     <Pages from={from} none={none}>{(list) => (
       <>
@@ -58,7 +75,8 @@ export function Scenarios() {
 }
 
 /** Proofs are left out: how something is proven does not change what happens. */
-const same = (a: any, b: any) => (a.when ?? '') === (b.when ?? '') && a.then === b.then && a.only_for?.id === b.only_for?.id && !!a.manual === !!b.manual;
+const same = (a: any, b: any) => (a.when ?? '') === (b.when ?? '') && a.then === b.then && ids(a.only_for) === ids(b.only_for);
+const ids = (list: any[] = []) => list.map((i) => i.id).sort().join(' ');
 
 const Side = ({ is }: { is: 'new' | 'gone' | 'proposed' }) => <Badge variant={is === 'gone' ? 'bad' : 'good'} className="mb-1 bg-background/70">{{ new: 'after', gone: 'before', proposed: 'changed or new' }[is]}</Badge>;
 
@@ -73,11 +91,10 @@ function Statement({ s, mark = '', of, done }: { s: any; mark?: '' | 'new' | 'go
           <Note key={w.mark} tone="bad" title="Looks wrong"><p>{w.why}</p><Quiet>{w.by}</Quiet>
             {done && <Buttons><Action label="It is meant to be like this" about={s.then} path={`/marks/${w.mark}/close`} reason="note" required done={done} /></Buttons>}</Note>
         ))}
-        {s.only_for && <Quiet>{s.when ? 'Only for' : 'The whole scenario is only about'} {s.only_for.name}</Quiet>}
-        {s.manual && <Quiet>Manual step{s.recheck && `, checked again: ${s.recheck}`}</Quiet>}
-        {s.evidence_expected_by && <Quiet>Evidence comes by {when(s.evidence_expected_by)}</Quiet>}
-        {mark !== 'gone' && s.proof && <Quiet>To prove it: {s.proof}</Quiet>}
-        {mark !== 'new' && <Evidence list={s.evidence ?? []} />}
+        {s.only_for && <Quiet>Only for {named(s.only_for)}</Quiet>}
+        {mark !== 'gone' && s.proofs?.map((p: any, n: number) => (
+          <Quiet key={n}>{s.proofs.length > 1 ? `Proof ${n + 1}` : 'To prove it'}: {p.what}. How: {p.how}.{p.recheck_every && ` Looked at again every ${p.recheck_every}.`}{p.due_after_start && ` Can be seen ${p.due_after_start} after the start.`}</Quiet>))}
+        {mark !== 'new' && <HowKnown s={s} />}
       </div>
     </li>
   );
@@ -118,14 +135,21 @@ export function Difference({ now, proposed }: { now: any; proposed: any }) {
   );
 }
 
-function Evidence({ list }: { list: any[] }) {
-  if (!list.length) return <Quiet>No evidence</Quiet>;
-  const seen = list.filter((e) => e.kind !== 'source' && e.result === 'matches').length;
+/** What was seen, and where it was read. Only the first is evidence. */
+function HowKnown({ s }: { s: any }) {
+  const [evidence, sources]: any[][] = [s.evidence ?? [], s.sources ?? []];
+  if (!evidence.length && !sources.length) return <Quiet>No evidence</Quiet>;
+  const against = evidence.some((e) => e.result === 'differs');
   return (
-    <More label={<>Evidence ({list.length}){seen > 0 && <Badge variant="good"><Eye aria-hidden="true" />seen running</Badge>}{list.some((e) => e.result === 'differs') && <Badge variant="bad"><Glyph is={stateIcons.differs} className="text-current" />some against it</Badge>}</>}>
-      <ul className="grid gap-2">{list.map((e, i) => (
-        <li key={i} className="flex items-start gap-2"><State value={e.result} /><span className="min-w-0 wrap-anywhere">{e.kind}, {e.seen_on}: <Out to={e.reference} />{e.observed && <span className="text-muted-foreground"> {e.observed}</span>}</span></li>
-      ))}</ul>
+    <More label={<>{[evidence.length && `Evidence (${evidence.length})`, sources.length && `Sources (${sources.length})`].filter(Boolean).join(', ')}{evidence.some((e) => e.result === 'matches') && <Badge variant="good"><Eye aria-hidden="true" />seen running</Badge>}{against && <Badge variant="bad"><Glyph is={stateIcons.differs} className="text-current" />some against it</Badge>}</>}>
+      <ul className="grid gap-2">
+        {evidence.map((e, i) => (
+          <li key={i} className="flex items-start gap-2"><State value={e.result} /><span className="min-w-0 wrap-anywhere">Seen{e.seen_on && ` in ${e.seen_on}`}: <Out to={e.reference} />{e.observed && <span className="text-muted-foreground"> {e.observed}</span>}
+            <span className="text-muted-foreground"> For {e.seen_in.audience.name}, in {e.seen_in.process.name}.{s.proofs?.length > 1 && ` Proof ${e.proof}.`}</span>
+            {e.outdated_by && <span className="font-medium"> Outdated by {e.outdated_by}.</span>}{e.conflicts_with && <> It does what <Ref plain to={e.conflicts_with} /> says.</>}</span></li>))}
+        {sources.map((e, i) => (
+          <li key={`source ${i}`} className="flex items-start gap-2"><Glyph is={stateIcons.from_source} className="mt-1" /><span className="min-w-0 wrap-anywhere">Read{e.seen_on && ` in ${e.seen_on}`}: <Out to={e.reference} />{e.observed && <span className="text-muted-foreground"> {e.observed}</span>}{e.outdated_by && <span className="text-muted-foreground"> There is a newer version, {e.outdated_by}. It may be worth another look.</span>}</span></li>))}
+      </ul>
     </More>
   );
 }
@@ -159,6 +183,7 @@ export function Scenario({ id, proposal }: { id: string; proposal?: string }) {
 const Around = ({ s }: { s: any }) => (
   <>
     <Fact title="Expected by"><Refs plain list={s.processes} /></Fact>
+    {s.only_for && <Fact title="Only for"><Refs plain list={s.only_for} /></Fact>}
     <Fact title="Delivered by"><Refs plain list={[...s.modules, ...s.teams]} /></Fact>
     {s.refers_to.length > 0 && <Fact title="Refers to"><Refs plain list={s.refers_to} /></Fact>}
     {s.referred_to_by.length > 0 && <Fact title="Referred to by"><Refs plain list={s.referred_to_by} /></Fact>}
@@ -190,6 +215,13 @@ function Proposed({ s: now, by, choice }: { s: any; by: any; choice: ReactNode }
   );
 }
 
+/** What an open proposal would do to a scenario. */
+const wants: Record<string, string> = {
+  add: 'To add it', change: 'To change it', retire: 'To retire it', join: 'To use it in more processes or products', leave: 'To use it in fewer processes or products', move: 'To deliver it by other modules',
+};
+/** And what an agreed one did, if there is no new version. */
+const did: Record<string, string> = { retire: 'retired', join: 'used in more places', leave: 'used in fewer places', move: 'moved to other modules' };
+
 function Current({ s, choice, done }: { s: any; choice: ReactNode; done: () => void }) {
   const told = useApi(`/summary?about=${s.id}`).data;
   const waits = s.state === 'proposed' ? s.open_proposals[0]?.id : undefined;
@@ -201,15 +233,15 @@ function Current({ s, choice, done }: { s: any; choice: ReactNode; done: () => v
         <Around s={s} />
         {s.tickets.length > 0 && <Tickets list={s.tickets} />}
         {s.decisions.length > 0 && <Fact title="Decisions">{s.decisions.map((d: any) => (
-          <div key={d.id}><Ref plain icon to={{ id: d.id, name: `Version ${d.number}, ${when(d.at)}` }} /><Quiet>{d.why}</Quiet>{d.alternatives && <Quiet>Rejected: {d.alternatives}</Quiet>}</div>))}</Fact>}
+          <div key={d.id}><Ref plain icon to={{ id: d.id, name: `${d.number ? `Version ${d.number}` : upper(did[d.action]!)}, ${when(d.at)}` }} /><Quiet>{d.why}</Quiet>{d.alternatives && <Quiet>Rejected: {d.alternatives}</Quiet>}</div>))}</Fact>}
       </Box>}>
       {choice}
       {s.open_proposals.length > 0 && <Note title={s.open_proposals.length > 1 ? 'Open proposals would touch this' : 'An open proposal would touch this'}>
-        <ul className="grid gap-1">{s.open_proposals.map((p: any) => <li key={p.id} className="flex flex-wrap items-center gap-x-2"><span>To {p.action} it: <Ref plain to={p} /></span><Talk about={p} /></li>)}</ul></Note>}
+        <ul className="grid gap-1">{s.open_proposals.map((p: any) => <li key={p.id} className="flex flex-wrap items-center gap-x-2"><span>{wants[p.action]}: <Ref plain to={p} /></span><Talk about={p} /></li>)}</ul></Note>}
       {s.not_affected_without_evidence.length > 0 && <Note tone="warn" title="Said not to be affected, but no evidence shows it yet"><Refs plain list={s.not_affected_without_evidence.map((n: any) => n.change)} /></Note>}
       {s.conflicts.map((c: any) => (
         <Note key={c.id} tone="bad" title="In conflict with another scenario"><p><Ref to={c.between.find((b: any) => b.id !== s.id)} /></p><p>{c.why}</p>
-          <Quiet>Change one of them, or both, with a proposal.</Quiet><Buttons><Action label="They are not in conflict" path={`/conflicts/${c.id}/close`} reason="note" required done={done} /></Buttons></Note>))}
+          <Quiet>Change one of them, or both, with a proposal. It ends once newer evidence shows no conflict.</Quiet></Note>))}
       <StepsSection s={s} />
       <Section title="What should happen" count={s.statements.length}><Box><Statements list={s.statements} of={s.id} done={done} /><Checked list={s.checked} /></Box></Section>
       {s.delivery.length > 0 && <Delivery list={s.delivery} done={done} />}
@@ -233,7 +265,8 @@ export function Delivery({ list, proposal, done }: { list: any[]; proposal?: str
       <Box key={`${d.scenario.id} ${d.version}`}>
         <Tags><strong className="text-[15px] font-medium">{proposal ? <Ref plain to={d.scenario} /> : `Version ${d.version}`}</strong><State value={d.state} />{d.ready && <State value="ready" />}</Tags>
         <p>{d.on_for.everyone ? `Everyone gets it${d.on_for.except ? `, except ${d.on_for.except.map((a: any) => a.name).join(', ')}` : ''}.`
-          : d.on_for.only ? `Only ${d.on_for.only.map((a: any) => a.name).join(', ')} get${d.on_for.only.length === 1 ? 's' : ''} it.` : 'Nobody gets it yet.'}</p>
+          : d.on_for.only ? `Only ${d.on_for.only.map((a: any) => a.name).join(', ')} get${d.on_for.only.length === 1 ? 's' : ''} it.` : 'Nobody gets it yet.'}
+          {d.on_for.not_yet_in && ` Not yet in: ${d.on_for.not_yet_in.map((x: any) => `${x.process.name} for ${x.product.name}`).join(', ')}.`}</p>
         <Rows flat>{d.modules.map((m: any) => <Row key={m.module.id} icon={iconOf(m.module.id)} title={<Ref plain to={m.module} />} tags={<><Badge variant="quiet">{m.implemented_in ? `in ${m.implemented_in}` : 'planned'}</Badge>{yes(m.verified, 'verified')}{yes(m.released, 'released')}</>} />)}
           {d.teams.map((t: any) => <Row key={t.team.id} icon={iconOf(t.team.id)} title={<Ref plain to={t.team} />} tags={<>{yes(t.adopted, 'adopted')}
             {!t.adopted && proposal && <Action label="We are ready to work this way" path={`/proposals/${proposal}/adopt`} body={{ team: t.team.id }} done={done} />}</>} />)}</Rows>

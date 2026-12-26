@@ -1,281 +1,704 @@
--- The data model described in docs/model.md. After a change, run: npm run db:diagram.
+-- The tables, named as in the detailed model of the concept: https://github.com/ant2012/sdlc-loom/blob/main/docs/model.md
+-- "Added:" marks what the concept does not have. docs/architecture.md says why. After a change, run: npm run db:diagram.
 
 create extension if not exists pg_trgm;
 
--- One action: who did it, for whom, and when.
+-- IDs that people read, like SC-12, are numbered together.
+create sequence item_number;
+
+-- Added: one action, with who did it and when. Every row says which action made it.
 create table event (
   id        bigint generated always as identity primary key,
   at        timestamptz not null default now(),
-  agent     text,                     -- null when a person acts directly
-  acts_for  text,                     -- a person or a team; null only for setup
+  person_id text,                     -- who did it directly
+  agent_id  text,                     -- or the agent that did it for someone
   action    text not null,
-  about     text,
-  detail    jsonb not null default '{}'
+  about     text,                     -- an ID. What it was about can be a draft that is gone
+  detail    jsonb not null default '{}',
+  check (num_nonnulls(person_id, agent_id) <= 1)
 );
 
-create type item_kind as enum (
-  'domain', 'product', 'process', 'person', 'team', 'system', 'module', 'contract',
-  'scenario', 'need', 'proposal', 'decision'
-);
+-- The action that runs now. src/db.ts sets it.
+create function this_event() returns bigint language sql stable as $$
+  select nullif(current_setting('loom.event', true), '')::bigint
+$$;
 
-create sequence item_number;
+-- ---- Products and business processes
 
-create table item (
+create table business_domain (
   id          text primary key,
-  kind        item_kind not null,
+  name        text not null check (name <> ''),
+  description text not null default '',          -- Added, here and below
+  fictional   boolean not null default false,    -- Added, here and below: invented for this prototype
+  event_id    bigint not null default this_event() references event
+);
+
+create table product (
+  id                 text primary key,
+  business_domain_id text not null references business_domain,
+  name               text not null check (name <> ''),
+  description        text not null default '',
+  fictional          boolean not null default false,
+  event_id           bigint not null default this_event() references event
+);
+
+create table product_sold_with (
+  dependent_product_id text not null references product,
+  parent_product_id    text not null references product,
+  event_id             bigint not null default this_event() references event,
+  primary key (dependent_product_id, parent_product_id),
+  check (dependent_product_id <> parent_product_id)
+);
+
+create table business_process (
+  id                text primary key,
+  parent_process_id text references business_process,
+  position          int,
+  name              text not null check (name <> ''),
+  description       text not null default '',
+  fictional         boolean not null default false,
+  event_id          bigint not null default this_event() references event,
+  check (parent_process_id <> id)
+);
+
+create table process_product (
+  business_process_id text not null references business_process,
+  product_id          text not null references product,
+  event_id            bigint not null default this_event() references event,
+  primary key (business_process_id, product_id)
+);
+create index on process_product (product_id);
+
+-- ---- Systems
+
+create table system (
+  id          text primary key,
   name        text not null check (name <> ''),
   description text not null default '',
   fictional   boolean not null default false,
-  team_type   text check (team_type in ('dev', 'business_ops')),
-  event_id    bigint not null references event,
-  check ((kind = 'team') = (team_type is not null))
-);
-create index on item (kind, lower(name));
-
-alter table event add foreign key (acts_for) references item deferrable initially deferred;
-alter table event add foreign key (about) references item deferrable initially deferred;
-
-create type link_kind as enum (
-  'parent_of', 'member_of', 'leads', 'approves', 'delivers', 'has_stake', 'serves',
-  'built_on', 'sold_with', 'consists_of', 'depends_on', 'exposes', 'uses'
+  event_id    bigint not null default this_event() references event
 );
 
-create table link (
-  id          bigint generated always as identity primary key,
-  kind        link_kind not null,
-  from_id     text not null references item,
-  to_id       text not null references item,
-  event_id    bigint not null references event,
-  ended_event bigint references event,
-  check (from_id <> to_id)
+create table module (
+  id          text primary key,
+  system_id   text not null references system,
+  name        text not null check (name <> ''),
+  description text not null default '',
+  fictional   boolean not null default false,
+  event_id    bigint not null default this_event() references event,
+  unique (system_id, name)
 );
-create unique index link_once on link (kind, from_id, to_id) where ended_event is null;
-create index on link (to_id);
 
--- Parts of a process or module that are known to exist but have no scenario.
+create table module_version (
+  id                   bigint generated always as identity primary key,
+  module_id            text not null references module,
+  name                 text not null check (name <> ''),
+  released_at          timestamptz,
+  out_of_production_at timestamptz,
+  changes              text not null default '',   -- Added: what is new in it
+  event_id             bigint not null default this_event() references event,
+  unique (module_id, name),
+  check (out_of_production_at is null or released_at is not null)
+);
+
+create table module_dependency (
+  module_version_id    bigint not null references module_version,
+  depends_on_module_id text not null references module,
+  event_id             bigint not null default this_event() references event,
+  primary key (module_version_id, depends_on_module_id)
+);
+
+create type contract_kind as enum ('api', 'event');
+
+create table contract (
+  id          text primary key,
+  module_id   text not null references module,
+  kind        contract_kind not null,
+  name        text not null check (name <> ''),
+  description text not null default '',
+  event_id    bigint not null default this_event() references event
+);
+
+create table contract_version (
+  id            bigint generated always as identity primary key,
+  contract_id   text not null references contract,
+  number        int not null check (number > 0),
+  promise       text not null check (promise <> ''),
+  added_in_id   bigint references module_version,
+  dropped_in_id bigint references module_version,
+  event_id      bigint not null default this_event() references event,
+  unique (contract_id, number)
+);
+
+create table contract_use (
+  module_version_id   bigint not null references module_version,
+  contract_version_id bigint not null references contract_version,
+  event_id            bigint not null default this_event() references event,
+  primary key (module_version_id, contract_version_id)
+);
+create index on contract_use (contract_version_id);
+
 create table uncovered_part (
-  id          bigint generated always as identity primary key,
-  item_id     text not null references item,
-  description text not null,
-  event_id    bigint not null references event,
-  unique (item_id, description)
+  id                  bigint generated always as identity primary key,
+  business_process_id text references business_process,
+  module_id           text references module,
+  description         text not null check (description <> ''),
+  event_id            bigint not null default this_event() references event,
+  check (num_nonnulls(business_process_id, module_id) = 1),
+  unique nulls not distinct (business_process_id, module_id, description)
 );
 
-create table need (
-  id          text primary key references item,
-  stakeholder text not null references item,
-  words       text not null,
-  why         text not null,
-  event_id    bigint not null references event
+-- ---- People
+
+create type team_type as enum ('dev', 'business_ops');
+create type responsibility_kind as enum ('owns', 'delivers');
+
+create table person (
+  id          text primary key,
+  name        text not null check (name <> ''),
+  description text not null default '',
+  fictional   boolean not null default false,
+  event_id    bigint not null default this_event() references event
 );
+
+create table team (
+  id             text primary key,
+  parent_team_id text references team,
+  name           text not null check (name <> ''),
+  type           team_type,
+  description    text not null default '',
+  fictional      boolean not null default false,
+  event_id       bigint not null default this_event() references event,
+  check (parent_team_id <> id)
+);
+
+create table role (
+  id           bigint generated always as identity primary key,
+  name         text not null unique check (name <> ''),
+  approves_for responsibility_kind,
+  event_id     bigint not null default this_event() references event
+);
+
+create table team_member (
+  id        bigint generated always as identity primary key,
+  team_id   text not null references team,
+  person_id text not null references person,
+  role_id   bigint not null references role,
+  event_id  bigint not null default this_event() references event,
+  unique (team_id, person_id, role_id)
+);
+
+create table team_responsibility (
+  id                  bigint generated always as identity primary key,
+  team_id             text not null references team,
+  kind                responsibility_kind not null,
+  product_id          text references product,
+  business_process_id text references business_process,
+  module_id           text references module,
+  ended_at            timestamptz,
+  event_id            bigint not null default this_event() references event,
+  check (num_nonnulls(product_id, business_process_id, module_id) = 1),
+  check (case kind when 'owns' then module_id is null else product_id is null end)
+);
+create unique index team_responsibility_once on team_responsibility (team_id, kind, product_id, business_process_id, module_id) nulls not distinct where ended_at is null;
+
+create table stake (
+  team_id             text not null references team,
+  business_process_id text not null references business_process,
+  event_id            bigint not null default this_event() references event,
+  primary key (team_id, business_process_id)
+);
+
+create table approval_delegation (
+  id                     bigint generated always as identity primary key,
+  from_team_member_id    bigint references team_member on delete set null,   -- empty once that person has left the team
+  team_responsibility_id bigint references team_responsibility,
+  to_person_id           text not null references person,
+  ended_at               timestamptz,
+  event_id               bigint not null default this_event() references event,
+  check (from_team_member_id is not null or ended_at is not null)
+);
+create unique index approval_delegation_once on approval_delegation (from_team_member_id, team_responsibility_id) nulls not distinct where ended_at is null;
+
+create table agent (
+  id        text primary key,
+  name      text not null check (name <> ''),
+  person_id text references person,
+  team_id   text references team,
+  event_id  bigint not null default this_event() references event,
+  check (num_nonnulls(person_id, team_id) = 1),
+  unique nulls not distinct (name, person_id, team_id)
+);
+-- An agent is recorded with its first action.
+alter table event add foreign key (person_id) references person deferrable initially deferred;
+alter table event add foreign key (agent_id) references agent deferrable initially deferred;
+
+-- ---- Scenarios
+
+-- Whether something describes how it works today, or how it should work.
+create type behavior_kind as enum ('existing', 'changed');
+
+create table scenario (
+  id       text primary key,
+  name     text not null check (name <> ''),   -- Added: a copy of the name in the version that counts, because every page needs it
+  event_id bigint not null default this_event() references event
+);
+
+create table process_scenario (
+  business_process_id text not null references business_process,
+  scenario_id         text not null references scenario,
+  position            int,
+  event_id            bigint not null default this_event() references event,
+  primary key (business_process_id, scenario_id)
+);
+create index on process_scenario (scenario_id);
+
+create table process_scenario_product (
+  business_process_id text not null,
+  scenario_id         text not null,
+  product_id          text not null,
+  event_id            bigint not null default this_event() references event,
+  primary key (business_process_id, scenario_id, product_id),
+  foreign key (business_process_id, scenario_id) references process_scenario on delete cascade,
+  foreign key (business_process_id, product_id) references process_product
+);
+create index on process_scenario_product (scenario_id);
+
+create table scenario_version (
+  id                  bigint generated always as identity primary key,
+  scenario_id         text not null references scenario,
+  number              int check (number > 0),
+  previous_version_id bigint references scenario_version,
+  name                text not null check (name <> ''),
+  situation           text not null check (situation <> ''),
+  event_id            bigint not null default this_event() references event,
+  unique (scenario_id, number)
+);
+create index on scenario_version (previous_version_id);
+
+create table outcome (
+  id               bigint generated always as identity primary key,
+  situation        text check (situation <> ''),          -- empty for the main one
+  expected_outcome text not null check (expected_outcome <> ''),
+  event_id         bigint not null default this_event() references event
+);
+
+create table version_outcome (
+  scenario_version_id bigint not null references scenario_version on delete cascade,
+  outcome_id          bigint not null references outcome,
+  position            int not null,                       -- people read "V2" as the name of a variation. 0 is the main outcome
+  primary key (scenario_version_id, outcome_id),
+  unique (scenario_version_id, position)
+);
+create index on version_outcome (outcome_id);
+
+create table outcome_product (
+  outcome_id bigint not null references outcome,
+  product_id text not null references product,
+  primary key (outcome_id, product_id)
+);
+
+create table outcome_source (
+  id                bigint generated always as identity primary key,
+  outcome_id        bigint not null references outcome,
+  where_read        text not null check (where_read <> ''),
+  module_version_id bigint references module_version,       -- empty for a document, and for code that the company does not run
+  other_module_id   text references module,                 -- Added: the module that such code is about
+  other_version     text not null default '',               -- Added: its version, such as a later one of the software that a module comes from
+  note              text not null default '',               -- Added: what it shows
+  event_id          bigint not null default this_event() references event,
+  check (module_version_id is null or other_module_id is null and other_version = '')
+);
+create index on outcome_source (outcome_id);
+
+create table outcome_doubt (
+  id            bigint generated always as identity primary key,
+  outcome_id    bigint not null references outcome,
+  why           text not null check (why <> ''),
+  closed_by_id  text references person,
+  closed_reason text check (closed_reason <> ''),
+  event_id      bigint not null default this_event() references event,
+  check ((closed_by_id is null) = (closed_reason is null))
+);
+create index on outcome_doubt (outcome_id);
+
+create table scenario_dependency (
+  scenario_version_id    bigint not null references scenario_version on delete cascade,
+  depends_on_scenario_id text not null references scenario,
+  primary key (scenario_version_id, depends_on_scenario_id)
+);
+create index on scenario_dependency (depends_on_scenario_id);
+
+create table proof (
+  id              bigint generated always as identity primary key,
+  outcome_id      bigint not null references outcome,
+  what_proves_it  text not null check (what_proves_it <> ''),
+  how_obtained    text not null check (how_obtained <> ''),
+  recheck_every   interval check (recheck_every > interval '0'),
+  due_after_start interval check (due_after_start > interval '0'),
+  event_id        bigint not null default this_event() references event
+);
+create index on proof (outcome_id);
+
+-- Added: what the author looked for, case by case.
+create table version_check (
+  scenario_version_id bigint not null references scenario_version on delete cascade,
+  looked_for          text not null check (looked_for in ('refused', 'failed', 'repeated', 'late', 'partly', 'who', 'settings', 'afterwards')),
+  found               text not null check (found <> ''),
+  primary key (scenario_version_id, looked_for)
+);
+
+-- Added: the order of things, for the diagrams. Steps, where variations leave them, and what comes next.
+create table version_step (
+  scenario_version_id bigint not null references scenario_version on delete cascade,
+  position            int not null check (position > 0),
+  who                 text not null check (who <> ''),
+  does                text not null check (does <> ''),
+  receiver            text not null default '',
+  source              text not null default '',
+  primary key (scenario_version_id, position)
+);
+
+create table version_branch (
+  scenario_version_id bigint not null references scenario_version on delete cascade,
+  outcome_id          bigint not null references outcome,
+  at_step             int not null,
+  goes                text not null check (goes in ('on', 'back', 'ends')),
+  back_to             int check ((goes = 'back') = (back_to is not null) and back_to <= at_step),
+  primary key (scenario_version_id, outcome_id)
+);
+
+create table version_next (
+  scenario_version_id bigint not null references scenario_version on delete cascade,
+  scenario_id         text not null references scenario,
+  condition           text not null default '',
+  primary key (scenario_version_id, scenario_id, condition)
+);
+create index on version_next (scenario_id);
+
+-- ---- Proposals
+
+create type proposal_state as enum ('draft', 'open', 'agreed', 'withdrawn');
+create type change_kind as enum ('add', 'change', 'retire', 'join', 'leave', 'move', 'contract', 'withdraw');
+create type impact_result as enum ('affected', 'not_affected', 'cannot_tell');
+create type finding_kind as enum ('overlap', 'contradiction', 'incomplete', 'question');
+create type finding_state as enum ('open', 'resolved', 'dismissed');
+create type approval_answer as enum ('approved', 'objected');
 
 create table proposal (
-  id           text primary key references item,
-  scenario_kind text not null check (scenario_kind in ('existing', 'change')),
-  why          text not null,
-  alternatives text not null default '',
-  revisit      text not null default '',
-  state        text not null default 'draft' check (state in ('draft', 'open', 'agreed', 'withdrawn')),
-  state_reason text not null default '',
-  revision     int not null default 1,
-  event_id     bigint not null references event
+  id                    text primary key,
+  title                 text not null check (title <> ''),
+  author_id             text not null references person,
+  drafted_by_agent_id   text references agent,
+  state                 proposal_state not null default 'draft',
+  revision              int not null default 1,
+  rationale             text,
+  rejected_alternatives text,
+  agreed_at             timestamptz,
+  withdrawn_reason      text,
+  usual_behavior        behavior_kind not null default 'changed', -- Added: for its changes, unless one says otherwise
+  source_base           text not null default '',                 -- Added: where its sources are, so that each can be given as a path
+  event_id              bigint not null default this_event() references event,
+  check (state = 'draft' or rationale <> ''),
+  check (state <> 'agreed' or agreed_at is not null)
 );
 
-create table proposal_need (
-  proposal_id text not null references proposal,
-  need_id     text not null references need,
-  event_id    bigint not null references event,
-  primary key (proposal_id, need_id)
+create table proposal_change (
+  id                    bigint generated always as identity primary key,
+  proposal_id           text not null references proposal on delete cascade,
+  kind                  change_kind not null,
+  behavior              behavior_kind,                   -- for join, existing: it works this way there already. For leave: it never applied there
+  scenario_version_id   bigint unique references scenario_version,
+  scenario_id           text references scenario,
+  contract_version_id   bigint unique references contract_version,
+  withdraws_proposal_id text references proposal,
+  business_process_id   text references business_process,
+  product_id            text references product,
+  batch_number          int,
+  position              int,                             -- Added: for join, the place in the reading order
+  reason                text not null default '',        -- Added: why this one, if it is not the reason of the proposal
+  revised_in            int not null default 1,          -- Added: the revision of the proposal that last changed it
+  rebased               boolean not null default false,  -- Added: another version was agreed after it was written
+  event_id              bigint not null default this_event() references event,
+  check (num_nonnulls(scenario_version_id, scenario_id, contract_version_id, withdraws_proposal_id) = 1),
+  check ((behavior is not null) = (kind in ('add', 'change', 'join', 'leave'))),
+  check (case kind
+    when 'add' then scenario_version_id is not null when 'change' then scenario_version_id is not null
+    when 'contract' then contract_version_id is not null when 'withdraw' then withdraws_proposal_id is not null
+    else scenario_id is not null end),
+  check ((kind in ('join', 'leave')) = (business_process_id is not null)),
+  check (product_id is null or kind in ('join', 'leave'))
 );
+create index on proposal_change (proposal_id);
+create index on proposal_change (scenario_id);
+create index on proposal_change (withdraws_proposal_id);
 
-create table proposal_item (
-  id            bigint generated always as identity primary key,
-  proposal_id   text not null references proposal,
-  scenario_id   text not null references item,
-  action        text not null check (action in ('add', 'change', 'retire')),
-  reason        text not null default '',
-  event_id      bigint not null references event,
-  dropped_event bigint references event
+create table proposal_change_module (
+  proposal_change_id bigint not null references proposal_change on delete cascade,
+  module_id          text not null references module,
+  implemented_in_id  bigint references module_version,
+  primary key (proposal_change_id, module_id)
 );
-create unique index proposal_item_once on proposal_item (proposal_id, scenario_id) where dropped_event is null;
+create index on proposal_change_module (module_id);
 
-create table version (
-  id          bigint generated always as identity primary key,
-  scenario_id text not null references item,
-  proposal_id text not null references proposal,
-  based_on    bigint references version,
-  title       text not null,
-  situation   text not null,
-  event_id    bigint not null references event
+create table approver (
+  id                     bigint generated always as identity primary key,
+  proposal_id            text not null references proposal on delete cascade,
+  person_id              text not null references person,
+  team_responsibility_id bigint references team_responsibility,
+  asked_by_id            text references person,
+  request_ended_at       timestamptz,
+  event_id               bigint not null default this_event() references event,
+  check (num_nonnulls(team_responsibility_id, asked_by_id) = 1),
+  check (request_ended_at is null or asked_by_id is not null)
 );
-create index on version (scenario_id);
+create unique index approver_once on approver (proposal_id, person_id, team_responsibility_id) where team_responsibility_id is not null;
+create unique index approver_asked_once on approver (proposal_id, person_id) where asked_by_id is not null and request_ended_at is null;
 
--- Processes, modules, business ops teams, and other scenarios a version is linked to.
-create table version_link (
-  version_id bigint not null references version,
-  kind       text not null check (kind in ('process', 'module', 'team', 'refers_to')),
-  item_id    text not null references item,
-  position   int not null default 0,     -- place of the scenario in the process
-  primary key (version_id, kind, item_id)
+create table approval (
+  id                bigint generated always as identity primary key,
+  approver_id       bigint not null references approver,
+  given_by_id       text not null references person,
+  answer            approval_answer not null,
+  proposal_revision int not null,
+  reason            text check (reason <> ''),
+  given_at          timestamptz not null default now(),
+  withdrawn_at      timestamptz,
+  event_id          bigint not null default this_event() references event,
+  check (answer = 'approved' or reason is not null),
+  check (withdrawn_at is null or answer = 'objected')
 );
-create index on version_link (item_id);
-
-create table version_state (
-  id         bigint generated always as identity primary key,
-  version_id bigint not null references version,
-  state      text not null check (state in ('agreed', 'in_effect', 'superseded', 'retired')),
-  event_id   bigint not null references event
-);
-create index on version_state (version_id);
-
--- Unchanged statements are shared between revisions of one proposal, so their evidence stays.
-create table statement (
-  id          bigint generated always as identity primary key,
-  condition   text not null default '',  -- empty for the expected outcome
-  result      text not null,
-  proof       text not null default '',
-  manual      boolean not null default false,
-  recheck     text not null default '',  -- how often the traces of a manual step are checked
-  product_id  text references item,      -- set when the variation is for one product only
-  event_id    bigint not null references event
-);
-
-create table version_statement (
-  version_id   bigint not null references version,
-  statement_id bigint not null references statement,
-  key          text not null,            -- "outcome", "V1", "V2"
-  position     int not null,
-  primary key (version_id, statement_id),
-  unique (version_id, key)
-);
-
-create table evidence (
-  id           bigint generated always as identity primary key,
-  statement_id bigint not null references statement,
-  module_id    text references item,
-  kind         text not null check (kind in ('source', 'test', 'run', 'trace')),
-  reference    text not null,
-  result       text not null check (result in ('matches', 'differs', 'cannot_tell')),
-  observed     text not null default '',
-  seen_on      text not null,
-  event_id     bigint not null references event
-);
-create index on evidence (statement_id);
+create index on approval (approver_id);
 
 create table impact (
-  id          bigint generated always as identity primary key,
-  proposal_id text not null references proposal,
-  revision    int not null,
-  scenario_id text not null references item,
-  answer      text not null check (answer in ('affected', 'not_affected', 'cannot_tell')),
-  effect      text check (effect in ('statement_no_longer_true', 'new_case')),
-  reason      text not null check (reason <> ''),
-  event_id    bigint not null references event,
-  check ((answer = 'affected') = (effect is not null))
+  id                bigint generated always as identity primary key,
+  proposal_id       text not null references proposal on delete cascade,
+  proposal_revision int not null,
+  scenario_id       text references scenario,
+  module_id         text references module,
+  result            impact_result not null,
+  reason            text not null check (reason <> ''),
+  event_id          bigint not null default this_event() references event,
+  check (num_nonnulls(scenario_id, module_id) = 1)
 );
+create index on impact (proposal_id);
 
 create table impact_confirmation (
-  impact_id bigint not null references impact,
-  person_id text not null references item,
-  event_id  bigint not null references event,
+  impact_id bigint not null references impact on delete cascade,
+  person_id text not null references person,
+  event_id  bigint not null default this_event() references event,
   primary key (impact_id, person_id)
 );
 
-create table approval (
-  id          bigint generated always as identity primary key,
-  proposal_id text not null references proposal,
-  revision    int not null,
-  person_id   text not null references item,
-  answer      text not null check (answer in ('approve', 'object', 'withdraw_objection')),
-  reason      text not null default '',
-  event_id    bigint not null references event
+create table finding (
+  id                 bigint generated always as identity primary key,
+  proposal_id        text not null references proposal on delete cascade,
+  kind               finding_kind not null,
+  scenario_id        text references scenario,
+  other_scenario_id  text references scenario,
+  description        text not null check (description <> ''),
+  state              finding_state not null default 'open',
+  dismissed_by_id    text references person,
+  dismissed_reason   text,
+  dismissed_revision int,
+  settled_event_id   bigint references event,            -- Added: who settled it, and when
+  event_id           bigint not null default this_event() references event,
+  check (kind = 'question' or scenario_id is not null),
+  check ((other_scenario_id is not null) = (kind in ('overlap', 'contradiction'))),
+  check (case when state = 'dismissed' then dismissed_reason <> '' and dismissed_revision is not null and dismissed_by_id is not null else dismissed_by_id is null end)
+);
+create index on finding (proposal_id);
+
+-- ---- User needs
+
+create table user_need (
+  id             text primary key,
+  name           text not null check (name <> ''),       -- Added
+  text           text not null check (text <> ''),
+  why            text not null check (why <> ''),
+  team_id        text references team,
+  recorded_by_id text not null references person,
+  recorded_at    timestamptz not null default now(),
+  event_id       bigint not null default this_event() references event
+);
+create index user_need_words on user_need using gin (text gin_trgm_ops);
+
+create table user_need_process (
+  user_need_id        text not null references user_need,
+  business_process_id text not null references business_process,
+  event_id            bigint not null default this_event() references event,
+  primary key (user_need_id, business_process_id)
 );
 
--- An overlap that people decided is not real.
-create table overlap_dismissal (
-  scenario_a text not null references item,
-  scenario_b text not null references item,
-  person_id  text not null references item,
-  reason     text not null check (reason <> ''),
-  event_id   bigint not null references event,
-  primary key (scenario_a, scenario_b),
-  check (scenario_a < scenario_b)
+create table user_need_decline (
+  user_need_id     text not null references user_need,
+  product_owner_id text not null references person,
+  reason           text not null check (reason <> ''),
+  event_id         bigint not null default this_event() references event,
+  primary key (user_need_id, product_owner_id)
 );
 
-create table decision (
-  id           text primary key references item,
-  proposal_id  text not null unique references proposal,
-  revision     int not null,
-  choice       text not null,
-  why          text not null,
-  alternatives text not null,
-  revisit      text not null,
-  event_id     bigint not null references event
+create table user_need_answer (
+  user_need_id       text not null references user_need,
+  proposal_change_id bigint not null references proposal_change on delete cascade,
+  event_id           bigint not null default this_event() references event,
+  primary key (user_need_id, proposal_change_id)
+);
+create index on user_need_answer (proposal_change_id);
+
+-- Added: needs that ask for the same, or that contradict another need or a scenario.
+create table user_need_relation (
+  user_need_id      text not null references user_need,
+  other_need_id     text references user_need,
+  other_scenario_id text references scenario,
+  kind              text not null check (kind in ('similar', 'contradicts')),
+  why               text not null check (why <> ''),
+  event_id          bigint not null default this_event() references event,
+  check (num_nonnulls(other_need_id, other_scenario_id) = 1),
+  unique nulls not distinct (user_need_id, other_need_id, other_scenario_id)
 );
 
-create table decision_version (
-  decision_id text not null references decision,
-  version_id  bigint not null references version,
-  number      int not null,
-  primary key (decision_id, version_id)
+-- ---- Delivery and evidence
+
+create table audience (
+  id          text primary key,
+  product_id  text not null references product,
+  users       text not null check (users <> ''),
+  is_everyone boolean not null,
+  description text not null default '',
+  fictional   boolean not null default false,
+  event_id    bigint not null default this_event() references event,
+  unique (product_id, users)
 );
+create unique index audience_everyone on audience (product_id) where is_everyone;
+
+create table in_effect (
+  id                  bigint generated always as identity primary key,
+  scenario_version_id bigint not null references scenario_version,
+  business_process_id text not null references business_process,
+  audience_id         text not null references audience,
+  started_at          timestamptz not null default now(),
+  ended_at            timestamptz,
+  note                text not null default '',          -- Added: where it was seen
+  event_id            bigint not null default this_event() references event
+);
+create index on in_effect (scenario_version_id);
+create unique index in_effect_once on in_effect (scenario_version_id, business_process_id, audience_id) where ended_at is null;
+
+create table in_effect_module (
+  in_effect_id bigint not null references in_effect,
+  module_id    text not null references module,
+  primary key (in_effect_id, module_id)
+);
+
+create table adoption (
+  proposal_change_id bigint not null references proposal_change,
+  team_id            text not null references team,
+  confirmed_by_id    text not null references person,
+  confirmed_at       timestamptz not null default now(),
+  event_id           bigint not null default this_event() references event,
+  primary key (proposal_change_id, team_id)
+);
+
+create table evidence (
+  id                         bigint generated always as identity primary key,
+  proof_id                   bigint not null references proof,
+  business_process_id        text not null references business_process,
+  audience_id                text not null references audience,
+  module_version_id          bigint references module_version,
+  matches                    boolean not null,
+  where_observed             text not null check (where_observed <> ''),
+  observed_at                timestamptz not null default now(),
+  outdated_by_id             bigint references module_version,
+  conflicts_with_scenario_id text references scenario,
+  observed                   text not null default '',   -- what happened
+  event_id                   bigint not null default this_event() references event,
+  check (conflicts_with_scenario_id is null or not matches),
+  check (matches or observed <> '')
+);
+create index on evidence (proof_id);
+
+-- ---- Messages and work items
+
+create type message_kind as enum ('question', 'answer', 'opinion');
 
 create table message (
+  id            bigint generated always as identity primary key,
+  kind          message_kind not null,
+  proposal_id   text not null references proposal on delete cascade,
+  finding_id    bigint references finding on delete cascade,
+  scenario_id   text references scenario,                -- if it is about one scenario of the proposal
+  person_id     text references person,
+  agent_id      text references agent,
+  replies_to_id bigint references message on delete cascade,
+  text          text not null check (text <> ''),
+  sent_at       timestamptz not null default now(),
+  event_id      bigint not null default this_event() references event,
+  check (num_nonnulls(person_id, agent_id) = 1),
+  check (num_nonnulls(finding_id, scenario_id) <= 1),
+  check ((kind = 'answer') = (replies_to_id is not null))
+);
+create index on message (proposal_id);
+create index on message (finding_id);
+
+create table message_recipient (
+  message_id bigint not null references message on delete cascade,
+  person_id  text not null references person,
+  primary key (message_id, person_id)
+);
+
+-- Added: what Loom told people. The concept has Loom work it out; here it is kept, to know what was seen.
+create table notification (
   id        bigint generated always as identity primary key,
-  about     text not null references item,
-  kind      text not null check (kind in ('question', 'answer', 'opinion')),
-  body      text not null check (body <> ''),
-  asked_to  text references item,
-  reply_to  bigint references message,
-  event_id  bigint not null references event,
-  check ((kind = 'answer') = (reply_to is not null))
+  person_id text not null references person,
+  about     text not null,                               -- an ID
+  body      text not null,
+  seen_at   timestamptz,
+  event_id  bigint not null default this_event() references event
 );
-create index on message (about);
+create index on notification (person_id) where seen_at is null;
 
-create table question_closing (
-  question_id bigint primary key references message,
-  how         text not null check (how in ('answered_in_scenario', 'answered', 'does_not_matter', 'moved')),
-  note        text not null default '',
-  event_id    bigint not null references event
+create table ticket (
+  id                      bigint generated always as identity primary key,
+  tracker_reference       text not null unique check (tracker_reference <> ''),
+  is_closed               boolean not null,
+  needs_no_scenario_by_id text references person,
+  no_scenario_reason      text not null default '',      -- Added, like the rest
+  title                   text not null,
+  url                     text not null default '',
+  team_id                 text references team,
+  differs                 text not null default '',      -- how it describes something else than its scenario
+  event_id                bigint not null default this_event() references event
 );
 
--- History is only added to.
-create function refuse_change() returns trigger language plpgsql as $$
-begin
-  raise exception 'Rows of % are never changed or deleted', tg_table_name;
-end $$;
+create table ticket_reference (
+  id                 bigint generated always as identity primary key,
+  ticket_id          bigint not null references ticket on delete cascade,
+  proposal_change_id bigint references proposal_change,
+  scenario_id        text references scenario,
+  event_id           bigint not null default this_event() references event,
+  check (num_nonnulls(proposal_change_id, scenario_id) = 1),
+  unique nulls not distinct (ticket_id, proposal_change_id, scenario_id)
+);
+create index on ticket_reference (proposal_change_id);
+create index on ticket_reference (scenario_id);
 
-do $$
-declare t text;
-begin
-  foreach t in array array[
-    'event', 'need', 'proposal_need', 'version', 'version_link', 'version_state', 'statement', 'version_statement',
-    'evidence', 'impact', 'impact_confirmation', 'approval', 'overlap_dismissal', 'decision', 'decision_version',
-    'message', 'question_closing'
-  ] loop
-    execute format('create trigger history before update or delete on %I for each row execute function refuse_change()', t);
-  end loop;
-end $$;
+-- ---- Search. Added
 
--- The latest state of each version. Without a state it is still proposed, or was given up.
-create view version_now as
-select v.*, d.number, coalesce(s.state, case
-    when exists (select from version n where n.proposal_id = v.proposal_id and n.scenario_id = v.scenario_id and n.id > v.id)
-      then 'revised'
-    when p.state = 'withdrawn' or not exists (
-      select from proposal_item i
-      where i.proposal_id = v.proposal_id and i.scenario_id = v.scenario_id and i.dropped_event is null)
-      then 'withdrawn'
-    else 'proposed' end) as state
-from version v
-join proposal p on p.id = v.proposal_id
-left join lateral (select state from version_state where version_id = v.id order by id desc limit 1) s on true
-left join decision_version d on d.version_id = v.id;
+create table version_search (
+  scenario_version_id bigint primary key references scenario_version on delete cascade,
+  opening             text not null,      -- title, situation, and main outcome: compared to find overlaps
+  words               tsvector not null   -- everything the version says
+);
+create index version_search_opening on version_search using gin (opening gin_trgm_ops);
+create index version_search_words on version_search using gin (words);
 
--- The version to show for each scenario: in effect, else agreed, else the latest proposed one.
-create view scenario_now as
-select distinct on (v.scenario_id) v.*
-from version_now v
-order by v.scenario_id,
-  array_position(array['in_effect', 'agreed', 'proposed', 'retired', 'superseded', 'withdrawn', 'revised'], v.state),
-  v.id desc;
+-- Versions of different scenarios with nearly the same wording. Each pair is compared when the text of one changes.
+-- The most alike pair of the first 15 real scenarios, which do not overlap, reaches 0.54.
+create table version_alike (
+  version_a bigint not null references scenario_version on delete cascade,
+  version_b bigint not null references scenario_version on delete cascade,
+  primary key (version_a, version_b),
+  check (version_a < version_b)
+);
+create index on version_alike (version_b);

@@ -33,7 +33,7 @@ Goal: evidence that anyone can repeat. Reading code shows what it says. Only run
 - Use a test environment with invented data. Never production, never real customers.
 - Use containers if the project has them. Ask before installing anything.
 - If a check disagrees with the scenario, look for a mistake in the check first. Then record what was seen. Do not bend the check until it agrees.
-- What the test environment decides, such as another database or a fake payment provider, may differ in production. Record that part as `cannot_tell`.
+- What the test environment decides, such as another database or a fake payment provider, may differ in production. Do not record that part as seen: say in `observed` what the test environment decided, or ask a question.
 - A check that prints is a run. It becomes a test once it says what must come out and fails otherwise. Do that for those worth repeating with every version.
 - Keep the checks in the repository, so the evidence has something to link to. Ask the user where.
 
@@ -41,9 +41,9 @@ Goal: evidence that anyone can repeat. Reading code shows what it says. Only run
 
 If running shows that a scenario is wrong or incomplete, correct it first with `revise_statements`: on its open proposal, or on a new one. Then record the evidence for the corrected version, because evidence belongs to one version.
 
-`record_evidence`, with the statement, the kind (run, or test if it stays as an automated test), the reference, the version, and what was seen. Record what differs as well. If the software does something it probably should not, use `mark_as_wrong`. For a version that is only proposed, name the proposal.
+First `record_module_version`, if Loom does not know the version you ran. Then `record_evidence`, with the statement, which of its proofs it is, the reference, the version, and what was seen. If the scenario has several processes, products, or modules, name those you ran it in: the others are still to be proved. Record what differs as well, and say in `observed` what happened instead. If the software does something it probably should not, use `mark_as_wrong`. For a version that is only proposed, name the proposal.
 
-If two scenarios cannot both be true, use `report_conflict`.
+If the software differs because it does what another scenario says, the two cannot both be true. Name the other one in `conflicts_with`.
 
 Use the version name that was given to `record_module_version`. `list_points` shows which evidence has to be renewed.
 

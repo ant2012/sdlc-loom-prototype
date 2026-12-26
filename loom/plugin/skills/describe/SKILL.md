@@ -10,7 +10,7 @@ Goal: scenarios that a product owner can read and approve, each traced to the co
 ## Order
 
 1. `get_overview`. Continue what is there. Agree with the user on one business process to describe, and on the version of the software.
-2. Describe what is missing, in this order: `describe_organization`, `describe_products`, `describe_systems`, `describe_process`. A product is what the company sells, and a domain is a business unit that groups products. A process can serve several products, and is in the domains of all of them. Work inside the company serves an internal product. Do not take either from the structure of the code. Ask the user for them, and for teams and owners. Never guess real people. If they are invented, mark them as fictional.
+2. Describe what is missing, in this order: `describe_organization`, `describe_products`, `describe_systems`, `describe_process`. A product is what the company sells, and a domain is a business unit that groups products. A process can serve several products, and is in the domains of all of them. Work inside the company serves an internal product. Do not take either from the structure of the code. Ask the user for them, and for the teams that own and deliver them. A team owns a product or a process, and the product owners in it approve. The lead of a team approves for what it delivers. Never guess real people. If they are invented, mark them as fictional.
 3. List the situations of the process before drafting any: who starts something, and what do they want? One situation is one scenario. Show the list to the user.
 4. `start_proposal` with kind "existing", and the start of the source links in `source_base`. Use one proposal for each group of scenarios that the same people approve.
 5. For each situation, `find_scenarios`, read the code, go through the cases below, then `draft_scenario`.
@@ -38,7 +38,7 @@ If scenarios are there already, keep them and make them complete. Do not start o
 1. `read_scenario` for all of them. List the situations yourself from the code, and add those that are missing.
 2. Go through the kinds of cases for each scenario as if it were new. Add variations, and correct what the code contradicts. Merge or split only if a situation is really described twice, or two are mixed.
 3. Look for faults in a pass of its own.
-4. Work in the proposal that holds the scenario while it is open.
+4. Work in the proposal that holds the scenario while it is open. A proposal that was not submitted yet is seen only by the person it was written for.
 
 ## Finding the variations
 
@@ -73,7 +73,8 @@ People see a scenario as a diagram if you say in what order things happen. Do it
 - Give every statement its own source: a link to the line, at a fixed version.
 - If something looks wrong, describe it as it is and say why in `looks_wrong`: who is harmed, and how. It does not hold up the approval. Ask a question only if people have to answer before they can approve.
 - If the code alone does not settle it, ask a question, or run it with /loom:prove.
-- If the process serves several products and only one can get into a case, name it in `only_for_product`: for example, a check that only the API makes. If the whole scenario is about one product, name it on the outcome.
+- If the process serves several products and only one can get into a case, name it in `only_for_products`: for example, a check that only the API makes. If the whole scenario is about some products, name them with its process, in `processes`.
 - Note known parts you leave out with "not covered".
+- If a scenario that is already in effect also applies to another process or product, do not write it again: `propose_joining`, with `existing` as its `behavior`.
 
 Finish by telling the user how many scenarios and open questions there are, what looks wrong, which questions matter most, and who has to approve.

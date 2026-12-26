@@ -1,7 +1,7 @@
 // People, user needs, contracts, and how proposals find who has to approve.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { approveAll, describeShop, draft, inEffect, openWorld, Refused, type World } from './world.ts';
+import { approveAll, describeShop, draft, inEffect, openWorld, proofs, Refused, type World } from './world.ts';
 
 let world: World;
 let agent: Awaited<ReturnType<World['agent']>>;
@@ -20,7 +20,7 @@ const item = async (name: string, kind: string) => (await agent('find_items', { 
 /** An open change of the refund, with a new text each time. */
 const change = async (then: string, more: Record<string, unknown> = {}) => {
   const { proposal } = await agent('start_proposal', { title: then, kind: 'change', why: 'Customers asked.' });
-  await agent('draft_scenario', { proposal, scenario: refund, ...draft(), outcome: { then, proof: 'Refund against a test provider' }, ...more });
+  await agent('draft_scenario', { proposal, scenario: refund, ...draft(), outcome: { then, proofs: proofs('Refund against a test provider') }, ...more });
   await agent('submit_proposal', { proposal });
   return proposal as string;
 };
@@ -44,13 +44,12 @@ test('approval can be delegated, counts for the one who delegated, and returns',
   await as('Olga')(`/items/${returns}/take-back`, {});
   const olga = (await read(proposal)).approvals.find((a: any) => a.person.id === people.Olga);
   assert.equal(olga.answer, 'approved');
-  assert.match(olga.reason, /Dirk Stock/);
   await agent('withdraw_proposal', { proposal, reason: 'Test' });
 });
 
 test('others can be asked to approve or for an opinion, and the request can be taken back', async () => {
   const proposal = await change('The customer gets the price within a day.');
-  await assert.rejects(as('Wanda')(`/proposals/${proposal}/stop-asking`, { person: people.Wanda, what: 'approval' }), refused(/whoever asked/));
+  await assert.rejects(as('Wanda')(`/proposals/${proposal}/stop-asking`, { person: people.Wanda }), refused(/whoever asked/));
   await as('Olga')(`/proposals/${proposal}/ask`, { person: people.Wanda, what: 'approval' });
   await as('Olga')(`/proposals/${proposal}/ask`, { person: people.Dirk, what: 'opinion' });
   assert.ok(names((await read(proposal)).approvals).includes('Wanda'));
@@ -63,10 +62,9 @@ test('others can be asked to approve or for an opinion, and the request can be t
   for (const p of ['Olga', 'Webb', 'Paul', 'Dina']) await as(p)(`/proposals/${proposal}/answer`, { revision, answer: 'approve' });
   assert.equal((await read(proposal)).state, 'open');
   // Without the request, the objection no longer holds up anything.
-  await as('Olga')(`/proposals/${proposal}/stop-asking`, { person: people.Wanda, what: 'approval' });
+  await as('Olga')(`/proposals/${proposal}/stop-asking`, { person: people.Wanda });
   assert.equal((await read(proposal)).state, 'agreed');
-  await as('Webb')(`/proposals/${proposal}/give-up`, { reason: 'Test' });
-  for (const p of ['Olga', 'Paul']) await as(p)(`/proposals/${proposal}/give-up`, { reason: 'Test' });
+  assert.equal(await approveAll(world, (await as('Webb')(`/proposals/${proposal}/give-up`, { reason: 'Test' })).proposal), 'agreed');
   assert.equal((await read(proposal)).state, 'withdrawn');
 });
 
@@ -86,21 +84,23 @@ test('when someone leaves, their successor takes over, and without one there is 
 
   const left = await as('Olga')(`/items/${people.Dirk}/leave`, {});
   assert.match(left.gaps[0].missing, /no lead/);
-  await agent('describe_organization', { fictional: true, teams: [{ name: 'Stock team', type: 'dev', lead: 'Nora Next' }] });
+  await agent('describe_organization', { fictional: true, teams: [{ name: 'Stock team', lead: 'Nora Next' }] });
   await agent('withdraw_proposal', { proposal, reason: 'Test' });
 });
 
-test('a member can be excused, and a part that nobody is left for shows as a gap', async () => {
-  const stock = await item('Stock', 'module');
-  await assert.rejects(as('Wanda')(`/items/${stock}/takes-part`, { person: people.Nora, takes_part: false }), refused(/team lead/));
-  await as('Nora')(`/items/${stock}/takes-part`, { person: people.Nora, takes_part: false });
-  assert.ok((await as('Olga')('/gaps')).found.some((g: any) => /Nobody in Stock team is left/.test(g.missing)));
-  await as('Nora')(`/items/${stock}/takes-part`, { person: people.Nora, takes_part: true });
+test('a role of your own can approve, and a team has one lead', async () => {
+  await agent('describe_organization', { fictional: true, roles: [{ name: 'Deputy', approves_for: 'owns' }], teams: [{ name: 'Returns owners', others: [{ person: 'Nora Next', role: 'Deputy' }] }] });
+  const proposal = await change('The customer gets the price and a call.');
+  assert.deepEqual(names((await read(proposal)).approvals), ['Dina', 'Nora', 'Olga']);
+  await agent('withdraw_proposal', { proposal, reason: 'Test' });
+  await agent('correct_item', { item: 'Nora Next', end_links: [{ kind: 'product_owner_in', other: 'Returns owners' }] });
+  await assert.rejects(agent('describe_organization', { fictional: true, teams: [{ name: 'Returns owners', lead: 'Nora Next' }] }), refused(/has a lead already/));
+  await assert.rejects(agent('describe_process', { fictional: false, name: 'Returns', owners: ['Olga Owner'] }), refused(/Only a team can own/));
 });
 
 test('a need is unanswered until something happens to it, and all owners have to decline it', async () => {
-  const one = (await as('Wanda')('/needs', { title: 'Faster refunds', words: 'It takes too long.', why: 'People call us.', about: 'Returns' }));
-  const two = await agent('record_user_need', { title: 'Quick refunds', stakeholder: 'Warehouse', words: 'It takes too long again.', why: 'Calls.', about: 'Returns' });
+  const one = (await as('Wanda')('/needs', { title: 'Faster refunds', words: 'It takes too long.', why: 'People call us.', team: 'Warehouse', processes: ['Returns'] }));
+  const two = await agent('record_user_need', { title: 'Quick refunds', words: 'It takes too long again.', why: 'Calls.', processes: ['Returns'] });
   assert.equal(two.check_whether_these_ask_for_the_same[0].id, one.need);
   await agent('relate_need', { need: two.need, other: one.need, kind: 'similar', why: 'Both are about waiting.' });
   await agent('relate_need', { need: two.need, other: refund, kind: 'contradicts', why: 'It says nothing about time.' });
@@ -116,13 +116,16 @@ test('a need is unanswered until something happens to it, and all owners have to
   await as('Olga')(`/needs/${one.need}/answer`, { answer: 'reopen' });
   assert.equal(await state(one.need), 'unanswered');
   await as('Olga')(`/needs/${two.need}/answer`, { answer: 'answered_by', scenario: refund });
-  assert.equal(await state(two.need), 'answered_by_scenario');
+  assert.equal(await state(two.need), 'in_effect');
 });
 
 test('a need recorded after its proposal can be linked to it until the proposal is agreed', async () => {
-  const { need } = await agent('record_user_need', { title: 'See the refund', stakeholder: 'Warehouse', words: 'We do not see it.', why: 'Calls.', about: 'Returns' });
+  const { need } = await agent('record_user_need', { title: 'See the refund', team: 'Warehouse', words: 'We do not see it.', why: 'Calls.', processes: ['Returns'] });
   const { proposal } = await agent('start_proposal', { title: 'Show refunds', kind: 'change', why: 'Fewer calls.' });
   const link = { need, other: proposal, kind: 'answered_by', why: 'It shows them.' };
+  await assert.rejects(agent('relate_need', link), refused(/changes nothing yet/));
+  await agent('draft_scenario', { proposal, scenario: refund, ...draft(), outcome: { then: 'The customer sees it at once.', proofs: proofs('Look') } });
+  await agent('submit_proposal', { proposal });
   await agent('relate_need', link);
   await agent('relate_need', link);
   assert.deepEqual((await read(proposal)).answers_needs.map((n: any) => n.id), [need]);
@@ -132,11 +135,11 @@ test('a need recorded after its proposal can be linked to it until the proposal 
 });
 
 test('a contract change needs the leads of affected modules, until they confirm that they are not', async () => {
-  await agent('describe_systems', { systems: [{ name: 'Shop', modules: [{ name: 'Payments', exposes: [{ name: 'Refund API' }] }, { name: 'Stock', uses: ['Refund API'] }] }] });
-  await agent('describe_contract', { contract: 'Refund API', versions: [{ name: 'v1', promise: 'Refunds one item.', used_by: ['Stock'] }] });
+  await agent('describe_systems', { systems: [{ name: 'Shop', modules: [{ name: 'Payments', exposes: [{ name: 'Refund API', kind: 'api', description: 'Refunds one item.' }] }, { name: 'Stock', uses: ['Refund API'] }] }] });
+  await agent('describe_contract', { contract: 'Refund API', versions: [{ number: 1, promise: 'Refunds one item.', used_by: ['Stock'] }] });
   const { proposal } = await agent('start_proposal', { title: 'Refund several items', kind: 'change', why: 'Fewer calls.' });
   await agent('propose_contract_change', {
-    proposal, contract: 'Refund API', version: 'v2', promise: 'Refunds several items.', effects: [{ module: 'Stock', answer: 'not_affected', reason: 'v1 stays.' }],
+    proposal, contract: 'Refund API', promise: 'Refunds several items.', effects: [{ module: 'Stock', answer: 'not_affected', reason: 'v1 stays.' }],
   });
   await agent('submit_proposal', { proposal });
   assert.deepEqual(names((await read(proposal)).approvals), ['Dina', 'Nora']);
@@ -148,41 +151,50 @@ test('a contract change needs the leads of affected modules, until they confirm 
   await approveAll(world, proposal);
 
   let shown = (await agent('read_item', { item: contract })).contract;
-  assert.deepEqual(shown.versions.map((v: any) => [v.version, v.used_by.length]), [['v1', 1], ['v2', 0]]);
-  await assert.rejects(agent('describe_contract', { contract, versions: [{ name: 'v1', removed: true }] }), refused(/still used/));
-  await agent('describe_contract', { contract, versions: [{ name: 'v2', used_by: ['Stock'] }, { name: 'v1', no_longer_used_by: ['Stock'] }] });
+  assert.deepEqual(shown.versions.map((v: any) => [v.version, v.used_by.length]), [[1, 1], [2, 0]]);
+  await agent('record_module_version', { module: 'Payments', version: '3.3.0' });
+  await agent('record_module_version', { module: 'Stock', version: '3.3.0' });
+  await assert.rejects(agent('describe_contract', { contract, versions: [{ number: 1, dropped_in: '3.3.0' }] }), refused(/still used/));
+  await agent('describe_contract', { contract, versions: [{ number: 2, used_by: ['Stock'] }, { number: 1, no_longer_used_by: ['Stock'] }] });
   assert.ok((await agent('list_points', { kind: 'old_contract' })).total === 1);
-  shown = await agent('describe_contract', { contract, versions: [{ name: 'v1', removed: true }] });
+  shown = await agent('describe_contract', { contract, versions: [{ number: 1, dropped_in: '3.3.0' }] });
   assert.equal(shown.versions[0].removed, true);
 });
 
 test('a process that joins a scenario asks only its own owners, and needs its own evidence', async () => {
-  await agent('describe_organization', { fictional: true, people: [{ name: 'Gina Gift' }] });
+  await agent('describe_organization', { fictional: true, people: [{ name: 'Gina Gift' }], teams: [{ name: 'Gift owners', lead: 'Gina Gift', product_owners: ['Gina Gift'] }] });
   people.Gina = await item('Gina', 'person');
-  await agent('describe_process', { fictional: true, name: 'Gift returns', owners: ['Gina Gift'] });
-  const module = 'Payments';
-  await agent('record_evidence', { scenario: refund, evidence: ['outcome', 'V1'].map((statement) => ({ statement, module, kind: 'test', reference: 'refund_spec', result: 'matches', seen_on: 'r1' })) });
-  assert.equal((await agent('read_scenario', { scenario: refund })).evidence_level, 'full');
+  await agent('describe_process', { fictional: true, name: 'Gift returns', owners: ['Gift owners'], serves: ['Web shop'] });
+  const see = (process: string, products: string[]) => agent('record_evidence', {
+    scenario: refund, evidence: ['outcome', 'V1'].map((statement) => ({ statement, reference: `${process} spec`, result: 'matches', seen_on: '3.3.0', processes: [process], products })),
+  });
+  const level = async () => (await agent('read_scenario', { scenario: refund })).evidence_level;
+  await see('Returns', ['Web shop', 'Shop tills']);
+  assert.equal(await level(), 'full');
 
   const { proposal } = await agent('start_proposal', { title: 'Gifts too', kind: 'existing', why: 'It works like this for gifts.' });
-  await agent('draft_scenario', { proposal, scenario: refund, ...draft(), processes: [{ process: 'Returns' }, { process: 'Gift returns' }] });
+  await agent('propose_joining', { proposal, scenario: refund, process: 'Gift returns', behavior: 'existing', reason: 'Seen there.' });
+  await assert.rejects(agent('propose_joining', { proposal, scenario: refund, process: 'Returns', reason: 'x' }), refused(/applies there already/));
   await agent('submit_proposal', { proposal });
-  assert.deepEqual(names((await read(proposal)).approvals), ['Dina', 'Gina']);
+  assert.equal((await read(proposal)).kind, 'existing');
+  assert.deepEqual(names((await read(proposal)).approvals), ['Gina', 'Nora'], 'Nora owns the web shop');
   assert.ok(names((await read(proposal)).notified).includes('Olga'));
-  await approveAll(world, proposal);
-  assert.equal((await agent('read_scenario', { scenario: refund })).evidence_level, 'from_source');
-  await agent('record_evidence', { scenario: refund, evidence: ['outcome', 'V1'].map((statement) => ({ statement, module, kind: 'test', reference: 'gift_spec', result: 'matches', seen_on: 'r1', seen_in: 'Gift returns' })) });
-  assert.equal((await agent('read_scenario', { scenario: refund })).evidence_level, 'full');
+  assert.equal(await approveAll(world, proposal), 'agreed');
+  assert.deepEqual((await agent('read_scenario', { scenario: refund })).processes.map((p: any) => p.name), ['Returns', 'Gift returns']);
+  assert.equal(await level(), 'from_source');
+  await see('Gift returns', ['Web shop']);
+  assert.equal(await level(), 'full');
 });
 
-test('points about completeness can be set aside, and a proposal can be split', async () => {
+test('what was found can be dismissed, and a proposal can be split', async () => {
   const { proposal } = await agent('start_proposal', { title: 'Two things', kind: 'existing', why: 'Seen in the code.' });
   const sources = [{ reference: 'x.rb:1' }];
-  const a = await agent('draft_scenario', { proposal, ...draft(), title: 'Parcels are weighed', situation: 'A box reaches the depot.', outcome: { then: 'Its weight is noted correctly.', sources }, variations: [] });
-  const b = await agent('draft_scenario', { proposal, ...draft(), title: 'Labels are printed at night', situation: 'Midnight has passed.', outcome: { then: 'All tags come out of the machine.', sources }, variations: [] });
+  const variations = [{ when: 'Nobody works that day', then: 'It is done on the next one.', sources }];
+  const a = await agent('draft_scenario', { proposal, ...draft(), title: 'Parcels are weighed', situation: 'A box reaches the depot.', outcome: { then: 'Its weight is noted correctly.', sources }, variations });
+  const b = await agent('draft_scenario', { proposal, ...draft(), title: 'Labels are printed at night', situation: 'Midnight has passed.', outcome: { then: 'All tags come out of the machine.', sources }, variations });
   await agent('submit_proposal', { proposal });
   const vague = (await read(proposal)).problems.find((p: any) => /correctly/.test(p.text));
-  await as('Olga')(`/proposals/${proposal}/set-aside`, { scenario: a.scenario, point: vague.point, reason: 'Everyone knows.' });
+  await as('Olga')(`/proposals/${proposal}/dismiss`, { finding: vague.finding, reason: 'Everyone knows.' });
   assert.ok(!(await read(proposal)).problems.some((p: any) => /correctly/.test(p.text)));
 
   await assert.rejects(agent('split_proposal', { proposal, scenarios: [a.scenario, b.scenario], title: 'All' }), refused(/at least one/));
@@ -192,11 +204,4 @@ test('points about completeness can be set aside, and a proposal can be split', 
   await approveAll(world, split_off.proposal);
   assert.equal((await agent('read_scenario', { scenario: b.scenario })).state, 'in_effect');
   assert.equal((await read(proposal)).state, 'open');
-});
-
-test('own kinds of links are only shown', async () => {
-  await agent('link_items', { from: 'Olga Owner', to: 'Returns', kind: 'other', label: 'wrote the handbook for' });
-  const { links } = await agent('read_item', { item: 'Returns' });
-  assert.ok(links.some((l: any) => l.kind === 'wrote the handbook for'));
-  await assert.rejects(agent('link_items', { from: 'Olga Owner', to: 'Returns', kind: 'other' }), refused(/needs a label/));
 });

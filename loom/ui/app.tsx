@@ -15,7 +15,7 @@ import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Changed, copied, file, linkTo, Me, useApi, useKept, when } from '@/lib/api';
 import { kindIcons } from '@/icons';
-import { Finder, Mark, Person } from '@/parts';
+import { Failed, Finder, Mark, Person } from '@/parts';
 import { Attention, Teams, waiting } from '@/pages/attention';
 import { Company, OfKind, Thing } from '@/pages/company';
 import { Needs, Points } from '@/pages/more';
@@ -81,7 +81,7 @@ function App({ copy }: { copy?: { at: string; person: string } }) {
   const [choosing, setChoosing] = useState(false);
   const [searching, setSearching] = useState(false);
   const { theme = 'system', setTheme } = useTheme();
-  const mine = useApi(`/attention/${me}`);
+  const mine = useApi(`/attention/${me}`, me);
   useEffect(() => {
     const press = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key === 'k') { e.preventDefault(); setSearching((s) => !s); } };
     addEventListener('keydown', press);
@@ -108,7 +108,7 @@ function App({ copy }: { copy?: { at: string; person: string } }) {
             {page === 'scenarios' ? (id && id !== 'looks-wrong' ? <Scenario id={id} proposal={version} /> : <Scenarios />)
               : page === 'proposals' ? (id ? <Proposal id={id} /> : <Proposals />)
                 : page === 'items' && id ? <Thing id={id} />
-                  : page === 'company' ? (id === 'questions' ? <Questions /> : id === 'known-gaps' ? <KnownGaps /> : id === 'decisions' ? <Decisions /> : id === 'tickets' ? <AllTickets /> : id === 'all' && version && version in kindIcons ? <OfKind key={version} kind={version} /> : <Company />) : page === 'teams' ? <Teams /> : page === 'needs' ? <Needs /> : page === 'points' ? <Points /> : <Attention />}
+                  : page === 'company' ? (id === 'questions' ? <Questions /> : id === 'known-gaps' ? <KnownGaps /> : id === 'decisions' ? <Decisions /> : id === 'tickets' ? <AllTickets /> : id === 'all' && version && version in kindIcons ? <OfKind key={version} kind={version} /> : <Company />) : page === 'teams' ? <Teams /> : page === 'needs' ? <Needs /> : page === 'points' ? <Points /> : page === '' ? <Attention /> : <Failed>There is nothing at this address. Use the menu or the search.</Failed>}
           </div>
         </SidebarInset>
       </SidebarProvider>

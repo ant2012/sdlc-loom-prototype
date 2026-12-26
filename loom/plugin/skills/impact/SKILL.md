@@ -27,7 +27,7 @@ If the same edit was made in several places, check the scenarios of every place.
 
 | Answer | When |
 | --- | --- |
-| affected | A statement is no longer true (`statement_no_longer_true`), or there is a new case (`new_case`) |
+| affected | A statement is no longer true, or there is a new case. Say which in the reason |
 | not_affected | You can say why, from the change itself |
 | cannot_tell | Any doubt |
 
@@ -40,6 +40,6 @@ These do not affect a scenario: the same result reached in another way, more det
 - **For a proposal:** `assess_impact`, when the drafts are finished. An affected scenario has to join with `draft_scenario`.
 - **For code without a proposal:** answer the user with a table of scenario, answer, reason, and changed lines. If a scenario is affected, nobody agreed to this change yet. Say so, and offer /loom:propose.
 
-- **For a new version of a module:** `record_module_version`, with the scenarios that are not affected. The evidence of all others has to be renewed.
+- **For a new version of a module:** `record_module_version`, with the scenarios that you checked and that are not affected. The evidence of all others has to be renewed.
 
 To settle a doubt, or to prove an effect, use /loom:prove.
