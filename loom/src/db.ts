@@ -13,7 +13,8 @@ export class LoomError extends Error {}
 export const databaseUrl = process.env.LOOM_DATABASE_URL ?? 'postgres://loom:loom@127.0.0.1:5433/loom';
 
 export function openPool(url = databaseUrl) {
-  return new pg.Pool({ connectionString: url });
+  // Compiling a query takes longer than running it, because the views look costlier than they are.
+  return new pg.Pool({ connectionString: url, options: '-c jit=off' });
 }
 
 export async function rows<T = any>(tx: Tx, sql: string, values: unknown[] = []): Promise<T[]> {
@@ -40,9 +41,10 @@ type Batch = { keys: Set<unknown>; loaded: Promise<Map<any, any>> };
 type Memory = { known: Map<string, Map<unknown, Batch['loaded']>>; waiting: Map<string, Batch>; last: Promise<unknown> };
 const memories = new WeakMap<Tx, Memory>();
 
-/** Reads from one consistent state of the database. */
-export async function read<T>(pool: pg.Pool, fn: (tx: Tx) => Promise<T>): Promise<T> {
+/** Reads from one consistent state of the database. Only `viewer` sees their drafts. */
+export async function read<T>(pool: pg.Pool, viewer: string | undefined, fn: (tx: Tx) => Promise<T>): Promise<T> {
   return transaction(pool, 'begin isolation level repeatable read read only', async (tx) => {
+    await lookAs(tx, viewer);
     memories.set(tx, { known: new Map(), waiting: new Map(), last: Promise.resolve() });
     try {
       return await fn(tx);
@@ -114,13 +116,53 @@ export async function act<T>(
   return transaction(pool, 'begin', async (tx) => {
     await tx.query('select pg_advisory_xact_lock(1)');
     await requireActor(tx, actor);
-    const event = await row<{ id: number }>(
+    await lookAs(tx, actor.actsFor);
+    const agent = actor.agent ? await agentId(tx, actor) : null;
+    const event = (await row<{ id: number }>(
       tx,
-      'insert into event (agent, acts_for, action, about, detail) values ($1, $2, $3, $4, $5) returning id',
-      [actor.agent ?? null, actor.actsFor, action, await aboutOf(tx, input), JSON.stringify(input)],
-    );
-    return fn(tx, event!.id);
+      `insert into event (person_id, agent_id, action, about, detail) values ($1, $2, $3, $4, $5)
+       returning id, set_config('loom.event', id::text, true)`,
+      [agent ? null : actor.actsFor, agent, action, await aboutOf(tx, input), JSON.stringify(input)],
+    ))!.id;
+    if (agent) {
+      await tx.query(
+        `insert into agent (id, name, person_id, team_id) select $1, $2, (select id from person where id = $3), (select id from team where id = $3)
+         on conflict do nothing`, [agent, actor.agent, actor.actsFor],
+      );
+    }
+    return fn(tx, event);
   });
+}
+
+/** Whose drafts can be seen from now on. For a team, those of its lead, for whom its agents write. */
+async function lookAs(tx: Tx, viewer = '') {
+  await tx.query(
+    `select set_config('loom.viewer', concat_ws(' ', $1::text, (
+       select string_agg(m.person_id, ' ') from team_member m join role r on r.id = m.role_id where m.team_id = $1 and r.approves_for = 'delivers')), true)`, [viewer],
+  );
+}
+
+/** An agent is known by its name and whom it acts for. The first action adds it. */
+const agentId = async (tx: Tx, actor: Actor) => (await row<{ id: string }>(
+  tx, `select coalesce((select id from agent where name = $1 and coalesce(person_id, team_id) = $2), 'AG-' || nextval('item_number')) as id`, [actor.agent, actor.actsFor],
+))!.id;
+
+/** The person who is the author of what is done now. A team is represented by its lead. */
+export async function authorOf(tx: Tx, actor: Actor): Promise<string> {
+  const lead = await row<{ id: string }>(
+    tx, `select id from person where id = $1
+         union all select m.person_id from team_member m join role r on r.id = m.role_id where m.team_id = $1 and r.approves_for = 'delivers' limit 1`, [actor.actsFor],
+  );
+  if (!lead) throw new LoomError(`${actor.actsFor} has no lead yet, and a proposal needs a person as its author.`);
+  return lead.id;
+}
+
+/** Deletes what only its author has worked on. Everything else is history. */
+export async function deleteDraft(tx: Tx, sql: string, values: unknown[]) {
+  await tx.query("select set_config('loom.deleting_draft', 'on', true)");
+  const { rowCount } = await tx.query(sql, values);
+  await tx.query("select set_config('loom.deleting_draft', '', true)");
+  return rowCount ?? 0;
 }
 
 async function transaction<T>(pool: pg.Pool, begin: string, fn: (tx: Tx) => Promise<T>): Promise<T> {

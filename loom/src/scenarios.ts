@@ -1,5 +1,5 @@
 import { idsIn } from '../ui/lib/copy.ts';
-import { each, LoomError, once, refusedForAgents, row, rows, rowsOf, type Actor, type Tx } from './db.ts';
+import { deleteDraft, each, LoomError, once, refusedForAgents, row, rows, rowsOf, type Actor, type Tx } from './db.ts';
 import { Graph, PAGE, unique, type Brief, type Item, type Page } from './graph.ts';
 import { deliveryOf, unprovenAnswers } from './delivery.ts';
 import { notify } from './people.ts';
@@ -8,33 +8,48 @@ import { loadFlow, type Branch, type Next, type Step } from './steps.ts';
 /** Someone thinks the software should not do this. */
 export type Mark = { id: number; why: string; agent: string | null; acts_for: string };
 
+/** What would show that an outcome is true. */
+export type Proof = { id: number; outcome_id: number; what: string; how: string; recheck_days: number | null; due_days: number | null };
+
+/** An outcome of a version. The main one has the key "outcome" and no condition; the variations are "V1", "V2", and so on. */
 export type Statement = {
-  id: number; key: string; condition: string; result: string; proof: string; manual: boolean; recheck: string; product_id: string | null; expected_by: Date | null;
+  id: number; key: string; condition: string; result: string;
+  proofs: Proof[];
+  /** The products a variation is limited to. */
+  only_for: string[];
   wrong: Mark[];
   /** Where a variation leaves the steps. */
   branch?: Branch;
 };
 
 export type Content = {
-  id: number; scenario_id: string; proposal_id: string; based_on: number | null; title: string; situation: string;
-  state: string; number: number | null;
+  id: number; scenario_id: string; proposal_id: string; change_id: number; behavior: Behavior; based_on: number | null; rebased: boolean;
+  title: string; situation: string; state: string; number: number | null;
   statements: Statement[];
-  processes: string[]; modules: string[]; teams: string[]; refers_to: string[];
+  /** The processes that expect it, and for which of their products. */
+  processes: string[]; products: string[]; applies: { process: string; product: string }[];
+  /** Business ops teams that have to do something for it. It follows from proofs of work done by people. */
+  modules: string[]; teams: string[]; refers_to: string[];
   steps: Step[]; next: Next[];
 };
 
+/** The states of versions that people have agreed to and that nothing has replaced. */
+export const counting = ['in_effect', 'partly_in_effect', 'agreed', 'switched_off'];
+export const inEffect = ['in_effect', 'partly_in_effect'];
+
 type Evidence = {
-  id: number; statement_id: number; module_id: string | null; kind: string; reference: string; result: string; observed: string;
-  seen_on: string; for_item: string | null; event_id: number; agent: string | null; acts_for: string; at: Date;
+  id: number; statement_id: number; proof_id: number; process: string; audience_id: string; product: string; everyone: boolean; module_id: string | null; version: string | null; module_version_id: number | null;
+  matches: boolean; reference: string; observed: string; observed_at: Date; outdated_by: string | null; conflicts_with: string | null;
+  event_id: number; agent: string | null; acts_for: string; at: Date;
+};
+type Source = {
+  id: number; statement_id: number; module_id: string | null; reference: string; observed: string; seen_on: string; outdated_by: string | null; event_id: number; agent: string | null; acts_for: string; at: Date;
 };
 
 export type EvidenceLevel = 'none' | 'from_source' | 'full' | 'outdated' | 'contradicted';
 
-/** The product that a statement is about, if it is only one. On the outcome, it holds for the whole scenario. */
-export const onlyFor = (c: Content, s: Statement) => s.product_id ?? c.statements[0]?.product_id ?? null;
-
 /** What belongs to a version, without its state. */
-type Inside = Pick<Content, 'statements' | 'processes' | 'modules' | 'teams' | 'refers_to' | 'steps' | 'next'>;
+type Inside = Pick<Content, 'statements' | 'processes' | 'products' | 'applies' | 'modules' | 'teams' | 'refers_to' | 'steps' | 'next'>;
 
 export async function contents(tx: Tx, where: string, values: unknown[]): Promise<Content[]> {
   return withInside(tx, await rows(tx, where, values));
@@ -46,27 +61,39 @@ export async function withInside(tx: Tx, versions: any[]): Promise<Content[]> {
   return versions.map((v) => ({ ...v, ...inside.get(v.id)! }));
 }
 
+export const loadProofs = (tx: Tx, outcomes: number[]) => rows<Proof>(
+  tx, `select id, outcome_id, what_proves_it as what, how_obtained as how, (extract(epoch from recheck_every) / 86400)::int as recheck_days, (extract(epoch from due_after_start) / 86400)::int as due_days
+       from proof where outcome_id = any($1) order by id`, [outcomes],
+);
+
 async function loadInside(tx: Tx, ids: number[]): Promise<Map<number, Inside>> {
-  const links = await rows(tx, 'select * from version_link where version_id = any($1) order by kind, position, item_id', [ids]);
+  const links = await rows(tx, 'select * from version_link where version_id = any($1) order by kind, position nulls last, length(item_id), item_id', [ids]);
+  const applies = Map.groupBy(await rows<{ version_id: number; process: string; product: string }>(
+    tx, 'select version_id, business_process_id as process, product_id as product from version_product where version_id = any($1) order by length(product_id), product_id', [ids],
+  ), (a) => a.version_id);
   const statements = await rows(
     tx,
-    `select vs.version_id, vs.key, s.* from version_statement vs join statement s on s.id = vs.statement_id
-     where vs.version_id = any($1) order by vs.position`,
+    `select o.scenario_version_id as version_id, o.position, s.id, coalesce(s.situation, '') as condition, s.expected_outcome as result,
+       array(select p.product_id from outcome_product p where p.outcome_id = s.id order by p.product_id) as only_for
+     from version_outcome o join outcome s on s.id = o.outcome_id where o.scenario_version_id = any($1) order by o.position`,
     [ids],
   );
-  const marks = Map.groupBy(await rows<Mark & { version_id: number; statement_id: number }>(
-    tx,
-    `select w.*, e.agent, e.acts_for from version_wrong w join event e on e.id = w.event_id where w.version_id = any($1) order by w.id`,
-    [ids],
-  ), (m) => `${m.version_id} ${m.statement_id}`);
+  const proofs = Map.groupBy(await loadProofs(tx, unique(statements.map((s) => s.id))), (p) => p.outcome_id);
+  const marks = Map.groupBy(await rows<Mark & { version_id: number; outcome_id: number }>(
+    tx, `select w.*, e.agent, e.acts_for from version_wrong w join event_by e on e.id = w.event_id where w.version_id = any($1) order by w.id`, [ids],
+  ), (m) => `${m.version_id} ${m.outcome_id}`);
   const linksOf = Map.groupBy(links, (l) => l.version_id);
   const statementsOf = Map.groupBy(statements, (s) => s.version_id);
   const flow = await loadFlow(tx, ids);
   return new Map(ids.map((id) => {
-    const linked = (kind: string) => (linksOf.get(id) ?? []).filter((l) => l.kind === kind).map((l) => l.item_id);
+    const linked = (kind: string) => (linksOf.get(id) ?? []).filter((l) => l.kind === kind).map((l) => l.item_id as string);
+    const mine = applies.get(id) ?? [];
     return [id, {
-      statements: (statementsOf.get(id) ?? []).map((s) => ({ ...s, wrong: marks.get(`${id} ${s.id}`) ?? [], branch: flow.branches.get(`${id} ${s.id}`) })) as unknown as Statement[],
-      processes: linked('process'), modules: linked('module'), teams: linked('team'), refers_to: linked('refers_to'),
+      statements: (statementsOf.get(id) ?? []).map(({ version_id: _, position, ...s }) => ({
+        ...s, key: position ? `V${position}` : 'outcome', proofs: proofs.get(s.id) ?? [], wrong: marks.get(`${id} ${s.id}`) ?? [], branch: flow.branches.get(`${id} ${s.id}`),
+      })) as unknown as Statement[],
+      processes: linked('process'), products: unique(mine.map((a) => a.product)), applies: mine.map(({ process, product }) => ({ process, product })),
+      modules: linked('module'), teams: linked('team'), refers_to: linked('refers_to'),
       steps: flow.steps.get(id) ?? [], next: flow.next.get(id) ?? [],
     }];
   }));
@@ -81,172 +108,170 @@ export async function currentContents(tx: Tx, scenarios: string[]): Promise<Cont
 }
 
 /** Scenarios with any version that is linked to one of these items. Some may no longer be. */
-export const scenariosLinkedTo = async (tx: Tx, items: string[], kinds = ['process', 'module', 'team', 'refers_to']) =>
-  unique((await rowsOf<{ scenario_id: string; kind: string }>(
-    tx, 'item_id', items, 'select distinct v.scenario_id, l.item_id, l.kind from version_link l join version v on v.id = l.version_id where l.item_id = any($1)',
-  )).filter((r) => kinds.includes(r.kind)).map((r) => r.scenario_id));
+export const scenariosLinkedTo = async (tx: Tx, items: string[], kinds = ['process', 'module', 'team', 'refers_to']) => {
+  const found = await rowsOf<{ scenario_id: string; item_id: string; kind: string }>(tx, 'item_id', items, `
+    select scenario_id, business_process_id as item_id, 'process' as kind from process_scenario where business_process_id = any($1)
+    union select scenario_id, business_process_id, 'process' from proposal_change where kind = 'join' and business_process_id = any($1)
+    union select coalesce(v.scenario_id, c.scenario_id), m.module_id, 'module' from proposal_change_module m join proposal_change c on c.id = m.proposal_change_id
+      left join scenario_version v on v.id = c.scenario_version_id where m.module_id = any($1)
+    union select v.scenario_id, d.depends_on_scenario_id, 'refers_to' from scenario_dependency d join scenario_version v on v.id = d.scenario_version_id where d.depends_on_scenario_id = any($1)
+    union select s.scenario_id, r.team_id, 'team' from process_responsibility r join process_scenario s on s.business_process_id = r.business_process_id where r.kind = 'delivers' and r.team_id = any($1)`);
+  return unique(found.filter((r) => kinds.includes(r.kind)).map((r) => r.scenario_id));
+};
 
 export const versionsOf = (tx: Tx, scenario: string) =>
   contents(tx, 'select * from version_now where scenario_id = $1 order by id', [scenario]);
 
-/** The version a proposal starts from. A change builds on what is agreed last; existing behavior is about what is in effect. */
-export const basesOf = (tx: Tx, scenarios: string[], kind: 'existing' | 'change') => rowsOf(
+export type Behavior = 'existing' | 'changed';
+
+/** The version a new one starts from. A change builds on what is agreed last; existing behavior is about what is in effect. */
+export const basesOf = (tx: Tx, scenarios: string[], behavior: Behavior) => rowsOf(
   tx, 'scenario_id', scenarios,
-  `select distinct on (scenario_id) * from version_now where scenario_id = any($1) and state in (${kind === 'change' ? "'agreed', 'in_effect'" : "'in_effect'"})
-   order by scenario_id, state = 'agreed' desc, id desc`,
+  `select distinct on (scenario_id) * from version_now where scenario_id = any($1) and state in (${(behavior === 'changed' ? counting : inEffect).map((s) => `'${s}'`)})
+   order by scenario_id, ${behavior === 'changed' ? '' : "state = 'in_effect' desc, "}number desc`,
 ).then((versions) => withInside(tx, versions));
 
-export const baseOf = async (tx: Tx, scenario: string, kind: 'existing' | 'change'): Promise<Content | undefined> => (await basesOf(tx, [scenario], kind))[0];
+export const baseOf = async (tx: Tx, scenario: string, behavior: Behavior): Promise<Content | undefined> => (await basesOf(tx, [scenario], behavior))[0];
 
-async function evidenceFor(tx: Tx, statementIds: number[]) {
-  return (await rowsOf<Evidence>(
-    tx, 'statement_id', statementIds,
-    `select e.*, v.agent, v.acts_for, v.at from evidence e join event v on v.id = e.event_id
-     where statement_id = any($1) order by e.id`,
-  )).sort((a, b) => a.id - b.id);
-}
+const evidenceFor = async (tx: Tx, outcomes: number[]) => (await rowsOf<Evidence>(
+  tx, 'statement_id', outcomes,
+  `select f.outcome_id as statement_id, e.id, e.proof_id, e.business_process_id as process, e.audience_id, a.product_id as product, a.is_everyone as everyone,
+     m.module_id, m.name as version, m.id as module_version_id, e.matches, e.where_observed as reference, e.observed, e.observed_at, o.name as outdated_by, e.conflicts_with_scenario_id as conflicts_with,
+     e.event_id, v.agent, v.acts_for, v.at
+   from evidence e join proof f on f.id = e.proof_id join audience a on a.id = e.audience_id join event_by v on v.id = e.event_id
+   left join module_version m on m.id = e.module_version_id left join module_version o on o.id = e.outdated_by_id
+   where f.outcome_id = any($1) order by e.id`,
+)).sort((a, b) => a.id - b.id);
 
-/** How often a manual step is checked again, in days. Loom understands "monthly" or "every 2 weeks". */
-export function daysBetweenChecks(recheck: string): number | undefined {
-  const word = recheck.toLowerCase().match(/\b(daily|weekly|monthly|quarterly|yearly|annually)\b/)?.[1];
-  if (word) return { daily: 1, weekly: 7, monthly: 31, quarterly: 92, yearly: 366, annually: 366 }[word];
-  const [, n, unit] = recheck.toLowerCase().match(/\bevery (?:(\d+) )?(day|week|month|quarter|year)s?\b/) ?? [];
-  return !unit ? undefined : Number(n ?? 1) * { day: 1, week: 7, month: 31, quarter: 92, year: 366 }[unit]!;
+const sourcesFor = async (tx: Tx, outcomes: number[]) => (await rowsOf<Source>(
+  tx, 'statement_id', outcomes,
+  `select s.outcome_id as statement_id, s.id, coalesce(m.module_id, s.other_module_id) as module_id, s.where_read as reference, s.note as observed, coalesce(m.name, s.other_version) as seen_on,
+     (select n.name from module_version n where n.module_id = m.module_id and n.id > m.id and n.released_at is not null order by n.id limit 1) as outdated_by, s.event_id, v.agent, v.acts_for, v.at
+   from outcome_source s join event_by v on v.id = s.event_id left join module_version m on m.id = s.module_version_id where s.outcome_id = any($1) order by s.id`,
+)).sort((a, b) => a.id - b.id);
+
+const DAY = 86400000;
+const units = { day: 1, week: 7, month: 30, quarter: 91, year: 365 };
+
+/** Days in "daily", "monthly", "every 2 weeks", or "30 days". */
+export function daysIn(text: string): number {
+  const word = text.toLowerCase().match(/\b(daily|weekly|monthly|quarterly|yearly|annually)\b/)?.[1];
+  if (word) return { daily: 1, weekly: 7, monthly: 30, quarterly: 91, yearly: 365, annually: 365 }[word]!;
+  const [, n, unit] = text.toLowerCase().match(/\b(?:every )?(?:(\d+) )?(day|week|month|quarter|year)s?\b/) ?? [];
+  if (!unit || n === '0') throw new LoomError(`"${text}" is not a length of time. Say "monthly", "every 2 weeks", or "30 days".`);
+  return Number(n ?? 1) * units[unit as keyof typeof units];
 }
 
 export type Judgement = {
   level: EvidenceLevel;
   /** Evidence that would count, if the software had not changed since, or the traces had been checked again. */
   outdated: boolean;
-  /** Statements that nothing seen shows: missing now, promised for later, or promised and overdue. */
-  missing: Statement[]; expected: Statement[]; overdue: Statement[];
-  /** Modules with full evidence for everything that is due. */
+  /** Outcomes that no evidence shows: missing now, expected after the start, or expected and overdue. */
+  missing: Statement[]; expected: (Statement & { by?: Date })[]; overdue: (Statement & { by?: Date })[];
+  /** Outcomes with no proof, that the version before had already. They hold up no delivery. */
+  without_proof: Statement[];
+  /** Processes, products, and modules in which nothing was seen. */
+  not_seen_in: string[];
   verified: Set<string>;
+  /** The latest evidence does not match, and names no other scenario. */
+  drift: boolean;
+  /** It names scenarios that ask for something else. */
+  conflicts: { with: string; why: string; id: number }[];
   /** The event of the latest thing seen. */
   last: number;
 };
 
-/** What the evidence says about each version. */
+/** What the evidence says about each version. What was only read in the source is no evidence. */
 export async function judge(tx: Tx, list: Content[]): Promise<Map<number, Judgement>> {
   const ids = list.flatMap((c) => c.statements.map((s) => s.id));
-  const evidence = Map.groupBy(await evidenceFor(tx, ids), (e) => e.statement_id);
-  const scenarios = unique(list.map((c) => c.scenario_id));
-  const modules = unique(list.flatMap((c) => c.modules));
-  // The latest version of each module that may affect a scenario. No answer counts as "affected".
-  const moduleVersions = Map.groupBy(await rowsOf(tx, 'module_id', modules, 'select id, module_id, name, event_id from module_version where module_id = any($1) order by id'), (m) => m.module_id);
-  const spared = new Set(moduleVersions.size ? (await rowsOf(
-    tx, 'scenario_id', scenarios, "select module_version_id, scenario_id from module_version_effect where scenario_id = any($1) and answer = 'not_affected'",
-  )).map((e) => `${e.scenario_id} ${e.module_version_id}`) : []);
-  // Evidence speaks for the processes that shared the scenario when it was recorded. Those that joined later need their own.
-  const joined = new Map((await rowsOf(
-    tx, 'scenario_id', evidence.size ? scenarios : [],
-    `select v.scenario_id, l.item_id, min(v.event_id) as event_id from version v join version_link l on l.version_id = v.id
-     where l.kind = 'process' and v.scenario_id = any($1) group by 1, 2`,
-  )).map((j) => [`${j.scenario_id} ${j.item_id}`, j.event_id as number]));
-  const first = new Map<string, number>();
-  for (const [key, event] of joined) {
-    const scenario = key.split(' ')[0]!;
-    first.set(scenario, Math.min(event, first.get(scenario) ?? Infinity));
-  }
-  const serves = Map.groupBy(await rowsOf(
-    tx, 'from_id', evidence.size ? list.flatMap((c) => c.processes) : [], "select from_id, to_id from link where kind = 'serves' and ended_event is null and from_id = any($1)",
-  ), (l) => l.from_id);
+  const evidence = Map.groupBy(await evidenceFor(tx, ids), (e) => e.proof_id);
+  const sources = Map.groupBy(await sourcesFor(tx, ids), (s) => s.statement_id);
+  const started = new Map((await rowsOf<{ id: number; at: Date }>(
+    tx, 'id', list.map((c) => c.id), 'select scenario_version_id as id, min(started_at) as at from in_effect where scenario_version_id = any($1) group by 1',
+  )).map((s) => [s.id, s.at.getTime()]));
+  const kept = new Set((await rowsOf<{ version: number; outcome: number }>(
+    tx, 'version', list.map((c) => c.id),
+    `select v.id as version, o.outcome_id as outcome from scenario_version v join version_outcome o on o.scenario_version_id = v.previous_version_id where v.id = any($1)`,
+  )).map((k) => `${k.version} ${k.outcome}`));
   const now = Date.now();
 
   return new Map(list.map((c) => {
-    const changed = new Map<string, { id: number; event_id: number }>();
-    for (const m of c.modules) {
-      const latest = moduleVersions.get(m)?.findLast((v) => !spared.has(`${c.scenario_id} ${v.id}`));
-      if (latest) changed.set(m, latest as any);
-    }
-    const isCurrent = (e: Evidence, s: Statement) => {
-      const days = s.manual && e.kind !== 'source' ? daysBetweenChecks(s.recheck) : undefined;
-      if (days && now - e.at.getTime() > days * 86400000) return false;
-      if (e.kind === 'trace') return true;
-      return (e.module_id ? [e.module_id] : c.modules).every((m) => {
-        const latest = changed.get(m);
-        if (!latest) return true;
-        const seenOn = moduleVersions.get(m)!.find((v) => v.name === e.seen_on);
-        return seenOn ? seenOn.id >= latest.id : e.event_id > latest.event_id;
-      });
-    };
-    // Only the latest result counts for each statement, module, place, and kind of proof.
-    const latest = new Map<string, { e: Evidence; s: Statement }>();
-    for (const s of c.statements) {
-      for (const e of evidence.get(s.id) ?? []) latest.set(`${s.id} ${e.module_id} ${e.for_item} ${e.kind === 'source' ? 'source' : 'seen'}`, { e, s });
-    }
-    const all = [...latest.values()];
-    const areas = c.processes.flatMap((process) => {
-      const products = (serves.get(process) ?? []).map((l) => l.to_id as string);
-      return products.length ? products.map((product) => ({ process, product })) : [{ process, product: '' }];
-    });
-    const covered = (s: Statement, found: { e: Evidence; s: Statement }[]) => {
-      const mine = found.filter((f) => f.s === s).map((f) => f.e);
-      const product = onlyFor(c, s);
-      const own = product && areas.some((a) => a.product === product) ? areas.filter((a) => a.product === product) : areas;
-      return mine.length > 0 && own.every((a) => mine.some((e) => {
-        if (e.for_item) return e.for_item === a.process || e.for_item === a.product;
-        // What was read in the source is the same for all of them.
-        if (e.kind === 'source') return true;
-        const since = joined.get(`${c.scenario_id} ${a.process}`) ?? 0;
-        return since === first.get(c.scenario_id) || e.event_id >= since;
-      }));
-    };
-    const matching = all.filter((x) => x.e.result === 'matches');
-    const today = new Date().setHours(0, 0, 0, 0);
+    const all = c.statements.flatMap((s) => s.proofs.flatMap((p) => {
+      // The latest one counts for each proof, process, audience, and module.
+      const latest = new Map<string, Evidence>();
+      for (const e of evidence.get(p.id) ?? []) latest.set(`${e.process} ${e.audience_id} ${e.module_id}`, e);
+      return [...latest.values()].map((e) => ({ s, p, e }));
+    }));
+    const isCurrent = ({ p, e }: (typeof all)[number]) => !e.outdated_by && !(p.recheck_days && now - e.observed_at.getTime() > p.recheck_days * DAY);
     const judgeWith = (found: typeof all) => {
-      const seen = found.filter((x) => x.e.kind !== 'source');
-      const unseen = c.statements.filter((s) => !covered(s, seen));
-      const full = !unseen.length && c.modules.every((m) => seen.some((x) => x.e.module_id === m));
-      return { seen, unseen, level: (full ? 'full' : c.statements.every((s) => covered(s, found)) ? 'from_source' : 'none') as EvidenceLevel };
+      const unseen = c.statements.filter((s) => !s.proofs.length || s.proofs.some((p) => !found.some((x) => x.p.id === p.id)));
+      const not_seen_in = [
+        ...c.processes.filter((x) => !found.some((f) => f.e.process === x)), ...c.products.filter((x) => !found.some((f) => f.e.product === x)),
+        ...c.modules.filter((x) => !found.some((f) => f.e.module_id === x)),
+      ];
+      return { found, unseen, not_seen_in, full: !unseen.length && !not_seen_in.length };
     };
-    const current = judgeWith(matching.filter((x) => isCurrent(x.e, x.s)));
+    const matching = all.filter((x) => x.e.matches);
+    const current = judgeWith(matching.filter(isCurrent));
     const ever = judgeWith(matching);
-    const expected = current.unseen.filter((s) => s.expected_by && s.expected_by.getTime() >= today);
-    const overdue = current.unseen.filter((s) => s.expected_by && s.expected_by.getTime() < today);
-    const missing = current.unseen.filter((s) => !s.expected_by);
-    const differs = all.filter((x) => x.e.result === 'differs');
-    const outdated = current.level !== ever.level || current.unseen.length > ever.unseen.length;
+    const start = started.get(c.id);
+    const expected: Judgement['expected'] = [], overdue: Judgement['overdue'] = [], missing: Statement[] = [], without_proof: Statement[] = [];
+    for (const s of current.unseen) {
+      const open = s.proofs.filter((p) => !current.found.some((x) => x.p.id === p.id));
+      if (!s.proofs.length && kept.has(`${c.id} ${s.id}`)) without_proof.push(s);
+      else if (!open.length || open.some((p) => !p.due_days)) missing.push(s);
+      else {
+        const by = start === undefined ? undefined : new Date(start + Math.min(...open.map((p) => p.due_days!)) * DAY);
+        (by && by.getTime() < now ? overdue : expected).push({ ...s, by });
+      }
+    }
+    const differs = all.filter((x) => !x.e.matches && isCurrent(x));
+    const outdated = !current.full && (ever.full || current.unseen.length > ever.unseen.length || current.not_seen_in.length > ever.not_seen_in.length);
     return [c.id, {
-      level: differs.length ? 'contradicted' : outdated ? 'outdated' : current.level, outdated, missing, expected, overdue,
-      verified: new Set(missing.length + overdue.length ? [] : c.modules.filter((m) => current.seen.some((x) => x.e.module_id === m) && !differs.some((x) => !x.e.module_id || x.e.module_id === m))),
-      last: Math.max(0, ...all.filter((x) => x.e.kind !== 'source').map((x) => x.e.event_id)),
+      level: differs.length ? 'contradicted' : current.full ? 'full' : outdated ? 'outdated' : c.statements.every((s) => sources.has(s.id)) ? 'from_source' : 'none',
+      outdated, missing, expected, overdue, without_proof, not_seen_in: current.not_seen_in,
+      verified: new Set(missing.length + overdue.length ? [] : c.modules.filter((m) => current.found.some((x) => x.e.module_id === m) && !differs.some((x) => !x.e.module_id || x.e.module_id === m))),
+      drift: differs.some((x) => !x.e.conflicts_with),
+      conflicts: [...new Map(differs.filter((x) => x.e.conflicts_with).map((x) => [x.e.conflicts_with!, { with: x.e.conflicts_with!, why: x.e.observed || x.e.reference, id: x.e.id }])).values()],
+      last: Math.max(0, ...all.map((x) => x.e.event_id)),
     } satisfies Judgement];
   }));
 }
 
 export const evidenceLevels = async (tx: Tx, list: Content[]) => new Map([...await judge(tx, list)].map(([id, j]) => [id, j.level]));
 
-/** With `proposal_id`, it is about the scenario as this proposal would change it. */
-export type OpenQuestion = { id: number; about: string; proposal_id: string | null; body: string; asked_to: string | null; agent: string | null; acts_for: string };
+/** A question that has to be settled before its proposal is agreed. It is a finding, and the message that asks it. */
+export type OpenQuestion = { id: number; finding_id: number; scenario_id: string | null; proposal_id: string; body: string; asked_to: string[]; agent: string | null; acts_for: string };
 
-/** A conversation belongs to a proposal, or to its version of a scenario. It ends with the proposal, so only those of open ones count. */
-const live = "exists (select from proposal p where p.id = coalesce(m.proposal_id, m.about) and p.state in ('draft', 'open'))";
-
-export async function openQuestions(tx: Tx, about?: string[]): Promise<OpenQuestion[]> {
-  const sql = `select m.id, m.about, m.proposal_id, m.body, m.asked_to, e.agent, e.acts_for from message m join event e on e.id = m.event_id
-     where m.kind = 'question' and ${live} and not exists (select from question_closing c where c.question_id = m.id)`;
-  if (!about) return rows(tx, `${sql} order by m.id`);
-  return (await rowsOf<OpenQuestion>(tx, 'about', about, `${sql} and m.about = any($1)`)).sort((a, b) => a.id - b.id);
+export async function openQuestions(tx: Tx, proposals?: string[]): Promise<OpenQuestion[]> {
+  const sql = `select m.id, f.id as finding_id, f.scenario_id, f.proposal_id, m.text as body, e.agent, e.acts_for,
+       array(select person_id from message_recipient r where r.message_id = m.id) as asked_to
+     from finding f join message m on m.finding_id = f.id and m.kind = 'question' join event_by e on e.id = m.event_id join proposal p on p.id = f.proposal_id
+     where f.kind = 'question' and f.state = 'open' and (p.state = 'open' or p.state = 'draft' and sees(p.author_id))`;
+  if (!proposals) return rows(tx, `${sql} order by m.id`);
+  return (await rowsOf<OpenQuestion>(tx, 'proposal_id', proposals, `${sql} and f.proposal_id = any($1)`)).sort((a, b) => a.id - b.id);
 }
 
 export type Conversations = { all: number; open: number };
 /** With what it touches: one scenario, or everything that the proposal changes. */
-type Talk = Conversations & { about: string; proposal_id: string | null; touches: string[] };
+type Talk = Conversations & { scenario_id: string | null; proposal_id: string; touches: string[] };
 
-/** How many conversations there are about open proposals: one for each question, and one for all opinions together. Those about one version are apart. */
+/** The scenarios and contracts that a proposal changes. */
+const touched = `select coalesce(v.scenario_id, c.scenario_id, k.contract_id) from proposal_change c left join scenario_version v on v.id = c.scenario_version_id
+  left join contract_version k on k.id = c.contract_version_id where c.withdraws_proposal_id is null and c.proposal_id =`;
+
+/** How many conversations there are about open proposals: one for each question, and one for all opinions together. Those about one scenario are apart. */
 export const talkedAbout = (tx: Tx) => rows<Talk>(
   tx,
-  `select t.*, case when t.proposal_id is not null then array[t.about] else array(
-       select i.scenario_id from proposal_item i where i.proposal_id = t.about and i.dropped_event is null
-       union select c.contract_id from contract_change c where c.proposal_id = t.about) end as touches
-   from (select m.about, m.proposal_id, count(*) filter (where m.kind = 'question') + max(case when m.kind = 'opinion' then 1 else 0 end) as "all",
-       count(*) filter (where m.kind = 'question' and c.question_id is null) as open
-     from message m left join question_closing c on c.question_id = m.id where ${live} group by 1, 2) t`,
+  `select t.*, case when t.scenario_id is not null then array[t.scenario_id] else array(${touched} t.proposal_id) end as touches
+   from (select coalesce(f.scenario_id, m.scenario_id) as scenario_id, m.proposal_id, count(*) filter (where m.kind = 'question') + max(case when m.kind = 'opinion' then 1 else 0 end) as "all",
+       count(*) filter (where m.kind = 'question' and f.state = 'open') as open
+     from message m join proposal p on p.id = m.proposal_id left join finding f on f.id = m.finding_id
+     where p.state = 'open' or p.state = 'draft' and sees(p.author_id) group by 1, 2) t`,
 );
 
-/** A proposal has those about its versions too. A scenario has those about every open change to it. */
-const belongs = (x: { id: string }, t: Talk) => t.about === x.id || t.proposal_id === x.id || t.touches.includes(x.id);
+/** A proposal has those about its scenarios too. A scenario has those about every open change to it. */
+const belongs = (x: { id: string }, t: Talk) => t.proposal_id === x.id || t.touches.includes(x.id);
 
 /** Adds the conversations to the lines of a list, where there are any. */
 export async function withTalk<T extends { id: string }>(tx: Tx, list: T[], has: (x: T, t: Talk) => boolean = belongs, known?: Talk[]): Promise<(T & { conversations?: Conversations })[]> {
@@ -257,22 +282,27 @@ export async function withTalk<T extends { id: string }>(tx: Tx, list: T[], has:
   });
 }
 
-/** What was said about a proposal and its versions, or about a scenario when the version that counts now was proposed. Also after the proposal is closed. */
+/** What was said about a proposal and its scenarios, or about a scenario in the proposal that made the version that counts now. Also after the proposal is closed. */
 export async function messagesAbout(tx: Tx, graph: Graph, about: string) {
   const list = await rows(
     tx,
-    `select m.id, m.about, m.proposal_id, m.kind, m.body, m.reply_to, m.asked_to, e.agent, e.acts_for, e.at, c.how as closed, c.note, x.acts_for as closed_by, x.at as closed_at, ${live} as live
-     from message m join event e on e.id = m.event_id left join question_closing c on c.question_id = m.id left join event x on x.id = c.event_id
-     where m.proposal_id = $1 or (m.about = $1 and (m.proposal_id is null or m.proposal_id = (select n.proposal_id from scenario_now n where n.scenario_id = $1))) order by m.id`,
+    `select m.id, coalesce(f.scenario_id, m.scenario_id) as scenario_id, m.proposal_id, m.kind, m.text, m.replies_to_id, e.agent, e.acts_for, m.sent_at, p.state as proposal_state,
+       array(select person_id from message_recipient r where r.message_id = m.id) as asked_to,
+       f.kind as finding, f.state, f.dismissed_reason, x.acts_for as closed_by, x.at as closed_at, exists (select from message a where a.replies_to_id = m.id) as answered
+     from message m join event_by e on e.id = m.event_id join proposal p on p.id = m.proposal_id left join finding f on f.id = m.finding_id left join event_by x on x.id = f.settled_event_id
+     where m.proposal_id = $1 or (coalesce(f.scenario_id, m.scenario_id) = $1 and m.proposal_id = (select n.proposal_id from scenario_now n where n.scenario_id = $1)) order by m.id`,
     [about],
   );
   return list.map((m) => ({
-    id: m.id, kind: m.kind, text: m.body, reply_to: m.reply_to ?? undefined, by: who(graph, m), at: m.at,
-    ...(m.proposal_id && { scenario: graph.brief(m.about), proposal: graph.brief(m.proposal_id) }),
+    id: m.id, kind: m.kind, text: m.text, reply_to: m.replies_to_id ?? undefined, by: who(graph, m), at: m.sent_at,
+    ...(m.scenario_id && { scenario: graph.brief(m.scenario_id), proposal: graph.brief(m.proposal_id) }),
     ...(m.acts_for && { person: graph.brief(m.acts_for) }), ...(m.agent && { agent: m.agent }),
-    ...(m.asked_to && { asked_to: graph.brief(m.asked_to) }),
-    ...(m.kind === 'question' && { state: m.closed ?? (m.live ? 'open' : 'left_open'), note: m.note || undefined }),
-    ...(m.closed_by && { closed_by: graph.brief(m.closed_by), closed_at: m.closed_at }),
+    ...(m.asked_to.length && { asked_to: { id: m.asked_to[0], name: m.asked_to.map((p: string) => graph.brief(p).name).join(', ') } }),
+    ...(m.kind === 'question' && (m.finding === 'question' ? {
+      holds_up_the_proposal: m.state === 'open',
+      state: m.state !== 'open' ? m.state : ['draft', 'open'].includes(m.proposal_state) ? 'open' : 'left_open', note: m.dismissed_reason || undefined,
+    } : { state: m.answered ? 'answered' : 'asked' })),
+    ...(m.kind === 'question' && m.closed_by && { closed_by: graph.brief(m.closed_by), closed_at: m.closed_at }),
   }));
 }
 
@@ -283,11 +313,19 @@ export function who(graph: Graph, event: { agent: string | null; acts_for: strin
   return event.agent ? `${event.agent} (agent) for ${name}` : name;
 }
 
-/** Products that these scenarios are about, through their processes or by name. */
-export const productsOf = (graph: Graph, list: Content[]) =>
-  unique(list.flatMap((c) => [...c.processes.flatMap((p) => graph.from(p, 'serves')), ...c.statements.flatMap((s) => s.product_id ?? [])])).map((id) => graph.brief(id));
+/** Products that these scenarios are about. */
+export const productsOf = (graph: Graph, list: Content[]) => unique(list.flatMap((c) => c.products)).map((id) => graph.brief(id));
 
-export function showContent(graph: Graph, c: Content, evidence?: Evidence[]) {
+/** The products a scenario is about, if its processes serve others as well. */
+export const onlyAbout = (graph: Graph, c: Content): string[] => (c.processes.some((p) => graph.from(p, 'serves').some((x) => !c.applies.some((a) => a.process === p && a.product === x))) ? c.products : []);
+
+const inDays = (days: number) => {
+  const [unit, n] = Object.entries(units).toReversed().map(([u, d]) => [u, days / d] as const).find(([, x]) => Number.isInteger(x))!;
+  return n === 1 ? `1 ${unit}` : `${n} ${unit}s`;
+};
+
+export function showContent(graph: Graph, c: Content, found?: { evidence: Evidence[]; sources: Source[] }) {
+  const about = onlyAbout(graph, c);
   return {
     title: c.title,
     situation: c.situation,
@@ -297,21 +335,26 @@ export function showContent(graph: Graph, c: Content, evidence?: Evidence[]) {
       ...(s.key !== 'outcome' && { when: s.condition }),
       then: s.result,
       ...(s.branch && { place: { at_step: s.branch.at_step, goes: s.branch.goes, back_to: s.branch.back_to ?? undefined } }),
-      ...(s.product_id && { only_for: graph.brief(s.product_id) }),
-      proof: s.proof || undefined,
+      ...(s.only_for.length && { only_for: s.only_for.map((p) => graph.brief(p)) }),
+      ...(s.proofs.length && { proofs: s.proofs.map((p) => ({
+        what: p.what, how: p.how, ...(p.recheck_days && { recheck_every: inDays(p.recheck_days) }), ...(p.due_days && { due_after_start: inDays(p.due_days) }),
+      })) }),
       ...(s.wrong.length && { looks_wrong: s.wrong.map((m) => ({ mark: m.id, why: m.why, by: who(graph, m) })) }),
-      ...(s.manual && { manual: true, recheck: s.recheck || undefined }),
-      ...(s.expected_by && { evidence_expected_by: s.expected_by.toLocaleDateString('sv') }),
-      ...(evidence && {
-        evidence: evidence.filter((e) => e.statement_id === s.id).map((e) => ({
-          kind: e.kind, result: e.result, reference: e.reference, observed: e.observed || undefined, seen_on: e.seen_on,
-          ...(e.for_item && { seen_in: graph.brief(e.for_item) }),
-          module: e.module_id ? graph.brief(e.module_id) : undefined, by: who(graph, e), at: e.at,
+      ...(found && {
+        sources: found.sources.filter((x) => x.statement_id === s.id).map((x) => ({
+          reference: x.reference, observed: x.observed || undefined, seen_on: x.seen_on || undefined, outdated_by: x.outdated_by ?? undefined, module: x.module_id ? graph.brief(x.module_id) : undefined, by: who(graph, x), at: x.at,
+        })),
+        evidence: found.evidence.filter((e) => e.statement_id === s.id).map((e) => ({
+          ...(s.proofs.length > 1 && { proof: s.proofs.findIndex((p) => p.id === e.proof_id) + 1 }),
+          result: e.matches ? 'matches' : 'differs', reference: e.reference, observed: e.observed || undefined, seen_on: e.version ?? undefined, outdated_by: e.outdated_by ?? undefined,
+          seen_in: { process: graph.brief(e.process), audience: graph.brief(e.audience_id) }, ...(e.conflicts_with && { conflicts_with: graph.brief(e.conflicts_with) }),
+          module: e.module_id ? graph.brief(e.module_id) : undefined, by: who(graph, e), at: e.observed_at,
         })),
       }),
     })),
     processes: c.processes.map((id) => graph.brief(id)),
-    ...(c.statements.some((s) => s.product_id) && { products: productsOf(graph, [c]) }),
+    products: productsOf(graph, [c]),
+    ...(about.length && { only_for: about.map((id) => graph.brief(id)) }),
     modules: c.modules.map((id) => graph.brief(id)),
     teams: c.teams.map((id) => graph.brief(id)),
     refers_to: c.refers_to.map((id) => graph.brief(id)),
@@ -320,11 +363,12 @@ export function showContent(graph: Graph, c: Content, evidence?: Evidence[]) {
 }
 
 export async function showWithEvidence(tx: Tx, graph: Graph, c: Content) {
-  const evidence = await evidenceFor(tx, c.statements.map((s) => s.id));
-  const checked = await rows(tx, 'select looked_for, finding from version_check where version_id = $1', [c.id]);
+  const ids = c.statements.map((s) => s.id);
+  const found = { evidence: await evidenceFor(tx, ids), sources: await sourcesFor(tx, ids) };
+  const checked = await rows(tx, 'select looked_for, found from version_check where scenario_version_id = $1', [c.id]);
   return {
-    ...showContent(graph, c, evidence), evidence_level: (await judge(tx, [c])).get(c.id)!.level,
-    ...(checked.length && { checked: Object.fromEntries(checked.map((k) => [k.looked_for, k.finding])) }),
+    behavior: c.behavior, ...showContent(graph, c, found), evidence_level: (await judge(tx, [c])).get(c.id)!.level,
+    ...(checked.length && { checked: Object.fromEntries(checked.map((k) => [k.looked_for, k.found])) }),
   };
 }
 
@@ -335,52 +379,64 @@ export async function readScenario(tx: Tx, ref: string) {
   const now = (await contents(tx, 'select * from scenario_now where scenario_id = $1', [id]))[0];
   if (!now) throw new LoomError(`${id} has no content yet.`);
   const agreed = versions.filter((v) => v.number !== null);
+  // An agreed proposal is the decision.
   const decisions = await rows(
     tx,
-    `select d.id, d.proposal_id, d.choice, d.why, d.alternatives, d.revisit, dv.number, e.at
-     from decision d join decision_version dv on dv.decision_id = d.id join version v on v.id = dv.version_id
-     join event e on e.id = d.event_id where v.scenario_id = $1 order by dv.number`,
+    // A new scenario also joins its processes. That is part of adding it.
+    `select * from (select distinct on (p.id) p.id, p.title as name, p.rationale as why, coalesce(p.rejected_alternatives, '') as alternatives, p.agreed_at as at, c.kind as action, v.number, c.id as change
+     from proposal_change c join proposal p on p.id = c.proposal_id left join scenario_version v on v.id = c.scenario_version_id
+     where coalesce(v.scenario_id, c.scenario_id) = $1 and p.agreed_at is not null and p.state in ('agreed', 'withdrawn') order by p.id, v.number, c.id) x order by at, change`,
     [id],
   );
   const open = await rows(
     tx,
-    `select p.id, i.action from proposal p join proposal_item i on i.proposal_id = p.id
-     where i.scenario_id = $1 and i.dropped_event is null and p.state in ('draft', 'open')`,
+    `select p.id, min(c.kind) as action from proposal p join proposal_change c on c.proposal_id = p.id left join scenario_version v on v.id = c.scenario_version_id
+     where coalesce(v.scenario_id, c.scenario_id) = $1 and (p.state = 'open' or p.state = 'draft' and sees(p.author_id)) group by p.id, p.event_id order by p.event_id`,
     [id],
   );
   const referring = (await currentContents(tx, await scenariosLinkedTo(tx, [id], ['refers_to']))).filter((c) => c.refers_to.includes(id));
   const before = (await currentContents(tx, (await rows<{ scenario_id: string }>(
-    tx, 'select distinct v.scenario_id from version_next n join version v on v.id = n.version_id where n.scenario_id = $1', [id],
+    tx, 'select distinct v.scenario_id from version_next n join scenario_version v on v.id = n.scenario_version_id where n.scenario_id = $1', [id],
   )).map((r) => r.scenario_id))).flatMap((c) => c.next.filter((n) => n.scenario_id === id).map((n) => ({ ...graph.brief(c.scenario_id), when: n.condition || undefined })));
   return {
     id,
     state: now.state,
     version: now.number,
     ...(await showWithEvidence(tx, graph, now)),
-    delivery: await deliveryOf(tx, graph, versions.filter((v) => ['agreed', 'overtaken', 'switched_off'].includes(v.state))),
+    delivery: await deliveryOf(tx, graph, versions.filter((v) => ['agreed', 'partly_in_effect', 'switched_off'].includes(v.state))),
     conflicts: (await activeConflicts(tx, graph, [id])).map(({ people, ...c }) => c),
     not_affected_without_evidence: (await unprovenAnswers(tx, [id])).map((a) => ({ change: graph.brief(a.proposal_id), reason: a.reason })),
-    tickets: await rows(tx, 'select t.id, t.title, t.url, t.state from ticket t join ticket_reference r on r.ticket_id = t.id where r.item_id = $1 order by t.id', [id]),
+    tickets: await ticketsOf(tx, `r.scenario_id = $1 or r.proposal_change_id in (
+      select c.id from proposal_change c left join scenario_version v on v.id = c.scenario_version_id where coalesce(v.scenario_id, c.scenario_id) = $1)`, id),
     ...(before.length && { comes_after: before }),
     referred_to_by: referring.map((c) => graph.brief(c.scenario_id)),
-    open_proposals: await withTalk(tx, open.map((p) => ({ ...graph.brief(p.id), action: p.action })), (p, t) => t.about === p.id || (t.about === id && t.proposal_id === p.id)),
+    open_proposals: await withTalk(tx, open.map((p) => ({ ...graph.brief(p.id), action: p.action })), (p, t) => t.proposal_id === p.id && (!t.scenario_id || t.scenario_id === id)),
     history: await each(agreed.filter((v) => v.id !== now.id), async (v) => (
       { version: v.number, state: v.state, ...(await showWithEvidence(tx, graph, v)) }
     )),
-    decisions,
+    decisions: decisions.map(({ change, ...d }) => d),
     messages: await messagesAbout(tx, graph, id),
   };
 }
 
+export const ticketsOf = (tx: Tx, where: string, id: string) => rows<{ id: string; title: string; url: string; state: string }>(
+  tx, `select distinct t.tracker_reference as id, t.title, t.url, case when t.is_closed then 'closed' else 'open' end as state
+       from ticket t join ticket_reference r on r.ticket_id = t.id where ${where} order by 1`, [id],
+);
+
 export type ScenarioRow = {
   id: string; title: string; state: string; version: number | null; processes: Brief[]; modules: Brief[];
   evidence_level: EvidenceLevel; open_questions: number; looks_wrong?: { statement: string; why: string }[]; conversations?: Conversations;
+  /** The products it is about, if its processes serve others as well. */
+  only_for?: Brief[];
   /** The open proposal that this version belongs to, if it does not count yet. */
-  only_for?: Brief; proposal?: Brief;
+  proposal?: Brief;
 };
 
 export type ScenarioFilter = {
-  words?: string; process?: string; product?: string; module?: string; team?: string; concerns?: string; state?: string; looks_wrong?: boolean; skip?: number; limit?: number;
+  words?: string; process?: string; product?: string; module?: string; team?: string; domain?: string; system?: string; audience?: string; concerns?: string; state?: string; looks_wrong?: boolean; skip?: number; limit?: number;
+  /** Only those of the process itself, without the processes inside it. */
+  own?: boolean;
 };
 
 /** One line for each scenario, as it counts now. With the state "proposed", one for each version in an open proposal, also of scenarios that are in effect. */
@@ -394,20 +450,27 @@ export async function findScenarios(tx: Tx, filter: ScenarioFilter): Promise<Pag
   let order = 'length(n.scenario_id), n.scenario_id, n.id';
   if (filter.process) {
     const process = graph.find(filter.process, 'process').id;
-    linked([process]);
+    const parts = filter.own ? [process] : graph.withParts(process);
+    linked(parts);
     // With words, the best match comes first instead.
-    if (!filter.words) order = `(select position from version_link l where l.version_id = n.id and l.kind = 'process' and l.item_id = ${value(process)}), ${order}`;
+    if (!filter.words) order = `(select min(array[array_position(${value(parts)}::text[], l.item_id), l.position]) from version_link l where l.version_id = n.id and l.kind = 'process' and l.item_id = any(${value(parts)})), ${order}`;
   }
-  if (filter.product) linked(graph.to(graph.find(filter.product, 'product').id, 'serves'));
+  const about = (products: string[]) => where.push(`exists (select from version_product x where x.version_id = n.id and x.product_id = any(${value(products)}))`);
+  if (filter.product) about([graph.find(filter.product, 'product').id]);
+  if (filter.domain) about(graph.withParts(graph.find(filter.domain, 'domain').id));
+  if (filter.system) linked(graph.from(graph.find(filter.system, 'system').id, 'consists_of'));
+  // Everyone in the product gets what is on for everyone.
+  if (filter.audience) where.push(`exists (select from in_effect i join audience a on a.id = i.audience_id join audience mine on mine.product_id = a.product_id
+    where i.scenario_version_id = n.id and i.ended_at is null and mine.id = ${value(graph.find(filter.audience, 'audience').id)} and (a.id = mine.id or a.is_everyone))`);
   if (filter.module) linked([graph.find(filter.module, 'module').id]);
-  if (filter.team) linked(graph.concerns(graph.find(filter.team, 'team').id));
+  if (filter.team) linked(unique(graph.withParts(graph.find(filter.team, 'team').id).flatMap((t) => graph.concerns(t))));
   if (filter.concerns) linked(graph.concerns(graph.find(filter.concerns, 'person', 'team').id));
   if (filter.looks_wrong) where.push('exists (select from version_wrong w where w.version_id = n.id)');
   const proposed = filter.state === 'proposed';
   let from = `${proposed ? 'version_now' : 'scenario_now'} n`;
   if (filter.words) {
     // Any of the words is enough; scenarios that contain more of them come first.
-    from += ` join version_search t on t.version_id = n.id
+    from += ` join version_search t on t.scenario_version_id = n.id
       cross join (select replace(plainto_tsquery('english', ${value(filter.words)})::text, '&', '|')::tsquery as q) query`;
     const ids = idsIn(filter.words);
     if (ids.length) {
@@ -430,27 +493,28 @@ export async function findScenarios(tx: Tx, filter: ScenarioFilter): Promise<Pag
   const content = new Map(read.map((c) => [c.id, c]));
   const list = page.map((p) => content.get(p.id)!);
   const levels = await evidenceLevels(tx, list);
-  const questions = await openQuestions(tx, page.map((p) => p.scenario_id));
+  const questions = await openQuestions(tx, unique(list.map((c) => c.proposal_id)));
   return {
     total: page[0]?.total ?? 0,
     found: await withTalk(tx, list.map((c) => ({
       id: c.scenario_id, title: c.title, state: c.state, version: c.number,
       processes: c.processes.map((p) => graph.brief(p)), modules: c.modules.map((m) => graph.brief(m)),
-      evidence_level: levels.get(c.id)!, open_questions: questions.filter((q) => q.about === c.scenario_id && q.proposal_id === c.proposal_id).length,
+      evidence_level: levels.get(c.id)!, open_questions: questions.filter((q) => q.scenario_id === c.scenario_id && q.proposal_id === c.proposal_id).length,
       ...(c.statements.some((s) => s.wrong.length) && {
         looks_wrong: c.statements.flatMap((s) => s.wrong.map((m) => ({ statement: s.key, why: m.why }))),
       }),
-      ...(c.statements[0]?.product_id && { only_for: graph.brief(c.statements[0].product_id) }),
+      ...(onlyAbout(graph, c).length && { only_for: onlyAbout(graph, c).map((p) => graph.brief(p)) }),
       ...(c.state === 'proposed' && { proposal: graph.brief(c.proposal_id) }),
-    })), proposed ? (s, t) => t.about === s.id && t.proposal_id === s.proposal?.id : undefined),
+    })), proposed ? (s, t) => t.scenario_id === s.id && t.proposal_id === s.proposal?.id : undefined),
   };
 }
 
 /** The processes and modules in an item. Their scenarios are its scenarios. */
 function partsIn(graph: Graph, { id, kind }: Item): string[] {
   switch (kind) {
-    case 'process': case 'module': return [id];
-    case 'product': return graph.to(id, 'serves');
+    case 'module': return [id];
+    case 'process': return graph.withParts(id);
+    case 'product': return unique(graph.to(id, 'serves').flatMap((p) => graph.withParts(p)));
     case 'system': return graph.from(id, 'consists_of');
     case 'domain': return unique(graph.from(id, 'parent_of').flatMap((i) => partsIn(graph, graph.item(i))));
     default: return [];
@@ -469,7 +533,7 @@ export async function withTalkInside<T extends { id: string }>(tx: Tx, graph: Gr
     const parts = new Set(partsIn(graph, graph.item(id)));
     return [id, new Set([id, ...[...parts].flatMap((p) => graph.from(p, 'exposes')), ...linked.filter((l) => parts.has(l.item_id)).map((l) => l.scenario_id)])];
   }));
-  return withTalk(tx, list, (x, t) => t.about === x.id || t.proposal_id === x.id || t.touches.some((i) => inside.get(x.id)!.has(i)), talks);
+  return withTalk(tx, list, (x, t) => t.proposal_id === x.id || t.touches.some((i) => inside.get(x.id)!.has(i)), talks);
 }
 
 export type Coverage = { approved: number; waiting_for_approval: number; not_covered: number; looks_wrong: number };
@@ -487,7 +551,7 @@ export async function coverageOf(tx: Tx, graph: Graph, items: Item[]) {
   );
   const byPart = Map.groupBy(linked, (l) => l.item_id);
   const gaps = await rows<{ item_id: string; n: number }>(
-    tx, 'select item_id, count(*) as n from uncovered_part where item_id = any($1) group by 1', [unique([...parts.entries()].flat(2))],
+    tx, 'select coalesce(business_process_id, module_id) as item_id, count(*) as n from uncovered_part where coalesce(business_process_id, module_id) = any($1) group by 1', [unique([...parts.entries()].flat(2))],
   );
   for (const [id, own] of parts) {
     const mine = [...new Map(own.flatMap((p) => byPart.get(p) ?? []).map((l) => [l.scenario_id, l])).values()];
@@ -500,36 +564,37 @@ export async function coverageOf(tx: Tx, graph: Graph, items: Item[]) {
   return result;
 }
 
-export async function markAsWrong(tx: Tx, event: number, content: Content, key: string, why: string) {
-  const statement = content.statements.find((s) => s.key.toLowerCase() === key.toLowerCase());
-  if (!statement) {
-    throw new LoomError(`${content.scenario_id} has no statement "${key}". It has: ${content.statements.map((s) => s.key).join(', ')}.`);
-  }
-  // A revision repeats its marks. One is enough, and one that a person has closed does not come back with the same words. One that its author took back does.
+export async function markAsWrong(tx: Tx, content: Content, key: string, why: string) {
+  const statement = statementOf(content, key);
+  // A revision repeats its marks. One is enough, and one that a person has closed does not come back with the same words.
   const known = await row(
     tx,
-    `select m.id from looks_wrong m join statement s on s.id = m.statement_id
-     where m.scenario_id = $1 and s.condition = $2 and s.result = $3 and m.why = $4
-       and not exists (select from looks_wrong_closing c join event e on e.id = c.event_id where c.mark_id = m.id and e.agent is not null)`,
+    `select d.id from outcome_doubt d join outcome s on s.id = d.outcome_id
+     where s.situation is not distinct from nullif($2, '') and s.expected_outcome = $3 and d.why = $4
+       and exists (select from version_outcome o join scenario_version v on v.id = o.scenario_version_id where o.outcome_id = d.outcome_id and v.scenario_id = $1)`,
     [content.scenario_id, statement.condition, statement.result, why],
   );
-  if (!known) {
-    await tx.query('insert into looks_wrong (scenario_id, statement_id, why, event_id) values ($1, $2, $3, $4)', [content.scenario_id, statement.id, why, event]);
-  }
+  if (!known) await tx.query('insert into outcome_doubt (outcome_id, why) values ($1, $2)', [statement.id, why]);
+}
+
+export function statementOf(content: Content, key: string): Statement {
+  const statement = content.statements.find((s) => s.key.toLowerCase() === key.toLowerCase());
+  if (!statement) throw new LoomError(`${content.scenario_id} has no statement "${key}". It has: ${content.statements.map((s) => s.key).join(', ')}.`);
+  return statement;
 }
 
 /** The version proposed there, or the one that counts now. */
 export async function contentOf(tx: Tx, graph: Graph, scenario: string, proposal?: string) {
   const { id } = graph.find(scenario, 'scenario');
   const [content] = proposal
-    ? await contents(tx, 'select * from version_now where scenario_id = $1 and proposal_id = $2 order by id desc limit 1', [id, graph.find(proposal, 'proposal').id])
+    ? await contents(tx, 'select * from version_now where scenario_id = $1 and proposal_id = $2', [id, graph.find(proposal, 'proposal').id])
     : await contents(tx, 'select * from scenario_now where scenario_id = $1', [id]);
   if (!content) throw new LoomError(`${id} has no version there.`);
   return content;
 }
 
 /** An author can reword or take back a mark as long as nobody has agreed to the statement. After that, only a person decides. */
-export async function takeBackMarks(tx: Tx, event: number, actor: Actor, content: Content, statement: Statement, keep: string) {
+export async function takeBackMarks(tx: Tx, actor: Actor, content: Content, statement: Statement, keep: string) {
   const agreed = (await versionsOf(tx, content.scenario_id)).filter((v) => v.number !== null)
     .some((v) => v.statements.some((s) => s.condition === statement.condition && s.result === statement.result));
   const old = statement.wrong.filter((m) => m.why !== keep);
@@ -537,108 +602,115 @@ export async function takeBackMarks(tx: Tx, event: number, actor: Actor, content
   if (!keep && others.length) {
     throw new LoomError(`The mark on "${statement.key}" stays: ${agreed ? 'the statement was agreed with it' : 'someone else made it'}. A person can say that it is meant to be so.`);
   }
-  for (const m of old.filter((o) => !others.includes(o))) {
-    await tx.query('insert into looks_wrong_closing values ($1, $2, $3)', [m.id, keep ? 'Reworded by its author' : 'Taken back by its author', event]);
-  }
+  for (const m of old.filter((o) => !others.includes(o))) await deleteDraft(tx, 'delete from outcome_doubt where id = $1', [m.id]);
 }
 
-export async function closeMark(tx: Tx, event: number, actor: Actor, input: { mark: number; note: string }) {
+export async function closeMark(tx: Tx, _event: number, actor: Actor, input: { mark: number; note: string }) {
   refusedForAgents(actor, 'decide that something only looks wrong');
-  const open = await row(tx, 'select id from looks_wrong m where id = $1 and not exists (select from looks_wrong_closing c where c.mark_id = m.id)', [input.mark]);
-  if (!open) throw new LoomError(`There is no open mark ${input.mark}.`);
-  await tx.query('insert into looks_wrong_closing values ($1, $2, $3)', [input.mark, input.note, event]);
+  const { rowCount } = await tx.query('update outcome_doubt set closed_by_id = $2, closed_reason = $3 where id = $1 and closed_by_id is null', [input.mark, actor.actsFor, input.note]);
+  if (!rowCount) throw new LoomError(`There is no open mark ${input.mark}.`);
   return { mark: input.mark, closed: true };
 }
 
-export type EvidenceInput = {
-  statement: string; module?: string; kind: 'source' | 'test' | 'run' | 'trace'; reference: string;
-  result: 'matches' | 'differs' | 'cannot_tell'; observed?: string; seen_on: string; seen_in?: string;
-  /** Taken over from before. It keeps who found it and when. */
-  found_by?: number;
-};
+export type SourceInput = { statement: string; module?: string; reference: string; observed?: string; seen_on?: string };
 
-/** With `again`, someone looked a second time, so a note of their own counts even if the link is known. */
-export async function addEvidence(tx: Tx, event: number, graph: Graph, content: Content, list: EvidenceInput[], again = false) {
+/** What was read is a version of a module that Loom knows. Anything else keeps the name of its version as text. */
+export async function addSources(tx: Tx, graph: Graph, content: Content, list: SourceInput[]) {
   for (const e of list) {
-    const statement = content.statements.find((s) => s.key.toLowerCase() === e.statement.toLowerCase());
-    if (!statement) {
-      throw new LoomError(`${content.scenario_id} has no statement "${e.statement}". It has: ${content.statements.map((s) => s.key).join(', ')}.`);
-    }
+    const statement = statementOf(content, e.statement);
     const module = e.module ? graph.find(e.module, 'module').id : content.modules.length === 1 ? content.modules[0] : null;
-    if (module && !content.modules.includes(module)) {
-      throw new LoomError(`${content.scenario_id} is not delivered by ${module}. Add the module to the scenario first.`);
-    }
-    if (!module && e.kind !== 'source' && !statement.manual && content.modules.length) {
-      throw new LoomError(`Say which module the evidence for "${e.statement}" comes from.`);
-    }
-    const seenIn = e.seen_in ? graph.find(e.seen_in, 'process', 'product').id : null;
+    const version = module && e.seen_on ? (await row<{ id: number }>(tx, 'select id from module_version where module_id = $1 and name = $2', [module, e.seen_on]))?.id : undefined;
+    const other = version ? '' : e.seen_on ?? '';
     // A revision repeats its sources; the same one is stored once.
     const known = await row(
-      tx,
-      `select id from evidence where statement_id = $1 and kind = 'source' and $2 = 'source' and reference = $3
-       and result = $4 and seen_on = $5 and for_item is not distinct from $6 and ($7 = '' or observed = $7)`,
-      [statement.id, e.kind, e.reference, e.result, e.seen_on, seenIn, again ? e.observed ?? '' : ''],
+      tx, 'select id from outcome_source where outcome_id = $1 and where_read = $2 and module_version_id is not distinct from $3 and other_version = $4', [statement.id, e.reference, version ?? null, other],
     );
-    if (known) continue;
-    await tx.query(
-      `insert into evidence (statement_id, module_id, kind, reference, result, observed, seen_on, event_id, for_item)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [statement.id, module, e.kind, e.reference, e.result, e.observed ?? '', e.seen_on, e.found_by ?? event, seenIn],
+    if (!known) {
+      await tx.query('insert into outcome_source (outcome_id, where_read, module_version_id, other_module_id, other_version, note) values ($1, $2, $3, $4, $5, $6)',
+        [statement.id, e.reference, version ?? null, version ? null : module ?? null, other, e.observed ?? '']);
+    }
+  }
+}
+
+export type EvidenceInput = {
+  statement: string; proof?: number; module?: string; seen_on?: string; result: 'matches' | 'differs'; reference: string; observed?: string;
+  processes?: string[]; products?: string[]; audience?: string; conflicts_with?: string;
+};
+
+/** What was seen in the running software or the work. It is recorded for each process and product it was seen in. */
+export async function recordEvidence(tx: Tx, event: number, input: { scenario: string; proposal?: string; evidence: EvidenceInput[] }) {
+  const graph = await Graph.load(tx);
+  const content = await contentOf(tx, graph, input.scenario, input.proposal);
+  const id = content.scenario_id;
+  const names = (list: string[]) => list.map((x) => `${x} "${graph.brief(x).name}"`).join(', ');
+  for (const e of input.evidence) {
+    const statement = statementOf(content, e.statement);
+    if (!statement.proofs.length) throw new LoomError(`"${statement.key}" of ${id} does not say yet what would prove it. Propose to add that with revise_statements first.`);
+    if (statement.proofs.length > 1 && !e.proof) throw new LoomError(`"${statement.key}" has ${statement.proofs.length} proofs. Say in "proof" which one this is: ${statement.proofs.map((p, i) => `${i + 1}: ${p.what}`).join('; ')}.`);
+    const proof = statement.proofs[(e.proof ?? 1) - 1];
+    if (!proof) throw new LoomError(`"${statement.key}" has no proof ${e.proof}.`);
+
+    const module = e.module ? graph.find(e.module, 'module').id : proof.recheck_days ? null : content.modules.length === 1 ? content.modules[0]! : undefined;
+    if (module === undefined) throw new LoomError(`Say which module the evidence for "${e.statement}" comes from: ${names(content.modules)}.`);
+    if (module && !content.modules.includes(module)) throw new LoomError(`${id} is not delivered by ${module}. Propose to move it first.`);
+    if (module && !e.seen_on) throw new LoomError('Say in "seen_on" which version of the module this was seen in.');
+    const version = module && await row<{ id: number; next: number | null }>(
+      tx, 'select id, (select min(id) from module_version n where n.module_id = m.module_id and n.id > m.id) as next from module_version m where module_id = $1 and name = $2', [module, e.seen_on],
     );
+    if (module && !version) throw new LoomError(`${graph.fullName(module)} has no version ${e.seen_on} in Loom. Record it with record_module_version first.`);
+
+    const audience = e.audience && e.audience.toLowerCase() !== 'everyone' ? graph.find(e.audience, 'audience').id : undefined;
+    const its = audience && (await row<{ product_id: string }>(tx, 'select product_id from audience where id = $1', [audience]))!.product_id;
+    const processes = e.processes?.map((p) => graph.find(p, 'process').id) ?? content.processes;
+    const products = its ? [its] : e.products?.map((p) => graph.find(p, 'product').id) ?? content.products;
+    if (!e.processes && processes.length > 1) throw new LoomError(`${id} belongs to several processes. Say in "processes" in which of them this was seen: ${names(processes)}.`);
+    if (!its && !e.products && products.length > 1) throw new LoomError(`${id} applies to several products. Say in "products" for which of them this was seen: ${names(products)}.`);
+    const places = content.applies.filter((a) => processes.includes(a.process) && products.includes(a.product));
+    if (!places.length) throw new LoomError(`${id} does not apply to ${names(products)} in ${names(processes)}.`);
+    if (e.result === 'differs' && !e.observed) throw new LoomError('Say in "observed" what happened instead.');
+    const other = e.conflicts_with && graph.find(e.conflicts_with, 'scenario').id;
+    if (other && e.result === 'matches') throw new LoomError('Only what differs can be in conflict with another scenario.');
+    if (other === id) throw new LoomError('A conflict is between two scenarios.');
+    for (const { process, product } of places) {
+      await tx.query(
+        `insert into evidence (proof_id, business_process_id, audience_id, module_version_id, matches, where_observed, observed, outdated_by_id, conflicts_with_scenario_id)
+         values ($1, $2, coalesce($3, (select id from audience where product_id = $4 and is_everyone)), $5, $6, $7, $8, $9, $10)`,
+        [proof.id, process, audience ?? null, product, version ? version.id : null, e.result === 'matches', e.reference, e.observed ?? '', version ? version.next : null, other || null],
+      );
+    }
+    if (!other || !counting.includes(content.state)) continue;
+    const [against] = await currentContents(tx, [other]);
+    await notify(tx, event, unique([...peopleBehind(graph, content), ...(against ? peopleBehind(graph, against) : [])]), id, `It is in conflict with ${other} "${graph.brief(other).name}": ${e.observed || e.reference}`);
   }
-  if (!list.some((e) => e.result === 'differs') || !['agreed', 'in_effect', 'overtaken'].includes(content.state)) return;
-  // A scenario that was said not to be affected by a change, and now is not true any more: the two contradict each other.
-  const answers = (await unprovenAnswers(tx, [content.scenario_id])).filter((a) => a.built);
-  const changed = (await contents(tx, "select * from version_now where proposal_id = any($1) and state in ('agreed', 'in_effect', 'overtaken')", [answers.map((a) => a.proposal_id)]))
-    .filter((c) => content.refers_to.includes(c.scenario_id) || c.modules.some((m) => content.modules.includes(m)));
-  for (const other of changed) await addConflict(tx, event, graph, content, other, `${content.scenario_id} was said not to be affected by ${other.proposal_id}, but the evidence now differs.`);
-  if (!changed.length) {
-    await notify(tx, event, peopleBehind(graph, content), content.scenario_id, 'What the software or the work does no longer matches it. Correct that, or propose to change the scenario.');
+  if (input.evidence.some((e) => e.result === 'differs' && !e.conflicts_with) && counting.includes(content.state)) {
+    await notify(tx, event, peopleBehind(graph, content), id, 'What the software or the work does no longer matches it. Correct that, or propose to change the scenario.');
   }
+  const judged = (await judge(tx, [content])).get(content.id)!;
+  return {
+    scenario: id, evidence_level: judged.level, not_seen_yet: [...judged.missing, ...judged.expected, ...judged.overdue].map((s) => s.key),
+    ...(judged.not_seen_in.length && { not_seen_in: judged.not_seen_in.map((x) => graph.brief(x)) }),
+  };
 }
 
 /** Everyone who approves a scenario: its product owners, and the leads of the teams that deliver it. */
 export const peopleBehind = (graph: Graph, c: Content) => unique([
-  ...graph.owners(c.scenario_id), ...c.processes.flatMap((p) => [p, ...graph.from(p, 'serves')]).flatMap((i) => graph.owners(i)),
-  ...unique([...c.modules.flatMap((m) => graph.teamsBehind(m)), ...c.teams]).flatMap((t) => graph.leadsOf(t).map((l) => l.approves)),
+  ...[...c.processes, ...c.products].flatMap((i) => graph.owners(i)),
+  ...c.modules.flatMap((m) => graph.leadsFor(m)).map((a) => a.approves), ...c.teams.flatMap((t) => graph.leadsOf(t)),
 ]);
 
-async function addConflict(tx: Tx, event: number, graph: Graph, one: Content, other: Content, why: string) {
-  const pair = [one.id, other.id].sort((a, b) => a - b);
-  if (await row(tx, 'select from conflict where version_a = $1 and version_b = $2', pair)) return;
-  await tx.query('insert into conflict (version_a, version_b, why, event_id) values ($1, $2, $3, $4)', [...pair, why, event]);
-  await notify(tx, event, unique([...peopleBehind(graph, one), ...peopleBehind(graph, other)]), one.scenario_id, `It is in conflict with ${other.scenario_id} "${other.title}": ${why}`);
-}
-
-export async function reportConflict(tx: Tx, event: number, input: { scenario: string; other: string; why: string }) {
-  const graph = await Graph.load(tx);
-  const one = await contentOf(tx, graph, input.scenario);
-  const other = await contentOf(tx, graph, input.other);
-  if (one.scenario_id === other.scenario_id) throw new LoomError('A conflict is between two scenarios.');
-  await addConflict(tx, event, graph, one, other, input.why);
-  return { conflict_between: [graph.brief(one.scenario_id), graph.brief(other.scenario_id)] };
-}
-
-/** Conflicts end when either scenario changes, or a person finds that there is none. */
+/** Two scenarios of which the software cannot do both. It ends when newer evidence matches, or either of them changes. */
 export async function activeConflicts(tx: Tx, graph: Graph, scenarios?: string[]) {
-  const open = await rows(
-    tx,
-    `select c.id, c.why, a.id as a, b.id as b from conflict c join version_now a on a.id = c.version_a join version_now b on b.id = c.version_b
-     where c.ended_event is null and a.state in ('agreed', 'in_effect', 'overtaken') and b.state in ('agreed', 'in_effect', 'overtaken')
-       and ($1::text[] is null or a.scenario_id = any($1) or b.scenario_id = any($1)) order by c.id`, [scenarios ?? null],
+  const list = await contents(
+    tx, `select n.* from version_now n where n.state = any($1) and exists (
+           select from evidence e join proof f on f.id = e.proof_id join version_outcome o on o.outcome_id = f.outcome_id
+           where o.scenario_version_id = n.id and e.conflicts_with_scenario_id is not null and ($2::text[] is null or n.scenario_id = any($2) or e.conflicts_with_scenario_id = any($2))) order by n.id`,
+    [counting, scenarios ?? null],
   );
-  const versions = await contents(tx, 'select * from version_now where id = any($1)', [open.flatMap((c) => [c.a, c.b])]);
-  return open.map((c) => {
-    const pair = [c.a, c.b].map((id) => versions.find((v) => v.id === id)!);
-    return { id: c.id as number, between: pair.map((v) => graph.brief(v.scenario_id)), why: c.why as string, people: unique(pair.flatMap((v) => peopleBehind(graph, v))) };
-  });
-}
-
-export async function closeConflict(tx: Tx, event: number, actor: Actor, input: { conflict: number; note: string }) {
-  refusedForAgents(actor, 'decide that two scenarios are not in conflict');
-  const conflict = (await activeConflicts(tx, await Graph.load(tx))).find((c) => c.id === input.conflict);
-  if (!conflict) throw new LoomError(`There is no open conflict ${input.conflict}.`);
-  if (!conflict.people.includes(actor.actsFor)) throw new LoomError('Only the product owners and team leads of the two scenarios can decide this.');
-  await tx.query('update conflict set ended_event = $2, note = $3 where id = $1', [input.conflict, event, input.note]);
-  return { conflict: input.conflict, closed: true };
+  const judged = await judge(tx, list);
+  const others = await currentContents(tx, list.flatMap((c) => judged.get(c.id)!.conflicts.map((x) => x.with)));
+  return list.flatMap((c) => judged.get(c.id)!.conflicts.flatMap((x) => {
+    const other = others.find((o) => o.scenario_id === x.with);
+    if (!other || !counting.includes(other.state)) return [];
+    return [{ id: x.id, between: [graph.brief(c.scenario_id), graph.brief(x.with)], why: x.why, people: unique([...peopleBehind(graph, c), ...peopleBehind(graph, other)]) }];
+  }));
 }

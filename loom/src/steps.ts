@@ -1,7 +1,7 @@
 // The order of things: steps of a scenario, where its variations leave them, and which scenario comes next. The diagrams are drawn from this.
 import { LoomError, rows, type Tx } from './db.ts';
 import type { Graph } from './graph.ts';
-import { currentContents, evidenceLevels, onlyFor, scenariosLinkedTo, type Content } from './scenarios.ts';
+import { currentContents, evidenceLevels, onlyAbout, scenariosLinkedTo, type Content } from './scenarios.ts';
 
 export type Step = { who: string; does: string; receiver: string; source: string };
 export type Branch = { at_step: number; goes: 'on' | 'back' | 'ends'; back_to: number | null };
@@ -14,10 +14,10 @@ export type FlowInput = {
 };
 
 export async function loadFlow(tx: Tx, versions: number[]) {
-  const steps = Map.groupBy(await rows<Step & { version_id: number }>(tx, 'select * from version_step where version_id = any($1) order by version_id, position', [versions]), (s) => s.version_id);
-  const next = Map.groupBy(await rows<Next & { version_id: number }>(tx, "select * from version_next where version_id = any($1) order by condition <> '', length(scenario_id), scenario_id", [versions]), (n) => n.version_id);
+  const steps = Map.groupBy(await rows<Step & { version_id: number }>(tx, 'select *, scenario_version_id as version_id from version_step where scenario_version_id = any($1) order by scenario_version_id, position', [versions]), (s) => s.version_id);
+  const next = Map.groupBy(await rows<Next & { version_id: number }>(tx, "select *, scenario_version_id as version_id from version_next where scenario_version_id = any($1) order by condition <> '', length(scenario_id), scenario_id", [versions]), (n) => n.version_id);
   const branches = new Map(steps.size ? (await rows<Branch & { version_id: number; statement_id: number }>(
-    tx, 'select * from version_branch where version_id = any($1)', [versions],
+    tx, 'select *, scenario_version_id as version_id, outcome_id as statement_id from version_branch where scenario_version_id = any($1)', [versions],
   )).map((b) => [`${b.version_id} ${b.statement_id}`, b]) : []);
   return { steps, next, branches };
 }
@@ -58,17 +58,11 @@ export async function saveFlow(tx: Tx, graph: Graph, version: number, scenario: 
   }
 }
 
-export async function copyFlow(tx: Tx, from: number, to: number) {
-  await tx.query('insert into version_step select $2, position, who, does, receiver, source from version_step where version_id = $1', [from, to]);
-  await tx.query('insert into version_branch select $2, statement_id, at_step, goes, back_to from version_branch where version_id = $1', [from, to]);
-  await tx.query('insert into version_next select $2, scenario_id, condition from version_next where version_id = $1', [from, to]);
-}
-
 export const sameFlow = (a: Content, b: Content) => JSON.stringify(flowAsSent(a)) === JSON.stringify(flowAsSent(b));
 
 /** The scenarios of a process and what leads where. One that it leads to in another process is `outside`. */
 export async function processFlow(tx: Tx, graph: Graph, process: string) {
-  const order = new Map((await rows(tx, "select l.item_id, n.scenario_id, l.position from version_link l join scenario_now n on n.id = l.version_id where l.kind = 'process' and l.item_id = $1", [process])).map((l) => [l.scenario_id, l.position as number]));
+  const order = new Map((await rows(tx, 'select n.scenario_id, l.position from version_process l join scenario_now n on n.id = l.version_id where l.business_process_id = $1', [process])).map((l) => [l.scenario_id, l.position as number]));
   const live = (c: Content) => !['withdrawn', 'retired'].includes(c.state);
   const inside = (await currentContents(tx, await scenariosLinkedTo(tx, [process], ['process']))).filter((c) => c.processes.includes(process) && live(c))
     .toSorted((a, b) => (order.get(a.scenario_id) ?? 0) - (order.get(b.scenario_id) ?? 0));
@@ -79,16 +73,18 @@ export async function processFlow(tx: Tx, graph: Graph, process: string) {
   const levels = await evidenceLevels(tx, all);
   const products = graph.from(process, 'serves').map((p) => graph.brief(p));
   const count = (c: Content, product?: string) => {
-    const list = c.statements.filter((s) => !product || [null, product].includes(onlyFor(c, s)));
+    const here = !product || c.applies.some((a) => a.process === process && a.product === product);
+    const list = here ? c.statements.filter((s) => !product || !s.only_for.length || s.only_for.includes(product)) : [];
     return { statements: list.length, looks_wrong: list.filter((s) => s.wrong.length).length };
   };
+  const differs = (c: Content) => onlyAbout(graph, c).length > 0 || c.statements.some((s) => s.only_for.length);
   return {
     // Only where it makes a difference.
-    ...(inside.some((c) => c.statements.some((s) => s.product_id)) && { products }),
+    ...(inside.some(differs) && { products }),
     scenarios: all.map((c) => ({
       ...graph.brief(c.scenario_id), ...count(c), evidence_level: levels.get(c.id),
-      ...(c.statements[0]?.product_id && { only_for: graph.brief(c.statements[0].product_id) }),
-      ...(c.statements.some((s) => s.product_id) && { by_product: Object.fromEntries(products.map((p) => [p.id, count(c, p.id)])) }),
+      ...(onlyAbout(graph, c).length && { only_for: onlyAbout(graph, c).map((p) => graph.brief(p)) }),
+      ...(ids.has(c.scenario_id) && differs(c) && { by_product: Object.fromEntries(products.map((p) => [p.id, count(c, p.id)])) }),
       ...(!ids.has(c.scenario_id) && { outside: c.processes.map((p) => graph.brief(p)) }),
     })),
     leads: inside.flatMap((c) => c.next.filter((n) => all.some((o) => o.scenario_id === n.scenario_id))
@@ -96,11 +92,38 @@ export async function processFlow(tx: Tx, graph: Graph, process: string) {
   };
 }
 
+/** The processes directly inside a process, and which of them leads to which, worked out from the scenarios in them and below them. */
+export async function processParts(tx: Tx, graph: Graph, process: string) {
+  const parts = graph.from(process, 'parent_of');
+  if (!parts.length) return undefined;
+  const below = new Map(parts.map((p) => [p, graph.withParts(p)]));
+  const all = (await currentContents(tx, await scenariosLinkedTo(tx, [...below.values()].flat(), ['process']))).filter((c) => !['withdrawn', 'retired'].includes(c.state));
+  const inside = new Map(parts.map((p) => [p, new Map(all.filter((c) => c.processes.some((x) => below.get(p)!.includes(x))).map((c) => [c.scenario_id, c]))]));
+  const leads = parts.flatMap((from) => parts.filter((to) => to !== from).flatMap((to) => {
+    // A scenario that both have is no way from one to the other.
+    const ways = [...inside.get(from)!.values()].filter((c) => !inside.get(to)!.has(c.scenario_id))
+      .flatMap((c) => c.next.filter((n) => inside.get(to)!.has(n.scenario_id) && !inside.get(from)!.has(n.scenario_id)));
+    if (!ways.length) return [];
+    const cases = new Set(ways.map((n) => n.condition));
+    return [{ from, to, ...(!cases.has('') && { special: true, ...(cases.size === 1 && { when: [...cases][0]! }) }) }];
+  }));
+  return {
+    parts: parts.map((p) => {
+      const statements = [...inside.get(p)!.values()].flatMap((c) => c.statements);
+      return {
+        ...graph.brief(p), scenarios: inside.get(p)!.size, statements: statements.length, looks_wrong: statements.filter((s) => s.wrong.length).length,
+        ...(below.get(p)!.length > 1 && { parts: graph.from(p, 'parent_of').length }),
+      };
+    }),
+    leads,
+  };
+}
+
 /** Names of those who act, as used elsewhere in the same processes, so that one party does not get two names. */
 export const partiesNear = async (tx: Tx, processes: string[], except: string) => (await rows<{ name: string }>(
   tx,
-  `select name from version_link l join scenario_now n on n.id = l.version_id join version_step s on s.version_id = n.id
+  `select name from version_process l join scenario_now n on n.id = l.version_id join version_step s on s.scenario_version_id = n.id
      cross join lateral (values (s.who), (s.receiver)) x(name)
-   where l.kind = 'process' and l.item_id = any($1) and n.scenario_id <> $2 and name <> '' group by name order by count(*) desc, name limit 20`,
+   where l.business_process_id = any($1) and n.scenario_id <> $2 and name <> '' group by name order by count(*) desc, name limit 20`,
   [processes, except],
 )).map((r) => r.name);

@@ -3,7 +3,7 @@ import { useContext } from 'react';
 import { CheckCheck, CircleCheck, CircleQuestionMark, Construction, Flag, MessageCircle, ShieldCheck, ThumbsDown, ThumbsUp, Users } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from '@/components/ui/empty';
-import { linkTo, many, Me, useApi, versionOf, when } from '@/lib/api';
+import { aboutQuestion, linkTo, many, Me, toQuestion, useApi, when } from '@/lib/api';
 import { Bars, Numbers, numbers } from '@/charts';
 import { Action, Box, Fact, Buttons, First, Loaded, Nothing, Page, Ref, Refs, Row, Rows, Section } from '@/parts';
 import { Talk } from '@/talk';
@@ -29,9 +29,9 @@ export function Attention() {
         {!waiting(a) && <Empty className="border border-dashed py-14"><EmptyHeader><EmptyMedia variant="icon"><CircleCheck /></EmptyMedia><EmptyTitle>Everything is up to date</EmptyTitle>
           <EmptyDescription>Nothing is waiting for {a.for.name}. Choose another person at the bottom of the menu to see theirs.</EmptyDescription></EmptyHeader></Empty>}
         <List title="Approve" list={a.to_approve} row={(p) => <Row key={p.id} to={linkTo(p.id)} title={p.name} note={`${p.id}, by ${p.by}`} tags={<><Talk about={p} />{p.in_the_way > 0 ? <Badge variant="bad"><Construction aria-hidden="true" />{p.in_the_way} in the way</Badge> : <Badge variant="good"><CheckCheck aria-hidden="true" />ready</Badge>}</>} />} />
-        <List title="Confirm that these are not affected" list={a.to_confirm} row={(c) => <Row key={c.proposal.id + (c.scenario ?? c.module).id} to={linkTo(c.proposal.id)} title={(c.scenario ?? c.module).name} note={`by “${c.proposal.name}”: ${c.reason}`} />} />
+        <List title="Confirm that these are not affected" list={a.to_confirm} row={(c) => <Row key={[c.proposal.id, c.contract?.id, (c.scenario ?? c.module).id].join(' ')} to={linkTo(c.proposal.id)} title={(c.scenario ?? c.module).name} note={`by “${c.proposal.name}”: ${c.reason}`} />} />
         <List title="Objections to your proposals" list={a.objections} row={(o) => <Row key={o.proposal.id + o.by.id} to={linkTo(o.proposal.id)} title={o.proposal.name} note={`${o.by.name}: ${o.reason}`} />} />
-        <List title="Answer" list={a.questions} row={(q) => <Row key={q.id} icon={CircleQuestionMark} to={q.proposal ? versionOf(q.about.id, q.proposal.id) : linkTo(q.about.id)} title={q.question} note={`${q.about.id} ${q.about.name}${q.proposal ? ` as proposed in ${q.proposal.id}` : ''}`} />} />
+        <List title="Answer" list={a.questions} row={(q) => <Row key={q.id} icon={CircleQuestionMark} to={toQuestion(q)} title={q.question} note={aboutQuestion(q)} />} />
         <List title="Say what you think" list={a.asked_for_an_opinion} row={(p) => <Row key={p.id} to={linkTo(p.id)} title={p.name} note={`${p.id}, by ${p.by}`} tags={<Talk about={p} />} />} />
         {a.pointed_out.total > 0 && <Section title="Loom points out" count={a.pointed_out.total}><PointRows list={a.pointed_out.found.slice(0, 8)} done={from.reload} />
           {a.pointed_out.total > 8 && <a href="#/points" className="text-sm text-link hover:underline">See all {a.pointed_out.total}</a>}</Section>}
@@ -44,13 +44,13 @@ export function Attention() {
   );
 }
 
-/** What waits for each of the person's teams. Its lead has to answer, but everyone can see it. */
+/** What waits for each of the person's teams. Those who approve for it have to answer, but everyone can see it. */
 export function Teams() {
   const me = useContext(Me);
   return (
-    <Page title="My teams" lead="What waits for the leads of your teams, and what the teams are responsible for.">
+    <Page title="My teams" lead="What waits for those who approve in your teams, and what the teams are responsible for.">
       <Loaded from={useApi(`/items/${me}`)}>{(person) => {
-        const teams = [...new Map(person.links.filter((l: any) => ['member_of', 'leads'].includes(l.kind)).map((l: any) => [l.to.id, l.to])).values()] as any[];
+        const teams = [...new Map(person.links.filter((l: any) => ['member_of', 'leads', 'product_owner_in'].includes(l.kind)).map((l: any) => [l.to.id, l.to])).values()] as any[];
         return teams.length ? teams.map((t) => <Team key={t.id} team={t} />) : <Nothing>{person.name} is in no team.</Nothing>;
       }}</Loaded>
     </Page>

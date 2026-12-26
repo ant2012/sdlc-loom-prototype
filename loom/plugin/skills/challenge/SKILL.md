@@ -25,12 +25,12 @@ For each statement:
 
 ## Compare
 
-| Your answer | Record with `record_evidence`, kind `source`, and "Second reader" in `observed` |
+| Your answer | Do |
 | --- | --- |
-| The same | `matches`, with your lines |
-| Different, and the code settles it | `differs`, with what happens instead |
-| Partly the same | `differs`, with the part that is wrong |
-| The code does not settle it | `cannot_tell`, with what is unclear |
+| The same | `record_source` with your lines, and "Second reader" in `observed` |
+| Different, and the code settles it | Correct the statement, as below. A source that shows something else does not belong to it |
+| Partly the same | Correct the part that is wrong |
+| The code does not settle it | `ask_question` on the open proposal, with what is unclear. If the scenario is in effect, note it as not covered |
 
 If the scenario has steps, compare their order with the way you followed. Correct it with `describe_steps`, or ask the author.
 
@@ -38,6 +38,8 @@ If the scenario has steps, compare their order with the way you followed. Correc
 
 Run what differs or stays unclear with /loom:prove, if the software can be run. Running decides, not the number of readers.
 
-Then correct the statement with `revise_statements`, if its proposal is open and yours to change, and record the evidence for the corrected version. If its proposal is open but not yours, `ask_question` there. If it is in effect, `mark_as_wrong`, or start a proposal. If a fault is missing, add it.
+What was only read is a source, not evidence. Evidence comes from running it.
+
+Correct a wrong statement with `revise_statements`, if its proposal is open and yours to change, and record the evidence for the corrected version. If its proposal is open but not yours, `ask_question` there. If it is in effect, `mark_as_wrong`, or start a proposal. If a fault is missing, add it.
 
 Finish by telling the user what you checked, what was wrong, what is still open, and which statements nobody has challenged.

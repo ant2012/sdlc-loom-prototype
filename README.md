@@ -23,7 +23,7 @@ The system is [Solidus](https://github.com/solidusio/solidus), an open-source on
 | To understand | Read |
 | --- | --- |
 | How it is built, and why | [Architecture](docs/architecture.md) |
-| What it knows | [Model](docs/model.md), and in detail the [database](docs/database.md) |
+| What it knows | [Model](docs/model.md), and in detail the [database](docs/database.md). Both follow the [data model of the concept](https://github.com/ant2012/sdlc-loom/blob/main/docs/model.md) |
 | How something gets agreed | [Rules](docs/rules.md) |
 | What agents can do | [MCP tools](docs/mcp-tools.md) and [skills](loom/plugin/README.md) |
 

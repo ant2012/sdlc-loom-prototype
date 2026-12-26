@@ -2,134 +2,352 @@
 
 <!-- Generated from the tables. Do not edit: run `npm run db:diagram` in loom/. -->
 
-Every table and column. For the ideas behind them, start with the [model](model.md). The tables are created by [schema.sql](../loom/db/schema.sql) and the files next to it.
+Every table and column. For the ideas behind them, start with the [model](model.md). [schema.sql](../loom/db/schema.sql) creates the tables and marks what the concept does not have. [rules.sql](../loom/db/rules.sql) holds the views, and what may never change.
 
-`version_search` is only an index of the text. Every other table except `event` has an `event_id`: the action that created the row, who did it, and for whom. These links are left out of the diagrams.
+`version_search` and `version_alike` are only an index of the text. Most other tables have an `event_id`: the action that created the row, who did it, and for whom. These links are left out of the diagrams.
 
-- `item_kind`: domain, product, process, person, team, system, module, contract, scenario, need, proposal, decision, audience
-- `link_kind`: parent_of, member_of, leads, approves, delivers, has_stake, serves, built_on, sold_with, consists_of, depends_on, exposes, uses, excused_from, other
+- `approval_answer`: approved, objected
+- `behavior_kind`: existing, changed
+- `change_kind`: add, change, retire, join, leave, move, contract, withdraw
+- `contract_kind`: api, event
+- `finding_kind`: overlap, contradiction, incomplete, question
+- `finding_state`: open, resolved, dismissed
+- `impact_result`: affected, not_affected, cannot_tell
+- `message_kind`: question, answer, opinion
+- `proposal_state`: draft, open, agreed, withdrawn
+- `responsibility_kind`: owns, delivers
+- `team_type`: dev, business_ops
 
-## Items and links
+## Products and business processes
 
-Everything that can be linked or discussed is a row in `item`, and `kind` says what it is. **People and teams are items too**, so there is no table for them. Who leads, belongs to, approves, or delivers what is in `link`.
+What the company sells, and the work behind it.
 
 ```mermaid
 erDiagram
-    item |o--o{ event : acts_for
-    item |o--o{ event : about
-    item ||--o{ link : from_id
-    item ||--o{ link : to_id
-    item ||--o{ uncovered_part : item_id
-    item {
+    product ||--o{ audience : product_id
+    business_process |o--o{ business_process : parent_process_id
+    business_process ||--o{ process_product : business_process_id
+    product ||--o{ process_product : product_id
+    business_domain ||--o{ product : business_domain_id
+    product ||--o{ product_sold_with : dependent_product_id
+    product ||--o{ product_sold_with : parent_product_id
+    business_domain {
         text id PK
-        item_kind kind
         text name
         text description
         bool fictional
-        text team_type "optional"
         int8 event_id FK
     }
-    link {
-        int8 id PK
-        link_kind kind
-        text from_id FK
-        text to_id FK
+    product {
+        text id PK
+        text business_domain_id FK
+        text name
+        text description
+        bool fictional
         int8 event_id FK
-        int8 ended_event FK "optional"
-        text label
     }
-    uncovered_part {
+    product_sold_with {
+        text dependent_product_id PK, FK
+        text parent_product_id PK, FK
+        int8 event_id FK
+    }
+    process_product {
+        text business_process_id PK, FK
+        text product_id PK, FK
+        int8 event_id FK
+    }
+    business_process {
+        text id PK
+        text parent_process_id FK "optional"
+        int4 position "optional"
+        text name
+        text description
+        bool fictional
+        int8 event_id FK
+    }
+    audience {
+        text id PK
+        text product_id FK
+        text users
+        bool is_everyone
+        text description
+        bool fictional
+        int8 event_id FK
+    }
+```
+
+## Systems
+
+What a module needs from others is recorded for each of its versions.
+
+```mermaid
+erDiagram
+    module ||--o{ contract : module_id
+    module_version ||--o{ contract_use : module_version_id
+    contract_version ||--o{ contract_use : contract_version_id
+    contract ||--o{ contract_version : contract_id
+    module_version |o--o{ contract_version : added_in_id
+    module_version |o--o{ contract_version : dropped_in_id
+    system ||--o{ module : system_id
+    module_version ||--o{ module_dependency : module_version_id
+    module ||--o{ module_dependency : depends_on_module_id
+    module ||--o{ module_version : module_id
+    business_process |o--o{ uncovered_part : business_process_id
+    module |o--o{ uncovered_part : module_id
+    system {
+        text id PK
+        text name
+        text description
+        bool fictional
+        int8 event_id FK
+    }
+    module {
+        text id PK
+        text system_id FK
+        text name
+        text description
+        bool fictional
+        int8 event_id FK
+    }
+    module_version {
         int8 id PK
-        text item_id FK
+        text module_id FK
+        text name
+        timestamptz released_at "optional"
+        timestamptz out_of_production_at "optional"
+        text changes
+        int8 event_id FK
+    }
+    module_dependency {
+        int8 module_version_id PK, FK
+        text depends_on_module_id PK, FK
+        int8 event_id FK
+    }
+    contract {
+        text id PK
+        text module_id FK
+        contract_kind kind
+        text name
         text description
         int8 event_id FK
     }
-    event {
+    contract_version {
         int8 id PK
-        timestamptz at
-        text agent "optional"
-        text acts_for FK "optional"
-        text action
-        text about FK "optional"
-        jsonb detail
+        text contract_id FK
+        int4 number
+        text promise
+        int8 added_in_id FK "optional"
+        int8 dropped_in_id FK "optional"
+        int8 event_id FK
+    }
+    contract_use {
+        int8 module_version_id PK, FK
+        int8 contract_version_id PK, FK
+        int8 event_id FK
+    }
+    uncovered_part {
+        int8 id PK
+        text business_process_id FK "optional"
+        text module_id FK "optional"
+        text description
+        int8 event_id FK
+    }
+```
+
+## People
+
+A person approves through a role in a team that owns or delivers something.
+
+```mermaid
+erDiagram
+    person |o--o{ agent : person_id
+    team |o--o{ agent : team_id
+    team_member |o--o{ approval_delegation : from_team_member_id
+    team_responsibility |o--o{ approval_delegation : team_responsibility_id
+    person ||--o{ approval_delegation : to_person_id
+    team ||--o{ stake : team_id
+    business_process ||--o{ stake : business_process_id
+    team |o--o{ team : parent_team_id
+    team ||--o{ team_member : team_id
+    person ||--o{ team_member : person_id
+    role ||--o{ team_member : role_id
+    team ||--o{ team_responsibility : team_id
+    product |o--o{ team_responsibility : product_id
+    business_process |o--o{ team_responsibility : business_process_id
+    module |o--o{ team_responsibility : module_id
+    person {
+        text id PK
+        text name
+        text description
+        bool fictional
+        int8 event_id FK
+    }
+    team {
+        text id PK
+        text parent_team_id FK "optional"
+        text name
+        team_type type "optional"
+        text description
+        bool fictional
+        int8 event_id FK
+    }
+    role {
+        int8 id PK
+        text name
+        responsibility_kind approves_for "optional"
+        int8 event_id FK
+    }
+    team_member {
+        int8 id PK
+        text team_id FK
+        text person_id FK
+        int8 role_id FK
+        int8 event_id FK
+    }
+    team_responsibility {
+        int8 id PK
+        text team_id FK
+        responsibility_kind kind
+        text product_id FK "optional"
+        text business_process_id FK "optional"
+        text module_id FK "optional"
+        timestamptz ended_at "optional"
+        int8 event_id FK
+    }
+    stake {
+        text team_id PK, FK
+        text business_process_id PK, FK
+        int8 event_id FK
+    }
+    approval_delegation {
+        int8 id PK
+        int8 from_team_member_id FK "optional"
+        int8 team_responsibility_id FK "optional"
+        text to_person_id FK
+        timestamptz ended_at "optional"
+        int8 event_id FK
+    }
+    agent {
+        text id PK
+        text name
+        text person_id FK "optional"
+        text team_id FK "optional"
+        int8 event_id FK
     }
 ```
 
 ## Scenarios
 
-The scenario itself is an item. Its content is in versions, and a version consists of statements.
+A version consists of outcomes: the main one, and one for each variation. An outcome that stays the same belongs to several versions.
 
 ```mermaid
 erDiagram
-    statement ||--o{ evidence : statement_id
-    item |o--o{ evidence : module_id
-    item |o--o{ evidence : for_item
-    item ||--o{ looks_wrong : scenario_id
-    statement ||--o{ looks_wrong : statement_id
-    looks_wrong ||--o| looks_wrong_closing : mark_id
-    item |o--o{ statement : product_id
-    item ||--o{ version : scenario_id
-    proposal ||--o{ version : proposal_id
-    version |o--o{ version : based_on
-    version ||--o{ version_alike : version_a
-    version ||--o{ version_alike : version_b
-    version ||--o{ version_branch : version_id
-    statement ||--o{ version_branch : statement_id
-    version ||--o{ version_check : version_id
-    version ||--o{ version_link : version_id
-    item ||--o{ version_link : item_id
-    version ||--o{ version_next : version_id
-    item ||--o{ version_next : scenario_id
-    version ||--o| version_search : version_id
-    version ||--o{ version_state : version_id
-    version ||--o{ version_statement : version_id
-    statement ||--o{ version_statement : statement_id
-    version ||--o{ version_step : version_id
-    version {
+    outcome ||--o{ outcome_doubt : outcome_id
+    person |o--o{ outcome_doubt : closed_by_id
+    outcome ||--o{ outcome_product : outcome_id
+    product ||--o{ outcome_product : product_id
+    outcome ||--o{ outcome_source : outcome_id
+    module_version |o--o{ outcome_source : module_version_id
+    module |o--o{ outcome_source : other_module_id
+    business_process ||--o{ process_scenario : business_process_id
+    scenario ||--o{ process_scenario : scenario_id
+    process_product ||--o{ process_scenario_product : business_process_id
+    process_scenario ||--o{ process_scenario_product : business_process_id
+    outcome ||--o{ proof : outcome_id
+    scenario_version ||--o{ scenario_dependency : scenario_version_id
+    scenario ||--o{ scenario_dependency : depends_on_scenario_id
+    scenario ||--o{ scenario_version : scenario_id
+    scenario_version |o--o{ scenario_version : previous_version_id
+    scenario_version ||--o{ version_alike : version_a
+    scenario_version ||--o{ version_alike : version_b
+    scenario_version ||--o{ version_branch : scenario_version_id
+    outcome ||--o{ version_branch : outcome_id
+    scenario_version ||--o{ version_check : scenario_version_id
+    scenario_version ||--o{ version_next : scenario_version_id
+    scenario ||--o{ version_next : scenario_id
+    scenario_version ||--o{ version_outcome : scenario_version_id
+    outcome ||--o{ version_outcome : outcome_id
+    scenario_version ||--o| version_search : scenario_version_id
+    scenario_version ||--o{ version_step : scenario_version_id
+    scenario {
+        text id PK
+        text name
+        int8 event_id FK
+    }
+    scenario_version {
         int8 id PK
         text scenario_id FK
-        text proposal_id FK
-        int8 based_on FK "optional"
-        text title
+        int4 number "optional"
+        int8 previous_version_id FK "optional"
+        text name
         text situation
         int8 event_id FK
     }
-    version_link {
-        int8 version_id PK, FK
-        text kind PK
-        text item_id PK, FK
+    version_outcome {
+        int8 scenario_version_id PK, FK
+        int8 outcome_id PK, FK
         int4 position
     }
-    version_state {
+    outcome {
         int8 id PK
-        int8 version_id FK
-        text state
+        text situation "optional"
+        text expected_outcome
         int8 event_id FK
     }
-    statement {
-        int8 id PK
-        text condition
-        text result
-        text proof
-        bool manual
-        text recheck
-        text product_id FK "optional"
-        int8 event_id FK
-        date expected_by "optional"
+    outcome_product {
+        int8 outcome_id PK, FK
+        text product_id PK, FK
     }
-    version_statement {
-        int8 version_id PK, FK
-        int8 statement_id PK, FK
-        text key
-        int4 position
+    outcome_source {
+        int8 id PK
+        int8 outcome_id FK
+        text where_read
+        int8 module_version_id FK "optional"
+        text other_module_id FK "optional"
+        text other_version
+        text note
+        int8 event_id FK
+    }
+    outcome_doubt {
+        int8 id PK
+        int8 outcome_id FK
+        text why
+        text closed_by_id FK "optional"
+        text closed_reason "optional"
+        int8 event_id FK
+    }
+    proof {
+        int8 id PK
+        int8 outcome_id FK
+        text what_proves_it
+        text how_obtained
+        interval recheck_every "optional"
+        interval due_after_start "optional"
+        int8 event_id FK
+    }
+    process_scenario {
+        text business_process_id PK, FK
+        text scenario_id PK, FK
+        int4 position "optional"
+        int8 event_id FK
+    }
+    process_scenario_product {
+        text business_process_id PK, FK
+        text scenario_id PK
+        text product_id PK
+        int8 event_id FK
+    }
+    scenario_dependency {
+        int8 scenario_version_id PK, FK
+        text depends_on_scenario_id PK, FK
     }
     version_check {
-        int8 version_id PK, FK
+        int8 scenario_version_id PK, FK
         text looked_for PK
-        text finding
+        text found
     }
     version_step {
-        int8 version_id PK, FK
+        int8 scenario_version_id PK, FK
         int4 position PK
         text who
         text does
@@ -137,43 +355,19 @@ erDiagram
         text source
     }
     version_branch {
-        int8 version_id PK, FK
-        int8 statement_id PK, FK
+        int8 scenario_version_id PK, FK
+        int8 outcome_id PK, FK
         int4 at_step
         text goes
         int4 back_to "optional"
     }
     version_next {
-        int8 version_id PK, FK
+        int8 scenario_version_id PK, FK
         text scenario_id PK, FK
         text condition PK
     }
-    evidence {
-        int8 id PK
-        int8 statement_id FK
-        text module_id FK "optional"
-        text kind
-        text reference
-        text result
-        text observed
-        text seen_on
-        int8 event_id FK
-        text for_item FK "optional"
-    }
-    looks_wrong {
-        int8 id PK
-        text scenario_id FK
-        int8 statement_id FK
-        text why
-        int8 event_id FK
-    }
-    looks_wrong_closing {
-        int8 mark_id PK, FK
-        text note
-        int8 event_id FK
-    }
     version_search {
-        int8 version_id PK, FK
+        int8 scenario_version_id PK, FK
         text opening
         tsvector words
     }
@@ -183,71 +377,105 @@ erDiagram
     }
 ```
 
-## Proposals and decisions
+## Proposals
 
-`person_id` is always an item of the kind `person`.
+Each line of a proposal is one change. What stands in the way is a finding.
 
 ```mermaid
 erDiagram
-    proposal ||--o{ approval : proposal_id
-    item ||--o{ approval : person_id
-    item ||--o| decision : id
-    proposal ||--o{ decision : proposal_id
-    decision ||--o{ decision_version : decision_id
-    version ||--o{ decision_version : version_id
+    approver ||--o{ approval : approver_id
+    person ||--o{ approval : given_by_id
+    proposal ||--o{ approver : proposal_id
+    person ||--o{ approver : person_id
+    team_responsibility |o--o{ approver : team_responsibility_id
+    person |o--o{ approver : asked_by_id
+    proposal ||--o{ finding : proposal_id
+    scenario |o--o{ finding : scenario_id
+    scenario |o--o{ finding : other_scenario_id
+    person |o--o{ finding : dismissed_by_id
+    event |o--o{ finding : settled_event_id
     proposal ||--o{ impact : proposal_id
-    item ||--o{ impact : scenario_id
+    scenario |o--o{ impact : scenario_id
+    module |o--o{ impact : module_id
     impact ||--o{ impact_confirmation : impact_id
-    item ||--o{ impact_confirmation : person_id
-    item ||--o{ overlap_dismissal : scenario_a
-    item ||--o{ overlap_dismissal : scenario_b
-    item ||--o{ overlap_dismissal : person_id
-    item ||--o| proposal : id
-    proposal |o--o{ proposal : rollout_of
-    proposal ||--o{ proposal_item : proposal_id
-    item ||--o{ proposal_item : scenario_id
-    proposal ||--o{ proposal_need : proposal_id
-    need ||--o{ proposal_need : need_id
+    person ||--o{ impact_confirmation : person_id
+    person ||--o{ proposal : author_id
+    agent |o--o{ proposal : drafted_by_agent_id
+    proposal ||--o{ proposal_change : proposal_id
+    scenario_version |o--o| proposal_change : scenario_version_id
+    scenario |o--o{ proposal_change : scenario_id
+    contract_version |o--o| proposal_change : contract_version_id
+    proposal |o--o{ proposal_change : withdraws_proposal_id
+    business_process |o--o{ proposal_change : business_process_id
+    product |o--o{ proposal_change : product_id
+    proposal_change ||--o{ proposal_change_module : proposal_change_id
+    module ||--o{ proposal_change_module : module_id
+    module_version |o--o{ proposal_change_module : implemented_in_id
     proposal {
-        text id PK, FK
-        text scenario_kind
-        text why
-        text alternatives
-        text revisit
-        text state
-        text state_reason
+        text id PK
+        text title
+        text author_id FK
+        text drafted_by_agent_id FK "optional"
+        proposal_state state
         int4 revision
-        int8 event_id FK
-        bool batch
-        text rollout_of FK "optional"
-        text running_rollout "optional"
-        text ends_when
-        date ends_on "optional"
-        date revisit_on "optional"
-        text overlap
+        text rationale "optional"
+        text rejected_alternatives "optional"
+        timestamptz agreed_at "optional"
+        text withdrawn_reason "optional"
+        behavior_kind usual_behavior
         text source_base
+        int8 event_id FK
     }
-    proposal_item {
+    proposal_change {
         int8 id PK
         text proposal_id FK
-        text scenario_id FK
-        text action
+        change_kind kind
+        behavior_kind behavior "optional"
+        int8 scenario_version_id FK "optional"
+        text scenario_id FK "optional"
+        int8 contract_version_id FK "optional"
+        text withdraws_proposal_id FK "optional"
+        text business_process_id FK "optional"
+        text product_id FK "optional"
+        int4 batch_number "optional"
+        int4 position "optional"
         text reason
+        int4 revised_in
+        bool rebased
         int8 event_id FK
-        int8 dropped_event FK "optional"
     }
-    proposal_need {
-        text proposal_id PK, FK
-        text need_id PK, FK
+    proposal_change_module {
+        int8 proposal_change_id PK, FK
+        text module_id PK, FK
+        int8 implemented_in_id FK "optional"
+    }
+    approver {
+        int8 id PK
+        text proposal_id FK
+        text person_id FK
+        int8 team_responsibility_id FK "optional"
+        text asked_by_id FK "optional"
+        timestamptz request_ended_at "optional"
+        int8 event_id FK
+    }
+    approval {
+        int8 id PK
+        int8 approver_id FK
+        text given_by_id FK
+        approval_answer answer
+        int4 proposal_revision
+        text reason "optional"
+        timestamptz given_at
+        timestamptz withdrawn_at "optional"
         int8 event_id FK
     }
     impact {
         int8 id PK
         text proposal_id FK
-        int4 revision
-        text scenario_id FK
-        text answer
-        text effect "optional"
+        int4 proposal_revision
+        text scenario_id FK "optional"
+        text module_id FK "optional"
+        impact_result result
         text reason
         int8 event_id FK
     }
@@ -256,334 +484,213 @@ erDiagram
         text person_id PK, FK
         int8 event_id FK
     }
-    approval {
+    finding {
         int8 id PK
         text proposal_id FK
-        int4 revision
-        text person_id FK
-        text answer
-        text reason
+        finding_kind kind
+        text scenario_id FK "optional"
+        text other_scenario_id FK "optional"
+        text description
+        finding_state state
+        text dismissed_by_id FK "optional"
+        text dismissed_reason "optional"
+        int4 dismissed_revision "optional"
+        int8 settled_event_id FK "optional"
         int8 event_id FK
-    }
-    overlap_dismissal {
-        text scenario_a PK, FK
-        text scenario_b PK, FK
-        text person_id FK
-        text reason
-        int8 event_id FK
-    }
-    decision {
-        text id PK, FK
-        text proposal_id FK
-        int4 revision
-        text choice
-        text why
-        text alternatives
-        text revisit
-        int8 event_id FK
-    }
-    decision_version {
-        text decision_id PK, FK
-        int8 version_id PK, FK
-        int4 number
     }
 ```
 
 ## User needs
 
-What stakeholders asked for, and what an owner answered. What became of a need follows from the proposals that answer it.
+What teams and customers asked for. What became of it follows from the changes that answer it.
 
 ```mermaid
 erDiagram
-    item ||--o| need : id
-    item ||--o{ need : stakeholder
-    item |o--o{ need : about
-    need ||--o{ need_answer : need_id
-    item ||--o{ need_answer : person_id
-    item |o--o{ need_answer : scenario_id
-    need ||--o{ need_link : need_id
-    item ||--o{ need_link : other_id
-    need {
-        text id PK, FK
-        text stakeholder FK
-        text words
+    team |o--o{ user_need : team_id
+    person ||--o{ user_need : recorded_by_id
+    user_need ||--o{ user_need_answer : user_need_id
+    proposal_change ||--o{ user_need_answer : proposal_change_id
+    user_need ||--o{ user_need_decline : user_need_id
+    person ||--o{ user_need_decline : product_owner_id
+    user_need ||--o{ user_need_process : user_need_id
+    business_process ||--o{ user_need_process : business_process_id
+    user_need ||--o{ user_need_relation : user_need_id
+    user_need |o--o{ user_need_relation : other_need_id
+    scenario |o--o{ user_need_relation : other_scenario_id
+    user_need {
+        text id PK
+        text name
+        text text
         text why
+        text team_id FK "optional"
+        text recorded_by_id FK
+        timestamptz recorded_at
         int8 event_id FK
-        text about FK "optional"
     }
-    need_answer {
-        int8 id PK
-        text need_id FK
-        text person_id FK
-        text answer
-        text scenario_id FK "optional"
+    user_need_process {
+        text user_need_id PK, FK
+        text business_process_id PK, FK
+        int8 event_id FK
+    }
+    user_need_decline {
+        text user_need_id PK, FK
+        text product_owner_id PK, FK
         text reason
         int8 event_id FK
     }
-    need_link {
-        text need_id PK, FK
-        text other_id PK, FK
+    user_need_answer {
+        text user_need_id PK, FK
+        int8 proposal_change_id PK, FK
+        int8 event_id FK
+    }
+    user_need_relation {
+        text user_need_id FK
+        text other_need_id FK "optional"
+        text other_scenario_id FK "optional"
         text kind
         text why
         int8 event_id FK
     }
 ```
 
-## People and messages
+## Delivery and evidence
 
-Who approves for whom, who was asked, and what people and Loom said about an item.
+Who has which version, and what was seen.
 
 ```mermaid
 erDiagram
-    item ||--o{ delegation : from_person
-    item ||--o{ delegation : to_person
-    item ||--o{ delegation : item_id
-    item ||--o{ message : about
-    item |o--o{ message : asked_to
-    message |o--o{ message : reply_to
-    proposal |o--o{ message : proposal_id
-    item ||--o{ notification : person_id
-    item ||--o{ notification : about
-    item ||--o{ point_dismissal : scenario_id
-    item ||--o{ point_dismissal : person_id
-    message ||--o| question_closing : question_id
-    proposal ||--o{ request : proposal_id
-    item ||--o{ request : person_id
-    item ||--o{ request : asked_by
-    delegation {
+    proposal_change ||--o{ adoption : proposal_change_id
+    team ||--o{ adoption : team_id
+    person ||--o{ adoption : confirmed_by_id
+    proof ||--o{ evidence : proof_id
+    business_process ||--o{ evidence : business_process_id
+    audience ||--o{ evidence : audience_id
+    module_version |o--o{ evidence : module_version_id
+    module_version |o--o{ evidence : outdated_by_id
+    scenario |o--o{ evidence : conflicts_with_scenario_id
+    scenario_version ||--o{ in_effect : scenario_version_id
+    business_process ||--o{ in_effect : business_process_id
+    audience ||--o{ in_effect : audience_id
+    in_effect ||--o{ in_effect_module : in_effect_id
+    module ||--o{ in_effect_module : module_id
+    in_effect {
         int8 id PK
-        text from_person FK
-        text to_person FK
-        text item_id FK
-        int8 event_id FK
-        int8 ended_event FK "optional"
-    }
-    request {
-        int8 id PK
-        text proposal_id FK
-        text person_id FK
-        text asked_by FK
-        text what
-        int8 event_id FK
-        int8 ended_event FK "optional"
-    }
-    message {
-        int8 id PK
-        text about FK
-        text kind
-        text body
-        text asked_to FK "optional"
-        int8 reply_to FK "optional"
-        int8 event_id FK
-        text proposal_id FK "optional"
-    }
-    question_closing {
-        int8 question_id PK, FK
-        text how
+        int8 scenario_version_id FK
+        text business_process_id FK
+        text audience_id FK
+        timestamptz started_at
+        timestamptz ended_at "optional"
         text note
         int8 event_id FK
+    }
+    in_effect_module {
+        int8 in_effect_id PK, FK
+        text module_id PK, FK
+    }
+    adoption {
+        int8 proposal_change_id PK, FK
+        text team_id PK, FK
+        text confirmed_by_id FK
+        timestamptz confirmed_at
+        int8 event_id FK
+    }
+    evidence {
+        int8 id PK
+        int8 proof_id FK
+        text business_process_id FK
+        text audience_id FK
+        int8 module_version_id FK "optional"
+        bool matches
+        text where_observed
+        timestamptz observed_at
+        int8 outdated_by_id FK "optional"
+        text conflicts_with_scenario_id FK "optional"
+        text observed
+        int8 event_id FK
+    }
+```
+
+## Messages and work items
+
+What people and agents said, what Loom told people, and what it has read from the work tracker. It changes nothing there.
+
+```mermaid
+erDiagram
+    proposal ||--o{ message : proposal_id
+    finding |o--o{ message : finding_id
+    scenario |o--o{ message : scenario_id
+    person |o--o{ message : person_id
+    agent |o--o{ message : agent_id
+    message |o--o{ message : replies_to_id
+    message ||--o{ message_recipient : message_id
+    person ||--o{ message_recipient : person_id
+    person ||--o{ notification : person_id
+    person |o--o{ ticket : needs_no_scenario_by_id
+    team |o--o{ ticket : team_id
+    ticket ||--o{ ticket_reference : ticket_id
+    proposal_change |o--o{ ticket_reference : proposal_change_id
+    scenario |o--o{ ticket_reference : scenario_id
+    message {
+        int8 id PK
+        message_kind kind
+        text proposal_id FK
+        int8 finding_id FK "optional"
+        text scenario_id FK "optional"
+        text person_id FK "optional"
+        text agent_id FK "optional"
+        int8 replies_to_id FK "optional"
+        text text
+        timestamptz sent_at
+        int8 event_id FK
+    }
+    message_recipient {
+        int8 message_id PK, FK
+        text person_id PK, FK
     }
     notification {
         int8 id PK
         text person_id FK
-        text about FK
+        text about
         text body
-        int8 event_id FK
         timestamptz seen_at "optional"
-    }
-    point_dismissal {
-        text scenario_id PK, FK
-        text point PK
-        text person_id FK
-        text reason
         int8 event_id FK
     }
-```
-
-## Delivery
-
-Who gets which version, and what modules and teams have done for it. Audiences are items.
-
-```mermaid
-erDiagram
-    version ||--o{ adoption : version_id
-    item ||--o{ adoption : team_id
-    item ||--o{ adoption : person_id
-    version ||--o{ conflict : version_a
-    version ||--o{ conflict : version_b
-    decision ||--o{ decision_review : decision_id
-    item ||--o{ decision_review : person_id
-    version ||--o{ implementation : version_id
-    module_version ||--o{ implementation : module_version_id
-    item ||--o| leftover : scenario_id
-    event |o--o{ leftover : removed_event
-    item ||--o{ module_version : module_id
-    event |o--o{ module_version : released_event
-    module_version ||--o{ module_version_effect : module_version_id
-    item ||--o{ module_version_effect : scenario_id
-    proposal ||--o{ rollout_step : proposal_id
-    item |o--o{ rollout_step : audience_id
-    version ||--o{ switch : version_id
-    item |o--o{ switch : audience_id
-    proposal ||--o{ withdrawal : proposal_id
-    item ||--o{ withdrawal : person_id
-    rollout_step {
-        text proposal_id PK, FK
-        int4 revision PK
-        int4 position PK
-        text audience_id FK "optional"
-        bool pilot
-        int8 event_id FK
-    }
-    switch {
-        int8 id PK
-        int8 version_id FK
-        text audience_id FK "optional"
-        bool is_on
-        text note
-        int8 event_id FK
-    }
-    module_version {
-        int8 id PK
-        text module_id FK
-        text name
-        text changes
-        int8 event_id FK
-        int8 released_event FK "optional"
-    }
-    module_version_effect {
-        int8 module_version_id PK, FK
-        text scenario_id PK, FK
-        text answer
-        text reason
-        int8 event_id FK
-    }
-    implementation {
-        int8 version_id PK, FK
-        int8 module_version_id PK, FK
-        int8 event_id FK
-    }
-    adoption {
-        int8 version_id PK, FK
-        text team_id PK, FK
-        text person_id FK
-        int8 event_id FK
-    }
-    leftover {
-        text scenario_id PK, FK
-        int8 event_id FK
-        int8 removed_event FK "optional"
-    }
-    withdrawal {
-        text proposal_id PK, FK
-        text person_id PK, FK
-        text reason
-        int8 event_id FK
-    }
-    decision_review {
-        int8 id PK
-        text decision_id FK
-        text person_id FK
-        text note
-        text revisit
-        date revisit_on "optional"
-        int8 event_id FK
-    }
-    conflict {
-        int8 id PK
-        int8 version_a FK
-        int8 version_b FK
-        text why
-        int8 event_id FK
-        int8 ended_event FK "optional"
-        text note
-    }
-```
-
-## Contracts
-
-What modules promise each other. The contract itself is an item.
-
-```mermaid
-erDiagram
-    proposal ||--o{ contract_change : proposal_id
-    item ||--o{ contract_change : contract_id
-    contract_change ||--o{ contract_effect : change_id
-    item ||--o{ contract_effect : module_id
-    item |o--o{ contract_effect : confirmed_by
-    contract_version ||--o{ contract_use : contract_version_id
-    item ||--o{ contract_use : module_id
-    item ||--o{ contract_version : contract_id
-    proposal |o--o{ contract_version : proposal_id
-    event |o--o{ contract_version : removed_event
-    contract_version {
-        int8 id PK
-        text contract_id FK
-        text name
-        text promise
-        text proposal_id FK "optional"
-        int8 event_id FK
-        int8 removed_event FK "optional"
-    }
-    contract_use {
-        int8 contract_version_id FK
-        text module_id FK
-        int8 event_id FK
-        int8 ended_event FK "optional"
-    }
-    contract_change {
-        int8 id PK
-        text proposal_id FK
-        text contract_id FK
-        text name
-        text promise
-        text why
-        int8 event_id FK
-        int8 dropped_event FK "optional"
-    }
-    contract_effect {
-        int8 id PK
-        int8 change_id FK
-        text module_id FK
-        text answer
-        text reason
-        text confirmed_by FK "optional"
-        int8 event_id FK
-    }
-```
-
-## Work tracker
-
-What Loom has read. It changes nothing there.
-
-```mermaid
-erDiagram
-    item |o--o{ ticket : team_id
-    ticket ||--o{ ticket_reference : ticket_id
-    item ||--o{ ticket_reference : item_id
-    version |o--o{ ticket_reference : version_id
-    ticket ||--o| ticket_without_scenario : ticket_id
-    item ||--o{ ticket_without_scenario : person_id
     ticket {
-        text id PK
+        int8 id PK
+        text tracker_reference
+        bool is_closed
+        text needs_no_scenario_by_id FK "optional"
+        text no_scenario_reason
         text title
         text url
-        text state
         text team_id FK "optional"
-        bool removes_leftover
         text differs
         int8 event_id FK
     }
     ticket_reference {
-        text ticket_id PK, FK
-        text item_id PK, FK
-        int8 version_id FK "optional"
+        int8 id PK
+        int8 ticket_id FK
+        int8 proposal_change_id FK "optional"
+        text scenario_id FK "optional"
         int8 event_id FK
     }
-    ticket_without_scenario {
-        text ticket_id PK, FK
-        text person_id FK
-        text reason
-        int8 event_id FK
+```
+
+## Actions
+
+Who did what, and when.
+
+```mermaid
+erDiagram
+    person |o--o{ event : person_id
+    agent |o--o{ event : agent_id
+    event {
+        int8 id PK
+        timestamptz at
+        text person_id FK "optional"
+        text agent_id FK "optional"
+        text action
+        text about "optional"
+        jsonb detail
     }
 ```

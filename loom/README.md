@@ -55,18 +55,20 @@ There is no login. An agent that can run commands on this computer could also re
 
 | File | Holds |
 | --- | --- |
-| [db](db) | Tables. [schema.sql](db/schema.sql) is the base. The other files can be run again on an existing database |
+| [db](db) | [schema.sql](db/schema.sql) has the tables, [rules.sql](db/rules.sql) the views and checks. The second can be run again on an existing database |
+| [src/setup.ts](src/setup.ts), [src/migrate.ts](src/migrate.ts) | Creates the tables, and [moves the data](../docs/architecture.md#moving-the-data) of an older Loom |
 | [src/db.ts](src/db.ts) | Transactions, who acts for whom, and the check for production data |
 | [src/graph.ts](src/graph.ts) | Items, links, and who is responsible |
 | [src/company.ts](src/company.ts) | Organization, products, systems, processes |
 | [src/tree.ts](src/tree.ts) | The company as trees |
 | [src/scenarios.ts](src/scenarios.ts) | Scenarios and evidence |
 | [src/steps.ts](src/steps.ts) | The order of steps, which the diagrams are drawn from |
-| [src/proposals.ts](src/proposals.ts) | Proposals, approvals, impact, decisions |
+| [src/proposals.ts](src/proposals.ts) | Proposals, approvals, impact |
+| [src/findings.ts](src/findings.ts) | What has to be sorted out before a proposal is agreed |
 | [src/contracts.ts](src/contracts.ts) | Versions of contracts, and changes to them |
 | [src/people.ts](src/people.ts) | Delegating, asking, leaving, notifications |
 | [src/needs.ts](src/needs.ts) | User needs |
-| [src/delivery.ts](src/delivery.ts) | Rollout, module versions, switching on and off, giving up |
+| [src/delivery.ts](src/delivery.ts) | Module versions, who gets what, switching on and off, giving up |
 | [src/work.ts](src/work.ts) | Tickets |
 | [src/watch.ts](src/watch.ts) | Everything Loom points out |
 | [src/sources.ts](src/sources.ts) | Files that scenarios cite, and those that none does |

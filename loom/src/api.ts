@@ -10,7 +10,8 @@ import * as delivery from './delivery.ts';
 import * as needs from './needs.ts';
 import * as people from './people.ts';
 import * as proposals from './proposals.ts';
-import { closeConflict, closeMark, findScenarios, readScenario, who } from './scenarios.ts';
+import { dismissFinding } from './findings.ts';
+import { closeMark, findScenarios, readScenario, who } from './scenarios.ts';
 import * as talk from './talk.ts';
 import { summary } from './summary.ts';
 import { above, aboveScenario, readTree } from './tree.ts';
@@ -36,13 +37,13 @@ const gets: Record<string, Get> = {
   '/gaps': (tx, _id, q) => talk.gaps(tx, { skip: skip(q) }),
   '/questions': (tx, _id, q) => talk.listQuestions(tx, { skip: skip(q) }),
   '/not-covered': (tx, _id, q) => talk.listNotCovered(tx, { skip: skip(q) }),
-  '/items': (tx, _id, q) => findItems(tx, { kind: q.kind as ItemKind, words: q.words, skip: skip(q) }),
+  '/items': (tx, _id, q) => findItems(tx, { kind: q.kind as ItemKind, words: q.words, inside: q.inside, skip: skip(q) }),
   '/items/:id': async (tx, id) => {
     const item = await readItem(tx, id);
     return { ...item, above: await above(tx, item.id) };
   },
   '/items/:id/history': history,
-  '/scenarios': (tx, _id, q) => findScenarios(tx, { ...q, looks_wrong: q.looks_wrong === 'yes', skip: skip(q) }),
+  '/scenarios': (tx, _id, q) => findScenarios(tx, { ...q, own: false, looks_wrong: q.looks_wrong === 'yes', skip: skip(q) }),
   '/scenarios/:id': async (tx, id) => {
     const scenario = await readScenario(tx, id);
     return { ...scenario, above: await aboveScenario(tx, scenario) };
@@ -64,29 +65,24 @@ const posts: Record<string, Post> = {
     revision: z.int(), answer: z.enum(['approve', 'object', 'withdraw_objection']), reason: text.optional(),
   }), proposals.answerProposal),
   '/proposals/:id/not-affected': post('proposal', z.strictObject({ scenario: text }), proposals.confirmNotAffected),
-  '/proposals/:id/no-overlap': post('proposal', z.strictObject({ scenario: text, other: text, reason: text }), proposals.dismissOverlap),
+  '/proposals/:id/dismiss': post('proposal', z.strictObject({ finding: z.int(), reason: text }), dismissFinding),
   '/proposals/:id/withdraw': post('proposal', z.strictObject({ reason: text }), proposals.withdrawProposal),
-  '/proposals/:id/give-up': post('proposal', z.strictObject({ reason: text }), delivery.withdrawAgreed),
+  '/proposals/:id/give-up': post('proposal', z.strictObject({ reason: text }), proposals.giveUp),
   '/proposals/:id/switch': post('proposal', z.strictObject({
-    on: z.boolean(), audience: text.optional(), scenarios: z.array(text).optional(), note: text.optional(), code_removed: z.boolean().optional(),
+    on: z.boolean(), audience: text.optional(), scenarios: z.array(text).optional(), note: text.optional(),
   }), (tx, event, _actor, i) => delivery.recordSwitch(tx, event, i)),
   '/proposals/:id/adopt': post('proposal', z.strictObject({ team: text }), delivery.adopt),
-  '/proposals/:id/set-aside': post('proposal', z.strictObject({ scenario: text, point: text, reason: text }), proposals.setAside),
   '/proposals/:id/module-not-affected': post('proposal', z.strictObject({ contract: text, module: text, reason: text }), confirmContractEffect),
   '/proposals/:id/ask': post('proposal', z.strictObject({ person: text, what: z.enum(['approval', 'opinion']) }), people.askSomeone),
-  '/proposals/:id/stop-asking': post('proposal', z.strictObject({ person: text, what: z.enum(['approval', 'opinion']) }), people.stopAsking),
+  '/proposals/:id/stop-asking': post('proposal', z.strictObject({ person: text }), people.stopAsking),
   '/proposals/:id/remind': post('proposal', none, (tx, event, _actor, i) => people.remind(tx, event, i)),
   '/items/:id/delegate': post('item', z.strictObject({ to: text }), people.delegate),
   '/items/:id/take-back': post('item', none, people.takeBack),
-  '/items/:id/takes-part': post('item', z.strictObject({ person: text, takes_part: z.boolean() }), people.adjust),
   '/items/:id/leave': post('person', z.strictObject({ successor: text.optional() }), people.handOver),
-  '/needs': post('', z.strictObject({ title: text, words: text, why: text, about: text.optional(), stakeholder: text.optional() }),
-    (tx, event, actor, i) => needs.recordNeed(tx, event, { stakeholder: actor.actsFor, ...i })),
+  '/needs': post('', z.strictObject({ title: text, words: text, why: text, processes: z.array(text).min(1), team: text.optional() }), needs.recordNeed),
   '/needs/:id/answer': post('need', z.strictObject({
     answer: z.enum(['decline', 'answered_by', 'reopen']), scenario: text.optional(), reason: text.optional(),
   }), needs.answerNeed),
-  '/decisions/:id/confirm': post('decision', z.strictObject({ note: text, revisit: text.optional(), revisit_on: z.iso.date().optional() }), watch.confirmDecision),
-  '/conflicts/:id/close': post('conflict', z.strictObject({ note: text }), closeConflict),
   '/tickets/:id/no-scenario': post('ticket', z.strictObject({ reason: text }), work.workWithoutScenario),
   '/notifications/:id/seen': post('notification', none, (tx, _event, actor, i) => people.markSeen(tx, actor, i.notification)),
   '/proposals/:id/opinions': post('proposal', z.strictObject({ opinion: text, scenario: text.optional() }), (tx, event, _actor, i) => talk.giveOpinion(tx, event, i)),
@@ -94,14 +90,14 @@ const posts: Record<string, Post> = {
   '/marks/:id/close': post('mark', z.strictObject({ note: text }), closeMark),
   '/questions/:id/answers': post('question', z.strictObject({ answer: text }), (tx, event, _actor, i) => talk.answerQuestion(tx, event, i)),
   '/questions/:id/close': post('question', z.strictObject({
-    how: z.enum(['answered', 'does_not_matter', 'moved']), note: text.optional(),
+    how: z.enum(['resolved', 'dismissed']), note: text.optional(),
   }), talk.closeQuestion),
 };
 
 async function history(tx: Tx, id: string) {
   const graph = await Graph.load(tx);
   const item = graph.find(id);
-  const events = await rows(tx, 'select * from event where about = $1 or id = $2 order by id desc', [item.id, item.event_id]);
+  const events = await rows(tx, 'select * from event_by where about = $1 or id = $2 order by id desc', [item.id, item.event_id]);
   return events.map((e) => ({ at: e.at, by: who(graph, e), action: e.action, detail: e.detail }));
 }
 
@@ -114,7 +110,10 @@ function match<T>(routes: Record<string, T>, path: string): { route: T; name: st
   }
 }
 
-const numbered = ['question', 'mark', 'conflict', 'notification'];
+const numbered = ['question', 'mark', 'notification'];
+
+/** People see their own drafts, and nobody else's. */
+const personIn = (req: IncomingMessage) => String(req.headers['x-loom-person'] ?? 'nobody').toUpperCase();
 
 class NotFound extends Error {}
 
@@ -125,7 +124,7 @@ export function apiHandler(pool: pg.Pool) {
     if (req.method === 'GET') {
       const found = match(gets, path);
       if (!found) throw new NotFound('There is nothing at this address.');
-      return read(pool, (tx) => found.route(tx, found.id, Object.fromEntries(url.searchParams)));
+      return read(pool, personIn(req), (tx) => found.route(tx, found.id, Object.fromEntries(url.searchParams)));
     }
     const found = req.method === 'POST' && match(posts, path);
     if (!found) throw new NotFound('There is nothing at this address.');
@@ -143,7 +142,7 @@ export function apiHandler(pool: pg.Pool) {
     if (!checked.success) throw new LoomError(z.prettifyError(checked.error));
     const { key, run } = found.route;
     const input = { ...(checked.data as object), ...(key && { [key]: numbered.includes(key) ? Number(found.id) : found.id }) };
-    const actor = { actsFor: String(req.headers['x-loom-person'] ?? 'nobody').toUpperCase() };
+    const actor = { actsFor: personIn(req) };
     return act(pool, actor, found.name.split('/').at(-1)!, input, (tx, event) => run(tx, event, actor, input));
   };
 

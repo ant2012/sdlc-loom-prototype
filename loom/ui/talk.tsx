@@ -14,7 +14,7 @@ import { Badge } from '@/components/ui/badge';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { stateIcons } from '@/icons';
 import { call, Changed, copied, many, Me, versionOf, when, words, type Brief } from '@/lib/api';
-import { Action, Buttons, Failed, First, Linked, Person, Section, State } from '@/parts';
+import { Action, Buttons, Failed, First, Linked, Person, Section, State, upper } from '@/parts';
 
 type Message = {
   /** Both are there if it is about the scenario as the proposal would change it. */
@@ -97,6 +97,9 @@ function Thread({ title, state, list, end, children }: { title: ReactNode; state
   );
 }
 
+/** Being asked for an opinion holds nothing up, so it is never settled. */
+const settled = (q: Message) => ['resolved', 'dismissed', 'left_open'].includes(q.state!);
+
 /** Opinions about the whole proposal, and about each of its versions, are conversations of their own. */
 const opinionsIn = (list: Message[]) => [...Map.groupBy(list.filter((m) => m.kind === 'opinion'), (m) => m.scenario?.id ?? '').values()];
 const conversations = (list: Message[]) => list.filter((m) => m.kind === 'question').length + opinionsIn(list).length;
@@ -126,16 +129,17 @@ export function Messages({ list, about, proposal, closed, done }: { list: Messag
       <First list={[...open, ...questions.filter((q) => q.state !== 'open')]} n={4}>{(some: Message[]) => some.map((q) => {
         const answers = list.filter((m) => m.reply_to === q.id);
         return (
-          <Thread key={q.id} title={<>Question{on(q)}{answers.length > 0 && `, ${many(answers.length, 'answer')}`}</>} state={q.state} list={[q, ...answers]}
-            end={q.state !== 'open' && (
+          <Thread key={q.id} title={<>{settled(q) || q.state === 'open' ? 'Question' : 'Asked for an opinion'}{on(q)}{answers.length > 0 && `, ${many(answers.length, 'answer')}`}</>} state={q.state} list={[q, ...answers]}
+            end={settled(q) && (
               <div className="grid gap-2">
-                <Marker variant="separator" className="text-xs"><MarkerContent className="shrink! text-balance">{q.state === 'left_open' ? 'Left open when the proposal was closed' : `Closed as ${words(q.state!)}`}{q.closed_by && ` by ${q.closed_by.name}`}{q.closed_at && `, ${when(q.closed_at)}`}</MarkerContent></Marker>
+                <Marker variant="separator" className="text-xs"><MarkerContent className="shrink! text-balance">{q.state === 'left_open' ? 'Left open when the proposal was closed' : upper(words(q.state!))}{q.closed_by && ` by ${q.closed_by.name}`}{q.closed_at && `, ${when(q.closed_at)}`}</MarkerContent></Marker>
                 {q.note && <Marker className="justify-center text-xs"><MarkerContent className="max-w-prose text-center text-balance"><Linked>{q.note}</Linked></MarkerContent></Marker>}</div>)}>
+            {!closed && q.state === 'asked' && <Write label="Answer" path={`/questions/${q.id}/answers`} field="answer" done={done} />}
             {q.state === 'open' && <>
               <Write label="Answer" path={`/questions/${q.id}/answers`} field="answer" done={done} />
               <Buttons>
-                <Action icon={stateIcons.answered} label="Close as answered" about={q.text} path={`/questions/${q.id}/close`} body={{ how: 'answered' }} reason="note" done={done} />
-                <Action icon={stateIcons.does_not_matter} label="It does not matter" about={q.text} path={`/questions/${q.id}/close`} body={{ how: 'does_not_matter' }} reason="note" done={done} />
+                <Action icon={stateIcons.resolved} label="It is settled" about="For whoever made the proposal. It becomes a new revision, so everyone is asked to approve again." path={`/questions/${q.id}/close`} body={{ how: 'resolved' }} done={done} />
+                <Action icon={stateIcons.dismissed} label="It does not matter" about={`For those who approve: “${q.text}”`} path={`/questions/${q.id}/close`} body={{ how: 'dismissed' }} reason="note" required done={done} />
               </Buttons></>}
           </Thread>
         );

@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Item } from '@/components/ui/item';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { linkTo, many, useKept } from '@/lib/api';
+import { linkTo, many, named, useKept } from '@/lib/api';
 import { Box, Choice, More, Out, Quiet, Ref, Section, Wrong } from '@/parts';
 
 // ---- Mermaid ----
@@ -88,10 +88,12 @@ function useProduct(products?: { id: string; name: string }[]) {
   return { product, choice };
 }
 
+const isFor = (x: { only_for: { id: string }[] }, product: string) => x.only_for.some((p) => p.id === product);
+
 // ---- One scenario ----
 
 const wrongIn = (list: any[]) => list.filter((s) => s.looks_wrong?.length).length;
-const seen = (s: any) => s.evidence?.some((e: any) => e.kind !== 'source' && e.result === 'matches');
+const seen = (s: any) => s.evidence?.some((e: any) => e.result === 'matches');
 /** Of the statement in the list, so that a case in the diagram can lead to it. */
 export const placeOf = (scenario: string, key: string) => `${scenario}-${key}`;
 
@@ -112,7 +114,7 @@ function Case({ s, of }: { s: any; of: string }) {
     <li><Tooltip delayDuration={400}><TooltipTrigger asChild><Item asChild variant="outline" size="xs" className={cn('grid gap-0.5 text-left text-[13px] leading-snug hover:border-ring', seen(s) ? 'border-mark-seen' : 'border-dashed border-input', wrong && 'bg-bad')}>
       <button type="button" onClick={() => show(placeOf(of, s.key))}>
         <span>{wrong && <TriangleAlert className="mr-1.5 inline size-3.5 align-[-2px] text-bad-foreground" aria-label="Looks wrong." />}{s.when}</span>
-        {s.only_for && <span className="text-xs font-medium text-link">only {s.only_for.name}</span>}
+        {s.only_for && <span className="text-xs font-medium text-link">only {named(s.only_for)}</span>}
         {way && <span className="flex items-center gap-1 text-xs text-muted-foreground"><way.Icon className="size-3.5" />{way.say(s.place.back_to)}</span>}
       </button></Item></TooltipTrigger><TooltipContent side="left" sideOffset={6}>{s.then}</TooltipContent></Tooltip></li>
   );
@@ -174,14 +176,12 @@ const sequence = (s: any) => {
 export function StepsView({ s, of }: { s: any; of: string }) {
   const [view, setView] = useState('way');
   const several = partiesOf(s.steps).length > 2;
-  const { product, choice } = useProduct(s.products);
-  const whole = s.statements[0].only_for;
-  const others = product ? casesOf(s).filter((x) => x.only_for && x.only_for.id !== product.id) : [];
+  const { product, choice } = useProduct(casesOf(s).some((x) => x.only_for) ? s.products : []);
+  const others = product ? casesOf(s).filter((x) => x.only_for && !isFor(x, product.id)) : [];
   const mine = others.length ? { ...s, statements: s.statements.filter((x: any) => !others.includes(x)) } : s;
   return (
     <div className="grid min-w-0 grid-cols-1 gap-4">
-      {(several || (choice && !whole)) && <div className="flex flex-wrap gap-2.5">{several && <Choice label="Diagram" options={[['way', 'step by step'], ['between', 'who to whom']]} value={view} set={setView} />}{!whole && choice}</div>}
-      {whole && <Quiet>All of this is only about {whole.name}.</Quiet>}
+      {(several || choice) && <div className="flex flex-wrap gap-2.5">{several && <Choice label="Diagram" options={[['way', 'step by step'], ['between', 'who to whom']]} value={view} set={setView} />}{choice}</div>}
       {view === 'way' ? <Way key={product?.id} s={mine} of={of} /> : <Drawing label="Who passes what to whom" make={() => sequence(mine)} />}
       {others.length > 0 && <Quiet>Left out: {many(others.length, 'case')} of another product.</Quiet>}
       <Quiet>{view === 'way' ? 'A dashed frame: only read from the source. A solid one: seen running. Click a case to read what happens.' : 'The normal way only.'}</Quiet>
@@ -219,7 +219,7 @@ function leadsBack(order: string[], leads: { from: string; to: string }[]) {
 
 export function ProcessMap({ flow }: { flow: any }) {
   const { product, choice } = useProduct(flow.products);
-  const scenarios = flow.scenarios.filter((s: any) => !product || !s.only_for || s.only_for.id === product.id).map((s: any) => ({ ...s, ...(product && s.by_product?.[product.id]) }));
+  const scenarios = flow.scenarios.filter((s: any) => !product || !s.only_for || isFor(s, product.id)).map((s: any) => ({ ...s, ...(product && s.by_product?.[product.id]) }));
   const leads = flow.leads.filter((l: any) => [l.from, l.to].every((id) => scenarios.some((s: any) => s.id === id)));
   const linked = scenarios.filter((s: any) => leads.some((l: any) => l.from === s.id || l.to === s.id));
   // One of another process is only there for its arrow.
@@ -245,6 +245,29 @@ export function ProcessMap({ flow }: { flow: any }) {
       <Quiet>Solid arrows are the normal way, dashed ones a special case. With an orange frame, some of it looks wrong. {returns.length > 0 && '↑ goes back to an earlier one. '}{linked.some((s: any) => s.outside) && 'Other round boxes belong to another process. '}Click a box to open it.</Quiet></> : <p className="text-sm">{product ? `For ${product.name}, no` : 'No'} scenario here leads to another, so there is nothing to draw.</p>}
       {scenarios.length < flow.scenarios.length && <Quiet>Left out: {many(flow.scenarios.length - scenarios.length, 'scenario')} of another product.</Quiet>}
       {alone.length > 0 && <p className="text-sm"><span className="text-muted-foreground">At any time: </span>{alone.map((s: any, i: number) => <span key={s.id}>{i > 0 && ', '}<Ref plain to={s} /></span>)}</p>}
+    </Box></Section>
+  );
+}
+
+/** The processes inside a process, and which leads to which. */
+export function PartsMap({ parts: { parts, leads } }: { parts: any }) {
+  const linked = parts.filter((p: any) => leads.some((l: any) => l.from === p.id || l.to === p.id));
+  const back = leadsBack(linked.map((p: any) => p.id), leads);
+  const node = (id: string) => id.replace('-', '');
+  const make = (color: (name: string) => string) => ['flowchart TD',
+    ...linked.map((p: any) => `${node(p.id)}("${plain(p.name)}<br/>${many(p.scenarios, 'scenario')}${p.looks_wrong ? `<br/>${p.looks_wrong} of ${p.statements} look${p.looks_wrong === 1 ? 's' : ''} wrong` : ''}"):::${p.looks_wrong ? 'wrong' : 'fine'}`),
+    // Two arrows between the same boxes say more than a box for the way back, because there are few.
+    ...leads.map((l: any) => `${node(l.from)} ${l.when ? `-. "${plain(l.when)}" .->` : l.special || back.has(l) ? '-.->' : '-->'} ${node(l.to)}`),
+    `classDef fine fill:${color('muted')},stroke:${color('mark-rest')},color:${color('foreground')}`,
+    `classDef wrong fill:${color('muted')},stroke:${color('mark-bad')},stroke-width:1.5px,color:${color('foreground')}`,
+  ].join('\n');
+  const open = Object.fromEntries(linked.map((p: any) => [node(p.id), { to: linkTo(p.id), name: p.name }]));
+  return (
+    <Section title="How its parts follow each other"><Box>
+      {leads.length > 0 ? <><Drawing label="Which part of this process leads to which" make={make} open={open} />
+        <Quiet>Taken from the scenarios in each part. Solid arrows are the normal way, dashed ones a special case or a way back. With an orange frame, some of it looks wrong. Click a box to open it.</Quiet></>
+        : <p className="text-sm">No scenario of one part leads to another part, so there is nothing to draw.</p>}
+      {leads.length > 0 && linked.length < parts.length && <p className="text-sm"><span className="text-muted-foreground">Not linked to the others: </span>{parts.filter((p: any) => !linked.includes(p)).map((p: any, i: number) => <span key={p.id}>{i > 0 && ', '}<Ref plain to={p} /></span>)}</p>}
     </Box></Section>
   );
 }

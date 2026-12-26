@@ -1,6 +1,6 @@
 // Loom's own pieces, made of the components of shadcn/ui.
 import { Fragment, useContext, useEffect, useState, type ReactNode } from 'react';
-import { CalendarIcon, ChevronsUpDown, CircleAlert, Info, MoreHorizontal, SearchIcon, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { ChevronsUpDown, CircleAlert, Info, MoreHorizontal, SearchIcon, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { cn } from 'cn';
 import { toast } from 'sonner';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
@@ -9,7 +9,6 @@ import { Avatar as Round, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb';
 import { Button } from '@/components/ui/button';
-import { Calendar } from '@/components/ui/calendar';
 import { Card, CardContent } from '@/components/ui/card';
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList, CommandShortcut } from '@/components/ui/command';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
@@ -29,7 +28,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import { TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger } from '@/components/ui/trace';
 import { Glyph, iconOf, kindIcons, stateIcons } from '@/icons';
-import { call, Changed, copied, linkTo, Me, useApi, useSettled, when, words, type Brief, type usePages } from '@/lib/api';
+import { call, Changed, copied, linkTo, Me, useApi, useSettled, words, type Brief, type usePages } from '@/lib/api';
 
 /** The sign of Loom: two threads that run side by side and never mix. */
 export const Mark = ({ className }: { className?: string }) => (
@@ -117,7 +116,7 @@ export const Nothing = ({ children }: { children: ReactNode }) => <Empty classNa
 
 const tones: Record<string, 'good' | 'warn' | 'bad'> = {
   in_effect: 'good', approved: 'good', full: 'good', agreed: 'good', not_affected: 'good', matches: 'good',
-  verified: 'good', released: 'good', ready: 'good', answered_by_scenario: 'good', unanswered: 'warn', outdated: 'warn', switched_off: 'warn',
+  ready: 'good', partly_in_effect: 'warn', unanswered: 'warn', outdated: 'warn', switched_off: 'warn',
   objected: 'bad', contradicted: 'bad', affected: 'bad', differs: 'bad',
   cannot_tell: 'warn', not_assessed: 'warn', missing: 'warn', open: 'warn', proposed: 'warn', none: 'warn',
 };
@@ -266,11 +265,14 @@ function Search({ kind, label, pick, children }: { kind?: string; label: string;
   // The earlier results stay until the new ones are there.
   const [shown, setShown] = useState<{ total: number; found: any[] }>();
   useEffect(() => { if (items.data) setShown(items.data); }, [items.data]);
-  const found = (shown?.found ?? []).filter((i) => i.kind !== 'decision').slice(0, 9);
+  const found = (shown?.found ?? []).slice(0, 9);
+  // Enter takes the first result, also when the list has changed.
+  const [at, setAt] = useState('');
+  useEffect(() => { if (typed && shown?.found[0]) setAt(shown.found[0].id); }, [shown]);
   // Not before the results belong to what was typed.
   const choose = (i: any) => { if (typed === text.trim() && items.data === shown) pick(i); };
   return (
-    <Command shouldFilter={false}>
+    <Command shouldFilter={false} value={at} onValueChange={setAt}>
       <CommandInput autoFocus aria-label={label} placeholder={label} value={text} onValueChange={setText} />
       <CommandList>
         {shown && <CommandEmpty>Nothing has this name</CommandEmpty>}
@@ -302,21 +304,19 @@ export function Picker({ kind, label, value, set, clear }: { kind?: string; labe
 
 // ---- Acting ----
 
-/** One more thing to say in the form of an action. With `kind`, an item to find; with `options`, a choice. */
-export type Ask = { name: string; label: string; kind?: string; options?: [value: string, label: string][]; date?: boolean; optional?: boolean };
+/** One more thing to say in the form of an action. With `kind`, an item to find, or `several`; with `options`, a choice. */
+export type Ask = { name: string; label: string; kind?: string; options?: [value: string, label: string][]; several?: boolean; optional?: boolean };
 
-/** A day from today on, kept as the API wants it. */
-function Day({ id, value, set }: { id: string; value?: string; set: (v?: string) => void }) {
-  const [open, setOpen] = useState(false);
-  const day = value ? new Date(`${value}T00:00`) : undefined;
-  const pick = (d?: Date) => { set(d && [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, '0')).join('-')); setOpen(false); };
-  return (
-    <Popover open={open} onOpenChange={setOpen} modal>
-      <PopoverTrigger asChild><Button id={id} type="button" variant="outline" className={cn('justify-start font-normal', !day && 'text-muted-foreground')}><CalendarIcon />{day ? when(`${value}T00:00`) : 'Choose a day'}</Button></PopoverTrigger>
-      <PopoverContent align="start" className="w-auto p-0"><Calendar mode="single" autoFocus captionLayout="dropdown" startMonth={new Date()} endMonth={new Date(new Date().getFullYear() + 10, 11)} defaultMonth={day} selected={day} onSelect={pick} disabled={{ before: new Date() }} /></PopoverContent>
-    </Popover>
-  );
-}
+const filled = (value: any) => (Array.isArray(value) ? value.length > 0 : !!value);
+
+/** Chooses any number of items. */
+const Several = ({ kind, list, set }: { kind: string; list: Brief[]; set: (list: Brief[]) => void }) => (
+  <div className="grid gap-2">
+    {list.length > 0 && <ul className="flex flex-wrap gap-1.5">{list.map((i) => (
+      <li key={i.id}><Button type="button" variant="secondary" size="sm" aria-label={`Leave out ${i.name}`} onClick={() => set(list.filter((x) => x.id !== i.id))}>{i.name}<X aria-hidden="true" /></Button></li>))}</ul>}
+    <Picker kind={kind} label={list.length ? 'Add another…' : 'Choose…'} set={(i) => i && !list.some((x) => x.id === i.id) && set([...list, i])} />
+  </div>
+);
 
 /** A button that asks for what is needed, and shows a refusal of the rules where it was pressed. With `about`, it always asks first. */
 export function Action({ label, icon: Icon, path, body = {}, reason, required, fields = [], done, main, about }: {
@@ -339,7 +339,7 @@ export function Action({ label, icon: Icon, path, body = {}, reason, required, f
     setError('');
     try {
       await call(path, me, { ...body, ...(reason && text.trim() && { [reason]: text.trim() }),
-        ...Object.fromEntries(fields.flatMap((f) => (more[f.name] ? [[f.name, more[f.name].id ?? more[f.name]]] : []))) });
+        ...Object.fromEntries(fields.flatMap((f) => (filled(more[f.name]) ? [[f.name, f.several ? more[f.name].map((i: Brief) => i.id) : more[f.name].id ?? more[f.name]]] : []))) });
       setOpen(false);
       setText('');
       setMore({});
@@ -354,7 +354,7 @@ export function Action({ label, icon: Icon, path, body = {}, reason, required, f
   const asks = !!(reason || fields.length || about);
   const button = <Button variant={main ? 'default' : 'outline'} disabled={busy} onClick={asks ? undefined : () => void run()}>{busy && !open ? <Spinner /> : Icon && <Icon aria-hidden="true" />}{label}</Button>;
   if (!asks) return <span className="grid gap-2">{button}{error && <span role="alert"><Failed>{error}</Failed></span>}</span>;
-  const incomplete = (required && !text.trim()) || fields.some((f) => !f.optional && !more[f.name]);
+  const incomplete = (required && !text.trim()) || fields.some((f) => !f.optional && !filled(more[f.name]));
   return (
     <Dialog open={open} onOpenChange={(o) => { setOpen(o); setError(''); }}>
       <DialogTrigger asChild>{button}</DialogTrigger>
@@ -366,9 +366,10 @@ export function Action({ label, icon: Icon, path, body = {}, reason, required, f
               const set = (v: any) => setMore((m) => ({ ...m, [f.name]: v }));
               return (
                 <Field key={f.name}><FieldLabel htmlFor={`ask-${f.name}`}>{f.label}{f.optional && <span className="font-normal text-muted-foreground">optional</span>}</FieldLabel>
-                  {f.kind ? <Picker kind={f.kind} label="Choose…" value={more[f.name]} set={set} clear={f.optional ? 'Nobody or nothing' : undefined} />
+                  {f.several ? <Several kind={f.kind!} list={more[f.name] ?? []} set={set} />
+                    : f.kind ? <Picker kind={f.kind} label="Choose…" value={more[f.name]} set={set} clear={f.optional ? 'Nobody or nothing' : undefined} />
                     : f.options ? <Select value={more[f.name] ?? ''} onValueChange={set}><SelectTrigger id={`ask-${f.name}`} className="w-full"><SelectValue placeholder="Choose…" /></SelectTrigger><SelectContent>{f.options.map(([v, l]) => <SelectItem key={v} value={v}>{l}</SelectItem>)}</SelectContent></Select>
-                      : f.date ? <Day id={`ask-${f.name}`} value={more[f.name]} set={set} /> : <Input id={`ask-${f.name}`} value={more[f.name] ?? ''} onChange={(e) => set(e.target.value)} />}</Field>
+                      : <Input id={`ask-${f.name}`} value={more[f.name] ?? ''} onChange={(e) => set(e.target.value)} />}</Field>
               );
             })}
             {reason && <Field><FieldLabel htmlFor="ask-text">{required ? { words: 'In their own words', question: 'Your question', answer: 'Your answer', opinion: 'What you think' }[reason] ?? 'Why' : 'Note'}{!required && <span className="font-normal text-muted-foreground">optional</span>}</FieldLabel>
