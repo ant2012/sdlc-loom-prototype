@@ -1,5 +1,5 @@
 // The numbers of the company, and the lists behind them.
-import { CircleQuestionMark, Flag, SearchX, Ticket, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { Bot, CircleQuestionMark, Flag, SearchX, Ticket, TriangleAlert, type LucideIcon } from 'lucide-react';
 import { cn } from 'cn';
 import { Badge } from '@/components/ui/badge';
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -53,7 +53,7 @@ export function Overview() {
           {decisions?.total > 0 && <Panel title="Latest decisions" lead="What was agreed, and when" to="#/company/decisions" all={`All ${decisions.total.toLocaleString()}`}>
             <div className="-mx-4 -my-2"><Rows flat>{decisions.found.slice(0, 5).map((d: any) => <Row key={d.id} to={linkTo(d.id)} title={d.name} note={`${when(d.decided_at)}, ${many(d.scenarios, 'scenario')}`} tags={!d.still_stands && <State value="given up" />} />)}</Rows></div></Panel>}
           <Panel title="What the company consists of" lead="As far as Loom knows it"><Table><TableBody>
-            {([...Object.entries<number>(s.company).filter(([, n]) => n > 0).map(([k, n]) => [plural(k), n, kindIcons[k], `#/company/all/${k}`]), ...Object.entries<number>(s.tickets).map(([k, n]) => [`${k} tickets`, n, Ticket, '#/company/tickets'])] as [string, number, LucideIcon | undefined, string][])
+            {([...Object.entries<number>(s.company).filter(([, n]) => n > 0).map(([k, n]) => [plural(k), n, kindIcons[k], `#/company/all/${k}`]), ...(s.agents ? [['agents', s.agents, Bot, '#/company/agents']] : []), ...Object.entries<number>(s.tickets).map(([k, n]) => [`${k} tickets`, n, Ticket, '#/company/tickets'])] as [string, number, LucideIcon | undefined, string][])
               .map(([label, n, icon, to]) => <TableRow key={label} className="relative"><TableCell><a href={to} className="flex items-center gap-2 after:absolute after:inset-0"><Glyph is={icon} /><span className="first-letter:uppercase">{label}</span></a></TableCell><TableCell className="text-right font-mono text-xs tabular-nums">{n.toLocaleString()}</TableCell></TableRow>)}
           </TableBody></Table></Panel>
         </div>
@@ -92,6 +92,16 @@ export const AllTickets = () => (
     <Pages from={usePages('/tickets')} none="No ticket is known.">{(list) => (
       <Rows>{list.map((t) => <Row key={t.id} icon={Ticket} title={t.url ? <a href={t.url} target="_blank" rel="noreferrer" className="text-link underline-offset-4 hover:underline">{t.title}</a> : t.title} tags={<State value={t.state} />}>
         <Quiet>{t.id}{t.team && `, ${t.team.name}`}</Quiet>{t.refers_to.length > 0 && <Refs list={t.refers_to} />}</Row>)}</Rows>
+    )}</Pages>
+  </Page>
+);
+
+export const Agents = () => (
+  <Page path={[companyStep, { name: 'Agents' }]} title="Agents" lead="They draft, look things up, and record. They act for a person or a team, and never approve.">
+    <Pages from={usePages('/agents')} none="No agent has done anything yet.">{(list) => (
+      <Rows>{list.map((a) => <Row key={a.id} icon={Bot} title={a.name} tags={<span className="text-xs text-muted-foreground">{many(a.actions ?? 0, 'action')}{a.last_at && `, the last on ${when(a.last_at)}`}</span>}>
+        <p className="text-sm">Acts for <Ref plain to={a.acts_for} /></p>
+        {a.did && <Quiet>Most of all: {a.did.map((d: any) => `${words(d.action)} (${d.n.toLocaleString()})`).join(', ')}</Quiet>}</Row>)}</Rows>
     )}</Pages>
   </Page>
 );

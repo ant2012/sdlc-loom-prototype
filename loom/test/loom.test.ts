@@ -330,8 +330,24 @@ test('history cannot be changed, and says who acted for whom', async () => {
     await assert.rejects(world.pool.query(`delete from ${table}`), /never changed or deleted/);
   }
   const { found: [proposal] } = await world.person('PE-1')('/proposals');
-  const history = await world.person('PE-1')(`/items/${proposal.id}/history`);
-  assert.equal(history.at(-1).by, 'Test agent (agent) for Sam Starter');
+  const history = await world.person('PE-1')(`/history?about=${proposal.id}`);
+  assert.equal(history.found.at(-1).by, 'Test agent (agent) for Sam Starter');
+  const first = history.found.at(-1);
+  assert.deepEqual([first.action, 'detail' in first], ['start_proposal', false]);
+  const { proposal: draft } = await agent('start_proposal', { title: 'A secret', kind: 'change', why: 'x' });
+  const { found: [scenario] } = await world.person('PE-1')('/scenarios?state=in_effect');
+  await agent('revise_statements', { proposal: draft, scenario: scenario.id, title: 'A secret name' });
+  const seen = async (id: string) => (await world.person(id)(`/history?about=${scenario.id}`)).found.some((e: any) => e.in?.id === draft);
+  assert.deepEqual([await seen('PE-1'), await seen(people.Dina)], [true, false], 'nobody else sees that somebody drafts something');
+  await agent('delete_draft', { proposal: draft });
+  const { found: described } = await world.person('PE-1')('/items?kind=process');
+  assert.ok((await world.person('PE-1')(`/history?about=${described[0].id}`)).found.some((e: any) => e.action === 'describe_process'), 'also what named it without its ID');
+});
+
+test('agents are listed with whom they act for', async () => {
+  const { found } = await world.person('PE-1')('/agents');
+  assert.deepEqual([found[0].name, found[0].acts_for.id, found[0].actions > 10, found[0].did.length], ['Test agent', 'PE-1', true, 5]);
+  assert.equal((await world.person('PE-1')('/summary')).agents, found.length);
 });
 
 test('the API refuses unknown people and other web pages', async () => {
@@ -746,7 +762,7 @@ test('a copy without a server gives the same answers as the API', async () => {
   const { found: items } = await get('/items');
   const process = items.find((i: any) => i.kind === 'process').id;
   const same = [
-    '/summary', `/summary?about=${process}`, `/attention/${people.Dina}`, `/items/${process}`, '/tree?view=business', '/questions', '/gaps', '/not-covered', '/decisions', '/tickets',
+    '/summary', `/summary?about=${process}`, `/attention/${people.Dina}`, `/items/${process}`, '/tree?view=business', '/questions', '/gaps', '/not-covered', '/decisions', '/tickets', '/agents', `/history?about=${process}`,
     '/items', '/items?kind=person', `/items?words=${process}`, '/scenarios', '/scenarios?state=in_effect', '/scenarios?looks_wrong=yes', '/scenarios?state=proposed', `/scenarios?state=proposed&process=${process}`, `/scenarios?process=${process}`,
     `/scenarios?concerns=${people.Dina}&state=proposed`, '/proposals?state=live', '/proposals?state=closed', `/proposals?state=live&concerns=${people.Dina}`,
     '/points', `/points?concerns=${people.Dina}`, '/needs', '/needs?state=unanswered',
@@ -780,6 +796,8 @@ test('a copy without a server gives the same answers as the API', async () => {
   const plain = JSON.stringify(holdBack(noted, ['note The key is under the mat']));
   assert.ok(!plain.includes('mat') && plain.includes('red'), 'and a single note');
   assert.throws(() => holdBack(noted, ['note Nobody wrote this']), /There is no note/);
+  const gaps = { 'not-covered': { '/not-covered': { total: 2, found: [{ description: 'Who has the key' }, { description: 'Who paints' }] } }, items: { a: { not_covered: ['Who has the key', 'Who paints'] } } };
+  assert.deepEqual(holdBack(gaps, ['note Who has the key']), { 'not-covered': { '/not-covered': { total: 1, found: [{ description: 'Who paints' }] } }, items: { a: { not_covered: ['Who paints'] } } }, 'and a known gap');
   const asked = { questions: { '/questions': { found: [{ id: 7, question: 'Is the door open?' }, { id: 8, question: 'Is it late?' }] } }, proposals: { a: { problems: [{ text: 'Question 7 is open: Is the door open?' }] } } };
   const answers = JSON.stringify(holdBack(asked, ['question 7']));
   assert.ok(!answers.includes('door') && answers.includes('late'), 'a question can be held back everywhere');

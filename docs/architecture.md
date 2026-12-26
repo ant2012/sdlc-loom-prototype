@@ -104,6 +104,7 @@ The UI follows the same idea:
 | Know where something is | Every item shows the way to it, as in the tree: company, domain, product, process, scenario, or company, system, module, contract. If it is in several, the first one counts, and the page lists the others. A small screen shows the start, the step above, and the item. The rest opens from the dots |
 | See what is in one thing | A domain, a product, a system, and a process or team with others inside show their content on their page: as a tree, or as a list of all scenarios in it. The search there looks at every depth, for names and for situations. Other pages list their scenarios, and a long list can be searched. A person shows their teams, and an audience what is in effect for it |
 | Find something | Search by name or ID from every page. Choosing a process, team, or domain includes what is inside it |
+| See who did what | Every page of an item ends with the history of its actions: who, for whom, and when, without repeating what was written. The company page lists the agents, whom each acts for, and what it did most |
 | See only what matters | "Concern me" on scenarios, proposals, needs, and what Loom points out, and a page for my teams |
 | Decide | Approvals grouped by answer. Who is missing comes first |
 

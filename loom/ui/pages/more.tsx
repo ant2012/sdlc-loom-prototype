@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Glyph, iconOf, kindIcons, pointIcon, stateIcons } from '@/icons';
 import { linkTo, many, Me, named, useApi, useKept, usePages, when, words } from '@/lib/api';
 import { Bars } from '@/charts';
-import { Action, Box, Buttons, Choice, Fact, Filters, First, Page, Pages, Quiet, Quote, Ref, Refs, Row, Rows, Section, State, Tags, Linked } from '@/parts';
+import { Action, Box, Buttons, Choice, Fact, Filters, First, Fold, Page, Pages, Quiet, Quote, Ref, Refs, Row, Rows, Section, State, Tags, Linked } from '@/parts';
 
 /** What each kind of point is called in the filter. */
 export const kinds: Record<string, string> = {
@@ -80,6 +80,33 @@ const NeedRows = ({ path }: { path: string }) => (
   ))}</Rows>}</Pages>
 );
 
+/** What each action is called, where its name alone does not say it. */
+const deeds: Record<string, string> = {
+  answer: 'answered', approve: 'approved', object: 'objected', questions: 'asked a question', ask_question: 'asked a question', opinions: 'gave an opinion', give_opinion: 'gave an opinion',
+  start_proposal: 'started it', submit_proposal: 'submitted it', draft_scenario: 'drafted a scenario', revise_statements: 'changed statements', describe_steps: 'described the steps',
+  assess_impact: 'assessed the impact', record_evidence: 'recorded evidence', record_source: 'added sources', record_user_need: 'recorded a need', record_module_version: 'recorded a version',
+  remind: 'sent a reminder', correct_item: 'corrected it', withdraw: 'withdrew it', withdraw_proposal: 'withdrew it', revise_proposal: 'revised it', link_items: 'connected it',
+};
+const deed = (e: any) => (e.answer && deeds[e.answer]) ?? deeds[e.action] ?? (e.action.startsWith('describe_') ? 'described it' : words(e.action));
+
+/** Who did what to an item. It is loaded when somebody opens it. */
+export const PastActions = ({ about }: { about: string }) => <Fold title="History of actions"><Past about={about} /></Fold>;
+function Past({ about }: { about: string }) {
+  return (
+    <Pages from={usePages(`/history?${new URLSearchParams({ about })}`)} none="Nothing is recorded.">{(list) => {
+      // The same thing done several times in a row is one line.
+      const lines: { e: any; n: number }[] = [];
+      for (const e of list) {
+        const last = lines.at(-1);
+        if (last && last.e.by === e.by && deed(last.e) === deed(e) && last.e.in?.id === e.in?.id && when(last.e.at) === when(e.at)) last.n += 1;
+        else lines.push({ e, n: 1 });
+      }
+      return <ol className="grid gap-2 text-sm">{lines.map(({ e, n }, k) => (
+        <li key={k} className="flex flex-wrap gap-x-2"><span className="w-28 shrink-0 text-muted-foreground">{when(e.at)}</span><span>{e.by} {deed(e)}{n > 1 && `, ${n} times`}{e.in && <> in <Ref plain to={e.in} /></>}</span></li>))}</ol>;
+    }}</Pages>
+  );
+}
+
 /** The parts of an item page that only some kinds have. */
 export function ItemFacts({ i, me, done }: { i: any; me: string; done: () => void }) {
   const kind = i.kind as string;
@@ -99,7 +126,8 @@ export function ItemFacts({ i, me, done }: { i: any; me: string; done: () => voi
       {i.versions?.length > 0 && <Section title="Versions" count={i.versions.length}><First list={i.versions} n={5}>{(some) => <Rows>{some.map((v) => (
         <Row key={v.version} icon={stateIcons[v.released_at ? 'released' : 'draft']} title={v.version} note={v.changes || undefined}
           tags={<span className="text-xs text-muted-foreground">{v.out_of_production_at ? `in production until ${when(v.out_of_production_at)}` : v.released_at ? `in production since ${when(v.released_at)}` : 'not in production'}</span>} />))}</Rows>}</First></Section>}
-      {i.audiences?.length > 1 && <Section title="Who can get a change before others" count={i.audiences.length - 1}><Rows>{i.audiences.slice(1).map((a: any) => <Row key={a.id} to={linkTo(a.id)} title={a.name} note={a.id} />)}</Rows></Section>}
+      {i.audiences?.length > 0 && <Section title="Audiences" count={i.audiences.length}><Rows>{i.audiences.map((a: any, n: number) => (
+        <Row key={a.id} to={linkTo(a.id)} title={a.name} note={n === 0 ? 'All who use it' : 'Can get a change before others'} />))}</Rows></Section>}
       {i.delegations.length > 0 && <Section title="Approval is delegated"><Rows>{i.delegations.map((d: any, n: number) => (
         <Row key={n} tags={d.from.id === me && <Action label="Take back" path={`/items/${d.about.id}/take-back`} done={done} />}><p><Ref plain to={d.to} /> approves for <Ref plain to={d.from} /> about <Ref plain to={d.about} /></p></Row>))}</Rows></Section>}
       {(approves || leaves) && <Buttons>
