@@ -13,7 +13,7 @@ import { closeQuestion } from '../src/talk.ts';
 import { approveAll, checked, describeShop, draft, inEffect, openWorld, proofs, Refused, type World } from './world.ts';
 
 // Words with an underscore in the skills that are answers, not tools.
-const notTools = ['conflicts_with', 'looks_wrong', 'cannot_tell', 'not_affected', 'settles_questions', 'answers_needs', 'refers_to', 'source_base', 'only_situations', 'leads_to', 'only_for_products', 'recheck_every', 'due_after_start'];
+const notTools = ['conflicts_with', 'looks_wrong', 'cannot_tell', 'not_affected', 'settles_questions', 'answers_needs', 'refers_to', 'source_base', 'only_situations', 'leads_to', 'only_for_products', 'recheck_every', 'due_after_start', 'ends_here'];
 
 let world: World;
 let agent: Awaited<ReturnType<World['agent']>>;
@@ -58,7 +58,7 @@ test('an agent must act for someone', async () => {
 
 test('agents have no tool for what only people may do', async () => {
   const { tools } = await (await world.connect('PE-1')).listTools();
-  assert.equal(tools.length, 46);
+  assert.equal(tools.length, 45);
   assert.deepEqual(tools.filter((t) => /approve|object|confirm|close|effect/.test(t.name)), []);
 });
 
@@ -203,7 +203,7 @@ test('who approves depends on what changes', async () => {
   const content = draft(restock);
   await agent('draft_scenario', {
     proposal: tills, scenario: shelf.id, ...content,
-    variations: [...content.variations, { when: 'It was bought at a till', then: 'It is for sale at once.', proofs: proofs('Try it'), only_for_products: ['Shop tills'] }],
+    variations: [...content.variations, { when: 'It was bought at a till', then: 'It is for sale at once.', ends_here: false, proofs: proofs('Try it'), only_for_products: ['Shop tills'] }],
   });
   assert.deepEqual(names((await read(tills)).approvals), ['Dirk', 'Olga', 'Paul']);
   assert.deepEqual((await read(tills)).other_proposals_for_the_same_scenarios.map((p: any) => p.id), [move]);
@@ -458,7 +458,7 @@ test('a gap noted on a module counts for its system', async () => {
 });
 
 test('what looks wrong stays marked until it changes or a person closes it', async () => {
-  const odd = { when: 'It is asked for twice', then: 'It is granted twice.', looks_wrong: 'The shop loses money', proofs: proofs('Ask twice'), sources: [{ reference: 'gift.rb:9' }] };
+  const odd = { when: 'It is asked for twice', then: 'It is granted twice.', ends_here: false, looks_wrong: 'The shop loses money', proofs: proofs('Ask twice'), sources: [{ reference: 'gift.rb:9' }] };
   const content = draft({ title: 'A birthday present is granted', situation: 'Somebody has a birthday today.', outcome: { then: 'A present arrives by post.', proofs: proofs('Wait'), sources: [{ reference: 'gift.rb:1' }] }, variations: [odd] });
   const scenario = await inEffect(world, agent, content); // The mark did not hold it up.
   const wrong = async () => (await agent('find_scenarios', { looks_wrong: true, in_full: true })).found.map((s: any) => [s.id, s.looks_wrong.map((w: any) => w.statement)]);
@@ -646,7 +646,7 @@ test('a list of proposals counts the conversations of each, and which are open',
 
 test('single statements can be changed without sending the whole scenario', async () => {
   const { proposal } = await agent('start_proposal', { title: 'Describe parcels', kind: 'existing', why: 'It works like this today.' });
-  const variations = ['one', 'two', 'three'].map((n) => ({ when: `Parcel ${n} is lost`, then: `Clerk ${n} looks for it.`, looks_wrong: `Nobody tells customer ${n}`, proofs: proofs(`The search of clerk ${n}`), sources: [{ reference: `parcel.rb:${n}` }] }));
+  const variations = ['one', 'two', 'three'].map((n) => ({ when: `Parcel ${n} is lost`, then: `Clerk ${n} looks for it.`, ends_here: false, looks_wrong: `Nobody tells customer ${n}`, proofs: proofs(`The search of clerk ${n}`), sources: [{ reference: `parcel.rb:${n}` }] }));
   const { scenario } = await agent('draft_scenario', { proposal, ...draft({ title: 'A parcel is lost on its way', situation: 'The carrier lost it.', variations }) });
   const shown = async () => Object.fromEntries((await agent('read_scenario', { scenario, in_full: true })).statements.map((s: any) => [s.key, s]));
   const evidence = ['V1', 'V2'].map((statement) => ({ statement, products: ['Web shop', 'Shop tills'], reference: 'a check', result: 'matches', seen_on: '3.2.0' }));
@@ -665,12 +665,12 @@ test('single statements can be changed without sending the whole scenario', asyn
   await assert.rejects(agent('revise_statements', { proposal, scenario, change: [{ statement: 'V9', then: 'x' }] }), /has no statement "V9"/);
   const { statements } = await agent('revise_statements', {
     proposal, scenario, remove: ['V1'], checked, seen_on: '3.2.0', change: [{ statement: 'V3', then: 'Nobody looks for it.', looks_wrong: '' }],
-    add: [{ when: 'It turns up again', then: 'It is sent on.', sources: [{ reference: 'parcel.rb:9' }] }],
+    add: [{ when: 'It turns up again', then: 'It is sent on.', ends_here: false, sources: [{ reference: 'parcel.rb:9' }] }],
   });
-  assert.deepEqual(statements.map((s: any) => s.when), [undefined, 'Parcel two is lost', 'Parcel three is lost', 'It turns up again']);
-  const why = (text: string) => agent('revise_statements', { proposal, scenario, change: [{ statement: 'V1', looks_wrong: text }] });
-  const marks = async () => ((await shown()).V1.looks_wrong ?? []).map((w: any) => w.why);
-  const reworded = await agent('revise_statements', { proposal, scenario, change: [{ statement: 'V1', when: 'Parcel two is gone' }] });
+  assert.deepEqual(statements.map((s: any) => [s.statement, s.when]), [['outcome', undefined], ['V2', 'Parcel two is lost'], ['V3', 'Parcel three is lost'], ['V4', 'It turns up again']], 'the others keep their numbers');
+  const why = (text: string) => agent('revise_statements', { proposal, scenario, change: [{ statement: 'V2', looks_wrong: text }] });
+  const marks = async () => ((await shown()).V2.looks_wrong ?? []).map((w: any) => w.why);
+  const reworded = await agent('revise_statements', { proposal, scenario, change: [{ statement: 'V2', when: 'Parcel two is gone' }] });
   assert.doesNotMatch(JSON.stringify(reworded.problems), /no reference/, 'sources that stay are not reported as missing');
   await why('A better reason');
   assert.deepEqual(await marks(), ['A better reason'], 'an author can reword a mark');
@@ -680,29 +680,29 @@ test('single statements can be changed without sending the whole scenario', asyn
   assert.deepEqual(await marks(), ['A better reason'], 'or bring it back');
   await agent('submit_proposal', { proposal });
   const other = await world.agent(people.Dina);
-  await other('mark_as_wrong', { scenario, statement: 'V1', why: 'Dina thinks so' });
+  await other('mark_as_wrong', { scenario, statement: 'V2', why: 'Dina thinks so' });
   await assert.rejects(why(''), /someone else made it/);
 
-  const known = { statement: 'V1', reference: 'parcel.rb:two', seen_on: (await shown()).V1.sources[0].seen_on };
-  await agent('record_source', { scenario, proposal, sources: [known, { statement: 'V1', reference: 'The handbook, page 4', observed: 'The same in words' }] });
-  assert.deepEqual((await shown()).V1.sources.map((e: any) => [e.reference, e.seen_on, e.observed]), [['parcel.rb:two', known.seen_on, undefined], ['The handbook, page 4', undefined, 'The same in words']], 'the same place is there once, and a document has no version');
+  const known = { statement: 'V2', reference: 'parcel.rb:two', seen_on: (await shown()).V2.sources[0].seen_on };
+  await agent('record_source', { scenario, proposal, sources: [known, { statement: 'V2', reference: 'The handbook, page 4', observed: 'The same in words' }] });
+  assert.deepEqual((await shown()).V2.sources.map((e: any) => [e.reference, e.seen_on, e.observed]), [['parcel.rb:two', known.seen_on, undefined], ['The handbook, page 4', undefined, 'The same in words']], 'the same place is there once, and a document has no version');
 
   const blind = await agent('read_scenario', { scenario, only_situations: true });
-  assert.deepEqual(blind.cases[1], { statement: 'V1', when: 'Parcel two is gone' });
+  assert.deepEqual(blind.cases[1], { statement: 'V2', when: 'Parcel two is gone' });
   assert.doesNotMatch(JSON.stringify(blind), /Clerk|reason|parcel\.rb/);
 
   const last = await shown();
-  assert.equal(last.V2.then, 'Nobody looks for it.');
-  assert.equal(last.V2.looks_wrong, undefined, 'an empty mark takes it back');
-  assert.deepEqual(last.V2.sources.map((e: any) => e.reference), ['parcel.rb:three']);
+  assert.equal(last.V3.then, 'Nobody looks for it.');
+  assert.equal(last.V3.looks_wrong, undefined, 'an empty mark takes it back');
+  assert.deepEqual(last.V3.sources.map((e: any) => e.reference), ['parcel.rb:three']);
 });
 
 test('agents get short answers, and the rest when they ask', async () => {
   const at = 'https://github.com/o/r/blob/v1/';
   const { proposal } = await agent('start_proposal', { title: 'Describe kites', kind: 'existing', why: 'x', source_base: at });
   const variations = [
-    { when: 'There is no wind', then: 'The kite stays down.', looks_wrong: 'Nobody says so', sources: [{ reference: 'kite.rb#L2', observed: 'No message' }] },
-    { when: 'The string breaks', then: 'The kite is gone.', proofs: proofs('An empty hand'), sources: [{ reference: 'https://example.org/string.rb' }] },
+    { when: 'There is no wind', then: 'The kite stays down.', ends_here: false, looks_wrong: 'Nobody says so', sources: [{ reference: 'kite.rb#L2', observed: 'No message' }] },
+    { when: 'The string breaks', then: 'The kite is gone.', ends_here: false, proofs: proofs('An empty hand'), sources: [{ reference: 'https://example.org/string.rb' }] },
   ];
   const { scenario } = await agent('draft_scenario', { proposal, ...draft({
     title: 'A kite is flown', situation: 'Somebody has a kite.', outcome: { then: 'It flies.', sources: [{ reference: 'kite.rb#L1' }] }, variations, seen_on: 'v1',
@@ -809,7 +809,7 @@ test('a copy without a server gives the same answers as the API', async () => {
 });
 
 test('a new name alone is agreed without anything to deliver, and becomes a change with the first other word', async () => {
-  const socks = { id: await inEffect(world, agent, draft({ title: 'Socks are knitted', situation: 'Grandmother has wool.', outcome: { then: 'Two warm socks lie there.', sources: [{ reference: 'sock.rb:1' }] }, variations: [{ when: 'The wool runs out', then: 'One sock lies there.', sources: [{ reference: 'sock.rb:2' }] }] })) };
+  const socks = { id: await inEffect(world, agent, draft({ title: 'Socks are knitted', situation: 'Grandmother has wool.', outcome: { then: 'Two warm socks lie there.', sources: [{ reference: 'sock.rb:1' }] }, variations: [{ when: 'The wool runs out', then: 'One sock lies there.', ends_here: true, sources: [{ reference: 'sock.rb:2' }] }] })) };
   const before = await agent('read_scenario', { scenario: socks.id, in_full: true });
   const proposal = await startChange('A better name');
   const behavior = async () => (await agent('read_proposal', { proposal, scenario: socks.id })).scenarios[0].proposed.behavior;
@@ -830,7 +830,7 @@ test('a new name alone is agreed without anything to deliver, and becomes a chan
 
 test('many variations are only a suggestion', async () => {
   const { proposal } = await agent('start_proposal', { title: 'Describe flags', kind: 'existing', why: 'x' });
-  const variations = Array.from({ length: 16 }, (_, n) => ({ when: `The flag has colour number ${n}`, then: `Pole ${n} is used.`, sources: [{ reference: `flag.rb:${n}` }] }));
+  const variations = Array.from({ length: 16 }, (_, n) => ({ when: `The flag has colour number ${n}`, then: `Pole ${n} is used.`, ends_here: false, sources: [{ reference: `flag.rb:${n}` }] }));
   const { suggestions, problems } = await agent('draft_scenario', { proposal, ...draft({ title: 'A flag is raised', situation: 'The sun comes up.', outcome: { then: 'It waves.', sources: [{ reference: 'flag.rb:x' }] }, variations }) });
   assert.match(suggestions[0].text, /16 variations/);
   assert.deepEqual(problems.filter((p: any) => /variations/.test(p.text)), [], 'it is no problem that somebody has to dismiss');

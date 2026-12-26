@@ -16,7 +16,7 @@ Goal: scenarios that a product owner can read and approve, each traced to the co
 5. For each situation, `find_scenarios`, read the code, go through the cases below, then `draft_scenario`.
 6. Read the closest scenarios that Loom names for the new draft. If one already describes the behavior, refer to it.
 7. Look for faults, as described below.
-8. `describe_steps` for each scenario, as described below.
+8. Say with `leads_to` what can come next, as described below.
 9. `read_proposal`, sort out what is in the way, then `submit_proposal`.
 
 To correct or add a statement later, use `revise_statements` instead of sending the scenario again.
@@ -57,19 +57,21 @@ Do this as a pass of its own, when all scenarios of the process are drafted. Whi
 3. Ask each time: what stops this? If nothing does, what is the result for the customer and for the shop?
 4. Add what you find as variations with `looks_wrong`. If the code does not settle it, run it with /loom:prove.
 
-## Steps
+## Order
 
-People see a scenario as a diagram if you say in what order things happen. Do it last, because a new variation needs a place too.
+People see a scenario as a line from its situation to the expected outcome, and a process as a map of its scenarios. Loom draws both from what you say about each variation and outcome.
 
-- Take the order from the code: follow the request from its start. Do not work it out from the statements.
-- Write only what someone in the business would name. Mostly 3 to 8 steps are enough. Leave out what only a developer cares about.
-- Give everyone who takes part the same short name in every scenario. The answer lists the names already used.
-- Place each variation where it first differs, not where people notice it.
-- `leads_to` is what happens next in the process. A scenario that is only needed for understanding belongs in `refers_to`.
+- `position` is the point where a variation leaves the normal way. Take the order from the code: follow the request from its start. Count the points from 1, and give all that leave at the same point the same number. Leave it out for what can happen at any time.
+- Place a variation where it first differs, not where people notice it.
+- `ends_here` is true if the expected outcome no longer happens. If it still does, only with a difference or something in addition, it is false. Decide it from the code, not from how bad the case is.
+- Many variations that can happen at any time are a sign of another situation. Changing or deleting later what a scenario creates is often a scenario of its own.
+- Do not write down the steps in between. If it matters who passes what to whom, an outcome says so.
+- `leads_to` names what can come next in the process, at the outcome or at the variation that leads there. Set it with `revise_statements` when all scenarios of the process are drafted, because the next one has to exist. What is only needed for understanding belongs in `refers_to`.
+- A link has no condition. The situation of the next scenario has to say when it applies. If it does not, make it more exact.
 
 ## Rules
 
-- Write plain business language. No class names, screens, or code.
+- Write plain business language. No class names, screens, or code. This holds for the reason of the proposal too. Links to code are only for `sources`.
 - Give every statement its own source: a link to the line, at a fixed version.
 - If something looks wrong, describe it as it is and say why in `looks_wrong`: who is harmed, and how. It does not hold up the approval. Ask a question only if people have to answer before they can approve.
 - If the code alone does not settle it, ask a question, or run it with /loom:prove.

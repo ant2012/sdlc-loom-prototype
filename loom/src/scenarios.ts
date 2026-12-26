@@ -3,7 +3,6 @@ import { deleteDraft, each, LoomError, once, refusedForAgents, row, rows, rowsOf
 import { Graph, PAGE, unique, type Brief, type Item, type Page } from './graph.ts';
 import { deliveryOf, unprovenAnswers } from './delivery.ts';
 import { notify } from './people.ts';
-import { loadFlow, type Branch, type Next, type Step } from './steps.ts';
 
 /** Someone thinks the software should not do this. */
 export type Mark = { id: number; why: string; agent: string | null; acts_for: string };
@@ -13,13 +12,17 @@ export type Proof = { id: number; outcome_id: number; what: string; how: string;
 
 /** An outcome of a version. The main one has the key "outcome" and no condition; the variations are "V1", "V2", and so on. */
 export type Statement = {
-  id: number; key: string; condition: string; result: string;
+  id: number; key: string; number: number; condition: string; result: string;
   proofs: Proof[];
   /** The products a variation is limited to. */
   only_for: string[];
   wrong: Mark[];
-  /** Where a variation leaves the steps. */
-  branch?: Branch;
+  /** The point where a variation leaves the normal way. Null if it can happen at any time, and for the main outcome. */
+  position: number | null;
+  /** Whether the expected outcome no longer happens. Null for the main outcome. */
+  ends_here: boolean | null;
+  /** The scenarios that can come next. */
+  next: string[];
 };
 
 export type Content = {
@@ -30,7 +33,6 @@ export type Content = {
   processes: string[]; products: string[]; applies: { process: string; product: string }[];
   /** Business ops teams that have to do something for it. It follows from proofs of work done by people. */
   modules: string[]; teams: string[]; refers_to: string[];
-  steps: Step[]; next: Next[];
 };
 
 /** The states of versions that people have agreed to and that nothing has replaced. */
@@ -48,8 +50,11 @@ type Source = {
 
 export type EvidenceLevel = 'none' | 'from_source' | 'full' | 'outdated' | 'contradicted';
 
+/** How people name an outcome of a version. */
+export const nameOf = (number: number) => (number ? `V${number}` : 'outcome');
+
 /** What belongs to a version, without its state. */
-type Inside = Pick<Content, 'statements' | 'processes' | 'products' | 'applies' | 'modules' | 'teams' | 'refers_to' | 'steps' | 'next'>;
+type Inside = Pick<Content, 'statements' | 'processes' | 'products' | 'applies' | 'modules' | 'teams' | 'refers_to'>;
 
 export async function contents(tx: Tx, where: string, values: unknown[]): Promise<Content[]> {
   return withInside(tx, await rows(tx, where, values));
@@ -73,9 +78,10 @@ async function loadInside(tx: Tx, ids: number[]): Promise<Map<number, Inside>> {
   ), (a) => a.version_id);
   const statements = await rows(
     tx,
-    `select o.scenario_version_id as version_id, o.position, s.id, coalesce(s.situation, '') as condition, s.expected_outcome as result,
-       array(select p.product_id from outcome_product p where p.outcome_id = s.id order by p.product_id) as only_for
-     from version_outcome o join outcome s on s.id = o.outcome_id where o.scenario_version_id = any($1) order by o.position`,
+    `select o.scenario_version_id as version_id, o.number, o.position, o.ends_here, s.id, coalesce(s.situation, '') as condition, s.expected_outcome as result,
+       array(select p.product_id from outcome_product p where p.outcome_id = s.id order by p.product_id) as only_for,
+       array(select n.next_scenario_id from outcome_next n where n.scenario_version_id = o.scenario_version_id and n.outcome_id = o.outcome_id order by length(n.next_scenario_id), n.next_scenario_id) as next
+     from version_outcome o join outcome s on s.id = o.outcome_id where o.scenario_version_id = any($1) order by o.number`,
     [ids],
   );
   const proofs = Map.groupBy(await loadProofs(tx, unique(statements.map((s) => s.id))), (p) => p.outcome_id);
@@ -84,17 +90,15 @@ async function loadInside(tx: Tx, ids: number[]): Promise<Map<number, Inside>> {
   ), (m) => `${m.version_id} ${m.outcome_id}`);
   const linksOf = Map.groupBy(links, (l) => l.version_id);
   const statementsOf = Map.groupBy(statements, (s) => s.version_id);
-  const flow = await loadFlow(tx, ids);
   return new Map(ids.map((id) => {
     const linked = (kind: string) => (linksOf.get(id) ?? []).filter((l) => l.kind === kind).map((l) => l.item_id as string);
     const mine = applies.get(id) ?? [];
     return [id, {
-      statements: (statementsOf.get(id) ?? []).map(({ version_id: _, position, ...s }) => ({
-        ...s, key: position ? `V${position}` : 'outcome', proofs: proofs.get(s.id) ?? [], wrong: marks.get(`${id} ${s.id}`) ?? [], branch: flow.branches.get(`${id} ${s.id}`),
+      statements: (statementsOf.get(id) ?? []).map(({ version_id: _, ...s }) => ({
+        ...s, key: nameOf(s.number), proofs: proofs.get(s.id) ?? [], wrong: marks.get(`${id} ${s.id}`) ?? [],
       })) as unknown as Statement[],
       processes: linked('process'), products: unique(mine.map((a) => a.product)), applies: mine.map(({ process, product }) => ({ process, product })),
       modules: linked('module'), teams: linked('team'), refers_to: linked('refers_to'),
-      steps: flow.steps.get(id) ?? [], next: flow.next.get(id) ?? [],
     }];
   }));
 }
@@ -329,12 +333,12 @@ export function showContent(graph: Graph, c: Content, found?: { evidence: Eviden
   return {
     title: c.title,
     situation: c.situation,
-    ...(c.steps.length && { steps: c.steps.map((s, i) => ({ step: i + 1, who: s.who, does: s.does, to: s.receiver || undefined, source: s.source || undefined })) }),
     statements: c.statements.map((s) => ({
       key: s.key,
       ...(s.key !== 'outcome' && { when: s.condition }),
       then: s.result,
-      ...(s.branch && { place: { at_step: s.branch.at_step, goes: s.branch.goes, back_to: s.branch.back_to ?? undefined } }),
+      ...(s.key !== 'outcome' && { position: s.position ?? undefined, ends_here: s.ends_here }),
+      ...(s.next.length && { leads_to: s.next.map((id) => graph.brief(id)) }),
       ...(s.only_for.length && { only_for: s.only_for.map((p) => graph.brief(p)) }),
       ...(s.proofs.length && { proofs: s.proofs.map((p) => ({
         what: p.what, how: p.how, ...(p.recheck_days && { recheck_every: inDays(p.recheck_days) }), ...(p.due_days && { due_after_start: inDays(p.due_days) }),
@@ -358,7 +362,6 @@ export function showContent(graph: Graph, c: Content, found?: { evidence: Eviden
     modules: c.modules.map((id) => graph.brief(id)),
     teams: c.teams.map((id) => graph.brief(id)),
     refers_to: c.refers_to.map((id) => graph.brief(id)),
-    ...(c.next.length && { leads_to: c.next.map((n) => ({ ...graph.brief(n.scenario_id), when: n.condition || undefined })) }),
   };
 }
 
@@ -370,6 +373,15 @@ export async function showWithEvidence(tx: Tx, graph: Graph, c: Content) {
     behavior: c.behavior, ...showContent(graph, c, found), evidence_level: (await judge(tx, [c])).get(c.id)!.level,
     ...(checked.length && { checked: Object.fromEntries(checked.map((k) => [k.looked_for, k.found])) }),
   };
+}
+
+/** Which statements a proposed version words differently or drops, and those it adds. */
+function wouldTouch(now: Content, proposed?: Content) {
+  if (!proposed) return {};
+  const says = (s: Statement) => JSON.stringify([s.condition, s.result, s.only_for, s.ends_here]);
+  const changes = now.statements.filter((s) => !proposed.statements.some((x) => x.key === s.key && says(x) === says(s))).map((s) => s.key);
+  const adds = proposed.statements.filter((s) => !now.statements.some((x) => x.key === s.key)).map((s) => ({ key: s.key, when: s.condition, then: s.result, position: s.position ?? undefined, ends_here: s.ends_here }));
+  return { ...(changes.length && { changes }), ...(adds.length && { adds }) };
 }
 
 export async function readScenario(tx: Tx, ref: string) {
@@ -396,8 +408,8 @@ export async function readScenario(tx: Tx, ref: string) {
   );
   const referring = (await currentContents(tx, await scenariosLinkedTo(tx, [id], ['refers_to']))).filter((c) => c.refers_to.includes(id));
   const before = (await currentContents(tx, (await rows<{ scenario_id: string }>(
-    tx, 'select distinct v.scenario_id from version_next n join scenario_version v on v.id = n.scenario_version_id where n.scenario_id = $1', [id],
-  )).map((r) => r.scenario_id))).flatMap((c) => c.next.filter((n) => n.scenario_id === id).map((n) => ({ ...graph.brief(c.scenario_id), when: n.condition || undefined })));
+    tx, 'select distinct v.scenario_id from outcome_next n join scenario_version v on v.id = n.scenario_version_id where n.next_scenario_id = $1', [id],
+  )).map((r) => r.scenario_id))).filter((c) => c.statements.some((s) => s.next.includes(id))).map((c) => graph.brief(c.scenario_id));
   return {
     id,
     state: now.state,
@@ -410,7 +422,7 @@ export async function readScenario(tx: Tx, ref: string) {
       select c.id from proposal_change c left join scenario_version v on v.id = c.scenario_version_id where coalesce(v.scenario_id, c.scenario_id) = $1)`, id),
     ...(before.length && { comes_after: before }),
     referred_to_by: referring.map((c) => graph.brief(c.scenario_id)),
-    open_proposals: await withTalk(tx, open.map((p) => ({ ...graph.brief(p.id), action: p.action })), (p, t) => t.proposal_id === p.id && (!t.scenario_id || t.scenario_id === id)),
+    open_proposals: await withTalk(tx, open.map((p) => ({ ...graph.brief(p.id), action: p.action, ...wouldTouch(now, versions.find((v) => v.proposal_id === p.id && v.id !== now.id)) })), (p, t) => t.proposal_id === p.id && (!t.scenario_id || t.scenario_id === id)),
     history: await each(agreed.filter((v) => v.id !== now.id), async (v) => (
       { version: v.number, state: v.state, ...(await showWithEvidence(tx, graph, v)) }
     )),

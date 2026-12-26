@@ -244,6 +244,8 @@ A version consists of outcomes: the main one, and one for each variation. An out
 erDiagram
     outcome ||--o{ outcome_doubt : outcome_id
     person |o--o{ outcome_doubt : closed_by_id
+    version_outcome ||--o{ outcome_next : scenario_version_id
+    scenario ||--o{ outcome_next : next_scenario_id
     outcome ||--o{ outcome_product : outcome_id
     product ||--o{ outcome_product : product_id
     outcome ||--o{ outcome_source : outcome_id
@@ -260,15 +262,10 @@ erDiagram
     scenario_version |o--o{ scenario_version : previous_version_id
     scenario_version ||--o{ version_alike : version_a
     scenario_version ||--o{ version_alike : version_b
-    scenario_version ||--o{ version_branch : scenario_version_id
-    outcome ||--o{ version_branch : outcome_id
     scenario_version ||--o{ version_check : scenario_version_id
-    scenario_version ||--o{ version_next : scenario_version_id
-    scenario ||--o{ version_next : scenario_id
     scenario_version ||--o{ version_outcome : scenario_version_id
     outcome ||--o{ version_outcome : outcome_id
     scenario_version ||--o| version_search : scenario_version_id
-    scenario_version ||--o{ version_step : scenario_version_id
     scenario {
         text id PK
         text name
@@ -286,7 +283,14 @@ erDiagram
     version_outcome {
         int8 scenario_version_id PK, FK
         int8 outcome_id PK, FK
-        int4 position
+        int4 number
+        int4 position "optional"
+        bool ends_here "optional"
+    }
+    outcome_next {
+        int8 scenario_version_id PK, FK
+        int8 outcome_id PK
+        text next_scenario_id PK, FK
     }
     outcome {
         int8 id PK
@@ -345,26 +349,6 @@ erDiagram
         int8 scenario_version_id PK, FK
         text looked_for PK
         text found
-    }
-    version_step {
-        int8 scenario_version_id PK, FK
-        int4 position PK
-        text who
-        text does
-        text receiver
-        text source
-    }
-    version_branch {
-        int8 scenario_version_id PK, FK
-        int8 outcome_id PK, FK
-        int4 at_step
-        text goes
-        int4 back_to "optional"
-    }
-    version_next {
-        int8 scenario_version_id PK, FK
-        text scenario_id PK, FK
-        text condition PK
     }
     version_search {
         int8 scenario_version_id PK, FK

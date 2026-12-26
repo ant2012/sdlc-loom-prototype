@@ -2,14 +2,13 @@
 import { readFile } from 'node:fs/promises';
 import type pg from 'pg';
 import { openPool, type Tx } from './db.ts';
-import { checkMove, moveApprovals, moveData } from './migrate.ts';
+import { moveApprovers, movePoints, type Answers } from './migrate.ts';
 
 const sql = (name: string) => readFile(new URL(`../db/${name}.sql`, import.meta.url), 'utf8');
 
 /** What is not a table can be replaced at any time. */
 export const applyRules = async (tx: Tx) => { await tx.query(await sql('rules')); };
 
-/** Before anything is written: afterwards, the database refuses it until the end. */
 const createTables = async (tx: Tx) => { await tx.query(await sql('schema')); await tx.query(await sql('indexes')); };
 
 const roles = `insert into role (name, approves_for) values ('Product owner', 'owns'), ('Team lead', 'delivers'), ('Member', null)`;
@@ -38,21 +37,16 @@ export const setup = (pool: pg.Pool, firstPerson: string) => once(pool, async (t
   await applyRules(tx);
 });
 
-/** Moves a database from before the model of the concept into the new tables. The old ones stay, in a schema of their own. */
-export const upgrade = (pool: pg.Pool) => once(pool, async (tx) => {
-  const { rows: [old] } = await tx.query("select 1 from information_schema.tables where table_schema = 'public' and table_name = 'item' and table_type = 'BASE TABLE'");
-  if (!old) {
-    await tx.query(await sql('indexes'));
-    return applyRules(tx);
-  }
-  await tx.query('alter schema public rename to before_concept_model');
-  await tx.query('create schema public');
-  await tx.query('alter extension pg_trgm set schema public');
-  await createTables(tx);
-  await moveData(tx, () => tx.query(roles));
+/** Brings a database up to date. One that still has steps is moved, see src/migrate.ts. */
+export const upgrade = (pool: pg.Pool, answers: Answers = {}) => once(pool, async (tx) => {
+  const has = async (table: string) => (await tx.query('select to_regclass($1) as t', [`public.${table}`])).rows[0].t !== null;
+  const { rows: [older] } = await tx.query("select 1 from information_schema.tables where table_schema = 'public' and table_name = 'item' and table_type = 'BASE TABLE'");
+  if (older) throw new Error('This Loom is from before the model of the concept. Run the setup of commit b27ee31 first, then this one.');
+  const moved = await has('version_step') ? await movePoints(tx, answers) : undefined;
+  await tx.query(await sql('indexes'));
   await applyRules(tx);
-  await moveApprovals(tx);
-  return checkMove(tx);
+  if (moved) await moveApprovers(tx);
+  return moved;
 });
 
 if (import.meta.main) {
@@ -60,8 +54,9 @@ if (import.meta.main) {
   const name = process.argv[2] ?? 'Loom starter';
   const exists = (await pool.query("select coalesce(to_regclass('public.item'), to_regclass('public.event')) as t")).rows[0].t;
   if (exists) {
-    const moved = await upgrade(pool);
-    if (moved) console.log('The data is in the tables of the new model. The old tables are in the schema before_concept_model.', moved);
+    const file = process.env.LOOM_ANSWERS;
+    const moved = await upgrade(pool, file ? JSON.parse(await readFile(file, 'utf8')) : {});
+    if (moved) console.log('Each variation now says where it leaves the normal way. The steps are gone.', moved);
     console.log('Loom is already set up. It is up to date.');
   } else {
     await setup(pool, name);

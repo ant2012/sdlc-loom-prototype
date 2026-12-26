@@ -189,7 +189,7 @@ where p.agreed_at is not null and p.state in ('agreed', 'withdrawn') and case c.
 
 create view version_text as
 select v.id as scenario_version_id,
-  v.name || ' ' || v.situation || ' ' || max(s.expected_outcome) filter (where o.position = 0) as opening,
+  v.name || ' ' || v.situation || ' ' || max(s.expected_outcome) filter (where o.number = 0) as opening,
   to_tsvector('english', v.name || ' ' || v.situation || ' ' || string_agg(coalesce(s.situation, '') || ' ' || s.expected_outcome, ' ')) as words
 from scenario_version v join version_outcome o on o.scenario_version_id = v.id join outcome s on s.id = o.outcome_id
 group by v.id;
@@ -258,7 +258,7 @@ begin
   loop
     execute format('create or replace trigger history before update or delete on %I for each row execute function keep_history(%s)', t.name, t.later);
   end loop;
-  for t in select unnest(array['version_outcome', 'scenario_dependency', 'version_check', 'version_step', 'version_branch', 'version_next']) as name loop
+  for t in select unnest(array['version_outcome', 'scenario_dependency', 'version_check', 'outcome_next']) as name loop
     execute format('create or replace trigger agreed before insert or update or delete on %I for each row execute function keep_agreed()', t.name);
   end loop;
   create or replace trigger agreed before update or delete on scenario_version for each row execute function keep_agreed();

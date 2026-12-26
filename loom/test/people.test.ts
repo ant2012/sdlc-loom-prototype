@@ -189,7 +189,7 @@ test('a process that joins a scenario asks only its own owners, and needs its ow
 test('what was found can be dismissed, and a proposal can be split', async () => {
   const { proposal } = await agent('start_proposal', { title: 'Two things', kind: 'existing', why: 'Seen in the code.' });
   const sources = [{ reference: 'x.rb:1' }];
-  const variations = [{ when: 'Nobody works that day', then: 'It is done on the next one.', sources }];
+  const variations = [{ when: 'Nobody works that day', then: 'It is done on the next one.', ends_here: false, sources }];
   const a = await agent('draft_scenario', { proposal, ...draft(), title: 'Parcels are weighed', situation: 'A box reaches the depot.', outcome: { then: 'Its weight is noted correctly.', sources }, variations });
   const b = await agent('draft_scenario', { proposal, ...draft(), title: 'Labels are printed at night', situation: 'Midnight has passed.', outcome: { then: 'All tags come out of the machine.', sources }, variations });
   await agent('submit_proposal', { proposal });

@@ -121,15 +121,16 @@ A process often serves several products. What a scenario says then holds for all
 - Naming a product changes no words, so what was seen running still counts.
 - "Another program does this" is no reason by itself. Name a product only if the others cannot get into this case.
 
-## Steps
+## Order
 
-A scenario can say in what order things happen: who does what, for whom, where each variation leaves that order, and which scenario comes next.
+A scenario says in what order its variations come up, whether each ends it early, and which scenario can come next.
 
-- The order belongs to the version, so it is approved with the scenario. For a change, a new order needs the same people as new statements.
-- For existing behavior, every step needs a source, like every statement.
-- Loom refuses an order that cannot be: a place at a step that does not exist, a way back that leads forward, or a scenario that leads to itself.
-- A variation goes on with the next step, goes back to an earlier one, or ends there. One that belongs to no single step has no place.
-- Steps are optional. A scenario without them is shown as before.
+- **Each variation leaves the normal way at a point**, a number counted from the start. Variations with the same number come up at the same moment. One that can happen at any time has no point.
+- **It ends there, or it goes on.** Every variation says which. One that takes the user back to try again goes on.
+- **The outcome or a variation can lead to other scenarios.** The link has no condition of its own: the situation of the next scenario says when it applies. A scenario cannot lead to itself.
+- Points and links belong to the version, so they are approved with the scenario. For a change, a new order needs the same people as new statements.
+- What was seen running still counts when only the order or the links change. It no longer counts when the situation changes, or whether a variation ends there, because then something else would have to be seen.
+- A variation keeps its number, such as V3, for good. The number says nothing about the order, and the number of a removed one is not used again in that version.
 
 ## What looks wrong
 

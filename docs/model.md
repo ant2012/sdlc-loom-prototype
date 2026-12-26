@@ -33,8 +33,8 @@ erDiagram
     SCENARIO ||--|{ VERSION : has
     VERSION }o--|{ STATEMENT : states
     VERSION }o--o{ MODULE : "is delivered by"
-    VERSION }o--o{ SCENARIO : "refers to, leads to"
-    VERSION ||--o{ STEP : "goes through"
+    VERSION }o--o{ SCENARIO : "refers to"
+    STATEMENT }o--o{ SCENARIO : "leads to"
     STATEMENT ||--o{ SOURCE : "was read in"
     STATEMENT ||--o{ DOUBT : "looks wrong"
     STATEMENT ||--o{ PROOF : "is proven by"
@@ -73,7 +73,7 @@ erDiagram
 | Evidence | What was seen for a proof: whether it matches, in which process and module version, and for which audience. |
 | Source | Where a statement was read: a line of code or a document. It is no evidence. |
 | Doubt | Why a statement looks wrong. |
-| Step | One part of the normal way to the outcome: who does what, for whom. The version also says where each variation leaves the steps, and which scenarios come next. |
+| Order | For each variation of a version: the point where it leaves the normal way, or none if it can happen at any time, and whether the scenario ends there. The outcome and the variations also say which scenarios can come next. See the [rules](rules.md#order). |
 | Proposal | One or more changes that are agreed together, with the reason and the rejected alternatives. An agreed proposal is the decision. |
 | Change | One part of a proposal, see [below](#changes). Changes with the same batch number have to reach people together. |
 | Impact | For one proposal and one scenario: affected, not affected, or cannot tell, with the reason. |

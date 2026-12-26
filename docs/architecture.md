@@ -35,7 +35,10 @@ flowchart LR
 | Database diagrams are generated from the tables, and there is no DBML file here | The DBML file of the concept describes the model. The diagrams show what is really built, and GitHub shows Mermaid, but not DBML |
 | An agent may record what is switched on or released | These are facts, read from other systems. Agreeing, adopting, confirming, and giving up stay with people |
 | Problems after the agreement are worked out when someone looks, not stored | The list is always current, and nothing has to be closed by hand |
-| Agents describe steps, and Loom draws them | A drawing made by hand would soon say something else than the text, and nobody could trace or approve it |
+| Each variation says where it leaves the normal way, and Loom draws the scenario from that | A drawing made by hand would soon say something else than the text, and nobody could trace or approve it |
+| Steps were dropped | Loom had them for a while: who does what, for whom. They repeated the outcome in other words, so there were two texts to approve and keep the same. The variations already say what matters, and only their order was missing |
+| A link to the next scenario has no condition | The situation of the next scenario says when it applies. A second text could contradict it |
+| The number of a variation never changes | `V3` is in messages, tickets, and the list of what is held back. The point where it comes up is a number of its own |
 | Skills are a Claude Code plugin, apart from the MCP server | The server says what is allowed. The skills say how to work well, and can be changed without touching the rules |
 
 ## How it differs from the concept
@@ -46,7 +49,7 @@ Every part of the concept is built. These points work in a simpler way, or in ad
 - **Loom does not fetch anything.** Tickets, module versions, and what is switched on are told to Loom by an agent or a script through MCP. It never writes to those systems.
 - **Whether a ticket or the code matches is judged by an agent.** Loom keeps the answer and points it out.
 - **Some things are in addition.** Each makes something possible that people use here:
-  - The order of steps, and which scenario comes next. The diagrams are drawn from it.
+  - A fixed number for each variation, apart from the point where it comes up.
   - What the author looked for in each kind of case. Approvers see it, and an agent cannot skip it.
   - Links between needs that ask for the same, or that contradict something.
   - Notes on a source, and sources in a version that the company does not run. Solidus fixed some faults in later versions, and that is worth knowing.
@@ -54,22 +57,28 @@ Every part of the concept is built. These points work in a simpler way, or in ad
 
 ## Moving the data
 
-`npm run setup` moves an older Loom to these tables, in one transaction. It counts what matters before and after, such as versions in effect, statements, sources, evidence, and approvals. If a number differs, nothing is changed. The old tables stay in the schema `before_concept_model`, also with the earlier revisions of drafts, which are not repeated in the new ones.
+`npm run setup` brings an older Loom up to date, in one transaction. If something would be lost, nothing is changed.
 
-The old data did not say everything that the new model asks for:
+The last move replaced steps by the points where variations leave the normal way:
 
-| Asked for | Chosen |
+| Before | Now |
 | --- | --- |
-| Teams own things, not single people | Everyone who approved in person got a team, named after what it owns and marked as fictional |
-| A proof says what is seen and how | The old text was only the first, so it is not kept as a proof. Whoever moves the data writes both again. The old text stays in `before_concept_model` |
-| Evidence belongs to a proof | A run of a statement that had none got the proof "It is seen to happen in the running software" |
-| Evidence and sources are apart | What was only read became a source, with the version of the module that was read. Versions that the company does not run are kept as text |
-| A source shows what the statement says | A reading that could not tell stays a source, and its note says what was unclear. The two in our own data became known gaps of their modules |
-| A change says whether the behavior exists or is new | It follows from what was drafted: a description of today, or a change |
-| A contract version has a number | The description became version 1 |
-| A decision is an agreed proposal | The separate decisions are gone. The proposal has the reason, the alternatives, and the date |
+| A variation has a place at a step | The number of the step is its point |
+| It ends there, or goes on | The same |
+| It goes back to an earlier step, or has no place | Nobody can tell whether it ends there. Setup stops and lists these variations |
+| A link to the next scenario, without a condition | The outcome leads to it |
+| A link with a condition | The variations named in the answers lead to it, otherwise the outcome |
+| The steps themselves | Dropped |
 
-Not kept, because the concept has no place for it: rollout plans, dates to look at a decision again, being excused from approving, and links of a company's own kind. Moving stops if one of them holds data.
+What setup cannot tell goes into a file of answers:
+
+```json
+{ "ends_here": { "1234": true }, "leads_to": { "SC-1 SC-2": ["V3"] } }
+```
+
+`ends_here` has the number of each outcome that setup lists, and `leads_to` the variations of the first scenario that lead to the second. Then run `LOOM_ANSWERS=<file> npm run setup`.
+
+A Loom from before the model of the concept has to run the setup of commit `b27ee31` first.
 
 ## Size
 
@@ -113,7 +122,7 @@ What waits for someone, proposals, and search results stay flat lists: there, ur
 How it is made:
 
 - **React with [shadcn/ui](https://ui.shadcn.com) on Tailwind.** Its components are copied into [ui/components/ui](../loom/ui/components/ui) and belong to us: menus, dialogs, search, and charts come ready for keyboards and screen readers. [parts.tsx](../loom/ui/parts.tsx) builds what every page shares from them, and [ui/pages](../loom/ui/pages) has the pages. `shadcn.css` is a copy too, so the tool that adds components is not a dependency. To add one, run `npx shadcn@4 add <name>` in `loom`.
-- **Nothing is made by hand that shadcn/ui has.** Chats are its messages and bubbles, notices are alerts, bars are progress bars or charts, and what opens is an accordion or a trace. The variants that Loom adds, such as the colors of a state, are in the copied components and marked as Loom's own. Made here are only the layout of a page, the text of statements, the steps of a scenario, and the Mermaid diagrams.
+- **Nothing is made by hand that shadcn/ui has.** Chats are its messages and bubbles, notices are alerts, bars are progress bars or charts, and what opens is an accordion or a trace. The variants that Loom adds, such as the colors of a state, are in the copied components and marked as Loom's own. Made here are only the layout of a page, the text of statements, the line of a scenario, and the maps of processes.
 - **A choice between a few looks like tabs, but is a toggle group.** It filters or switches what is shown and has no panels, so tabs would tell screen readers something wrong.
 - **One icon stands for one thing.** [icons.tsx](../loom/ui/icons.tsx) is the only place that says which icon a kind of item, a state, or something that Loom points out has. They are from [Lucide](https://lucide.dev/icons), which shadcn/ui uses too. An icon stands next to its word and never replaces it, so nobody has to learn them, and screen readers skip them. Kinds of items are gray, and the icon of a state has the color of the state. Names in a sentence have none.
 - **The theme is [Darkmatter](https://tweakcn.com/editor/theme?theme=darkmatter)** with the fonts Geist and Geist Mono, light or dark. All colors are at the top of [style.css](../loom/ui/style.css). Links on white are darker than in the theme, because its orange is hard to read there. Text to read is in Geist, not in the monospaced font of the theme. Charts use its two colors: orange is what looks wrong, teal is what was seen running or approved, and gray is the rest.
@@ -122,14 +131,15 @@ How it is made:
 - **Nothing else has conversations.** What is in effect is decided, and domains, processes, systems, modules, teams, and people change rarely. If something in effect looks like a mistake, the statement is marked. If someone needs it to be different, that is a need. To change it takes a proposal, and there the conversation starts.
 - **Every level counts the conversations inside it.** A scenario counts those about open proposals that change it. A module, system, process, product, and domain count those of everything in them, also of contracts, so an open question can be followed down to its scenario. Each conversation counts once, so a domain can show less than its processes together. Closed proposals, teams, and people do not count.
 - **Charts stand beside the lists.** Each page shows the numbers that help on that page, such as whom the proposals wait for, or which of a team's processes look most wrong. They count what is described. No chart shows a share of everything, because nobody knows how much is missing.
-- **Diagrams are drawn from the steps.** [flow.tsx](../loom/ui/flow.tsx) has four. They add to the text and never replace it, because people approve the text.
-  - A process shows which scenario leads to which. A way back to an earlier one is a small box, so the normal way always runs down.
-  - A process with processes inside shows which of them leads to which. This is worked out from their scenarios, so nobody has to describe it a second time. If no scenario leads from one to another, the page says so and only lists them.
-  - A scenario shows its steps, with the other cases beside the step where they begin to differ. With many cases, they open on a click. This one is not made with Mermaid: 13 cases next to each other would be too wide to read, also on a phone.
-  - With three or more parties, a scenario also shows what passes between them.
-  - Where products differ, a filter shows the way for one of them. It stays when a box is opened, and says how much it leaves out.
-  - A dashed frame means only read from the source, a solid one seen running.
-- **[Mermaid](https://mermaid.js.org) draws all but the steps of a scenario,** in the colors of the theme. It is large, so it is loaded only on pages that show such a diagram.
+- **A scenario is drawn as a line.** It runs from the situation to the outcome. Variations that go on are loops at its side, and those that end it early branch off. Above it stands what the scenario comes after, and at each end what can come next. It has the same words, sources, and marks as the list, so nothing is said twice. A switch shows the list instead, and Loom remembers the choice. With more than eight variations, neighbors that go on are folded.
+- **A process is drawn as a map.** It shows which of its scenarios lead to which.
+  - The longest way through runs straight down, in a thick line. Everything else stands beside it. A dashed arrow starts from a variation.
+  - Pointing at an arrow shows the situation of the next scenario, which says when it applies.
+  - A process inside stands among the scenarios as one gray box, with the number of its scenarios. Its arrows are worked out from the scenarios in it, so nobody has to describe them a second time, and pointing at one names them. A map of its own for the processes inside was tried first. It hid every link between them and the scenarios around them.
+  - A scenario that the process expects itself has its own box, also if a process inside expects it too.
+  - Every process inside is drawn, also if nothing leads to it or it has no scenario for the chosen product. A scenario that leads nowhere and follows nothing is listed below the map. A process without any link and without processes inside has no map.
+  - Where products differ, a filter shows the way for one of them.
+- **[Dagre](https://github.com/dagrejs/dagre) finds the places in a map,** and [flow.tsx](../loom/ui/flow.tsx) draws it with the same boxes and links as the rest of the page. Mermaid did this before. It is far larger, draws pictures instead of parts of the page, and has no way to keep the main line straight.
 - **The page may add styles of its own, but no scripts.** Some components insert small `<style>` elements, so the content security policy allows inline styles. Scripts, fonts, and requests stay limited to Loom.
 - **A copy without a server.** `npm run site` writes what the API answers into JSON files and builds the UI to read them, so a snapshot can be on GitHub Pages. [copy.ts](../loom/ui/lib/copy.ts) filters and searches in the browser, and a test compares its answers with the API. Its buttons and forms open, but say that nothing is saved. Its search knows the start of words, not all their forms.
 - **Approving asks first.** An approval stays in the history for good, so one click is not enough.

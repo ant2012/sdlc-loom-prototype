@@ -32,7 +32,7 @@ For each statement:
 | Partly the same | Correct the part that is wrong |
 | The code does not settle it | `ask_question` on the open proposal, with what is unclear. If the scenario is in effect, note it as not covered |
 
-If the scenario has steps, compare their order with the way you followed. Correct it with `describe_steps`, or ask the author.
+Compare also where each variation leaves the normal way, and whether the scenario ends there, with the way you followed. Correct `position` and `ends_here` with `revise_statements`, or ask the author.
 
 ## Settle
 
