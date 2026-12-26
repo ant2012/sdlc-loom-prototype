@@ -6,7 +6,7 @@ Connects Claude Code to Loom and adds a skill for each kind of work.
 | --- | --- |
 | [/loom:describe](skills/describe/SKILL.md) | Describe software that exists as scenarios |
 | [/loom:propose](skills/propose/SKILL.md) | Turn a wish or an idea into a proposal |
-| [/loom:impact](skills/impact/SKILL.md) | Find the scenarios that a code change or a proposal affects |
+| [/loom:impact](skills/impact/SKILL.md) | Find the scenarios that a code change or a proposal affects, with a second reader if the change matters |
 | [/loom:build](skills/build/SKILL.md) | Build an agreed change |
 | [/loom:challenge](skills/challenge/SKILL.md) | Let a second reader check serious claims, without the first one's reasons |
 | [/loom:prove](skills/prove/SKILL.md) | Run software before and after a change, and record the evidence |
@@ -24,4 +24,4 @@ LOOM_FOR=PE-4 claude --plugin-dir ~/Projects/sdlc-loom-prototype/loom/plugin
 
 `LOOM_FOR` is the ID of the person or team the agent acts for. `LOOM_URL` is only needed if Loom runs elsewhere.
 
-`/loom:impact` works better with [sem](https://github.com/Ataraxy-Labs/sem) (`brew install sem-cli`), but does not need it.
+`/loom:impact` can use [sem](https://github.com/Ataraxy-Labs/sem) (`brew install sem-cli`) to list the changed methods. It is optional: in [our test](../../docs/hard-impact-test.md), agents found about as much without it.

@@ -53,7 +53,7 @@ The false alarms have a pattern too. Six of the 31 are about [installing the sho
 
 - **Agents read changes without a code map.** sem is now optional. See [tools](tools.md).
 - **Doubts stay in the answer**, as the [impact skill](../loom/plugin/skills/impact/SKILL.md) already demands.
-- **For a change that matters, let a second agent read it**, and put both lists together.
+- **For a change that matters, let a second agent read it**, and put both lists together. The [impact skill](../loom/plugin/skills/impact/SKILL.md) says when and how. The step was tried on one change, c2cd061: the second reader turned two answers from "not affected" to "affected", and one from "affected" to "cannot tell". The change was then run before and after, with and without the old promotions package. That confirmed the wrong totals and the reason for the "cannot tell". But the two answers that became "affected" were wrong: that package works the total out twice when an item is removed, which corrects it, and both readers had overlooked this. So one of the three corrections was right. How often the step helps was not measured.
 
 ## Done differently
 
