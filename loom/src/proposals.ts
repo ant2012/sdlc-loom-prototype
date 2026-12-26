@@ -1165,6 +1165,21 @@ export async function confirmNotAffected(tx: Tx, event: number, actor: Actor, in
   return { proposal: proposal.id, state: (await loadProposal(tx, graph, proposal.id)).state };
 }
 
+/** Splitting gets around nobody: whoever was asked to approve is asked for both parts, and an objection holds in both, as far as its approver is needed there. */
+async function keepSayIn(tx: Tx, from: string, to: string) {
+  await tx.query(
+    `insert into approver (proposal_id, person_id, asked_by_id) select $2, person_id, asked_by_id from approver
+     where proposal_id = $1 and asked_by_id is not null and request_ended_at is null order by id`, [from, to],
+  );
+  await tx.query(
+    `insert into approval (approver_id, given_by_id, answer, proposal_revision, reason, given_at)
+     select n.id, a.given_by_id, a.answer, p.revision, a.reason, a.given_at from approval a join approver r on r.id = a.approver_id
+       join approver n on n.proposal_id = $2 and n.person_id = r.person_id and n.team_responsibility_id is not distinct from r.team_responsibility_id
+       join proposal p on p.id = n.proposal_id
+     where r.proposal_id = $1 and r.request_ended_at is null and a.answer = 'objected' and a.withdrawn_at is null order by a.id`, [from, to],
+  );
+}
+
 /** Takes some scenarios out into a proposal of their own, so they can be agreed sooner. */
 export async function splitProposal(tx: Tx, event: number, actor: Actor, input: { proposal: string; scenarios: string[]; title: string }) {
   const graph = await Graph.load(tx);
@@ -1189,10 +1204,13 @@ export async function splitProposal(tx: Tx, event: number, actor: Actor, input: 
   await revise(tx, proposal.id);
   await afterEdit(tx, event, proposal.id);
   await afterEdit(tx, event, id);
+  await keepSayIn(tx, proposal.id, id);
   if (proposal.state === 'open') {
     const after = await Graph.load(tx);
     const seen = await examine(tx, after, await loadProposal(tx, after, id));
-    await notify(tx, event, seen.approvals.map((a) => a.person.id), id, `It was split off from ${proposal.id}, and waits for your approval.`);
+    const [against, others] = [seen.approvals.filter((a) => a.answer === 'objected'), seen.approvals.filter((a) => a.answer !== 'objected')];
+    await notify(tx, event, others.map((a) => a.person.id), id, `It was split off from ${proposal.id}, and waits for your approval.`);
+    await notify(tx, event, against.map((a) => a.person.id), id, `It was split off from ${proposal.id}. Your objection holds here too, until you take it back.`);
   }
   return { split_off: await summary(tx, id), left: await summary(tx, proposal.id) };
 }

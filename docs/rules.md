@@ -21,7 +21,7 @@ stateDiagram-v2
 - **A draft** is seen only by its author, and by agents that act for them.
 - Every edit creates a new revision. An approval counts only for the revision the person read.
 - When a proposal is agreed, other open proposals for the same scenarios get a new revision, so they have to be approved again.
-- The author can split a proposal, so that one part is agreed sooner. Changes with the same batch number stay together.
+- The author can split a proposal, so that one part is agreed sooner. Changes with the same batch number stay together. Whoever was asked to approve is asked for both parts. An objection holds in both, wherever that person has to approve, until it is taken back there.
 
 ## Who approves
 

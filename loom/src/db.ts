@@ -14,7 +14,12 @@ export const databaseUrl = process.env.LOOM_DATABASE_URL ?? 'postgres://loom:loo
 
 export function openPool(url = databaseUrl) {
   // Compiling a query takes longer than running it, because the views look costlier than they are.
-  return new pg.Pool({ connectionString: url, options: '-c jit=off' });
+  const pool = new pg.Pool({ connectionString: url, options: '-c jit=off' });
+  // Without a listener, a lost connection would end Loom. The pool opens a new one for the next request.
+  pool.on('error', (error) => console.error(`A connection to the database was lost: ${error.message}`));
+  // While a connection is in use, the pool does not listen. Whoever uses it gets the error from the query.
+  pool.on('connect', (client) => client.on('error', () => {}));
+  return pool;
 }
 
 export async function rows<T = any>(tx: Tx, sql: string, values: unknown[] = []): Promise<T[]> {
@@ -173,7 +178,8 @@ async function transaction<T>(pool: pg.Pool, begin: string, fn: (tx: Tx) => Prom
     await tx.query('commit');
     return result;
   } catch (error) {
-    await tx.query('rollback');
+    // It fails if the connection is lost, and then nothing was saved either. The first error says why.
+    await tx.query('rollback').catch(() => {});
     throw error;
   } finally {
     tx.release();

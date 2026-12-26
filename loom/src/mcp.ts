@@ -279,7 +279,7 @@ The leads behind affected modules approve. A module counts as affected until its
       module: ref('module that uses the contract'), answer: z.enum(['affected', 'not_affected', 'cannot_tell']), reason: text('What you based the answer on'),
     })).optional(),
   }, (tx, event, i) => proposeContractChange(tx, event, actor, i));
-  change('split_proposal', 'Take some scenarios out into a proposal of their own, so that one part can be agreed sooner.', {
+  change('split_proposal', 'Take some scenarios out into a proposal of their own, so that one part can be agreed sooner. Objections and requests to approve hold for both parts.', {
     proposal: ref('proposal'), scenarios: z.array(z.string()).min(1).describe('Those that move'), title: text('What the new proposal proposes'),
   }, (tx, event, i) => proposals.splitProposal(tx, event, actor, i));
   change('drop_from_proposal', 'Take a scenario or a contract change out of a proposal.', { proposal: ref('proposal'), scenario: ref('scenario').optional(), contract: ref('contract').optional() },
