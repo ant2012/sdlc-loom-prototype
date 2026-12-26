@@ -24,7 +24,7 @@ const statements = `
     left join wrong w on w.version_id = live.id and w.outcome_id = o.outcome_id)`;
 
 /** What a company consists of, in the order it is shown. */
-const described = ['domain', 'product', 'process', 'system', 'module', 'contract', 'team', 'person'];
+const described = ['domain', 'product', 'audience', 'process', 'system', 'module', 'contract', 'team', 'person'];
 
 /** The processes, modules, and teams whose scenarios count for an item. */
 function partsOf(graph: Graph, { id, kind }: Item): string[] {
@@ -65,10 +65,11 @@ export async function summary(tx: Tx, about?: string) {
   const talks = await talkedAbout(tx);
   const sum = (key: 'all' | 'open') => talks.reduce((n, t) => n + t[key], 0);
   const { decisions } = (await row<{ decisions: number }>(tx, "select count(*) as decisions from proposal where state = 'agreed'"))!;
+  const { agents } = (await row<{ agents: number }>(tx, 'select count(*) as agents from agent'))!;
   const kinds = await rows<{ kind: string; n: number }>(tx, `select kind, count(*) as n from item where kind = any($1) group by 1`, [described]);
   return {
     ...result, waiting_for_approval: waiting, open_questions: sum('open'), not_covered: gaps, decisions,
     proposals: await byState("proposal where state <> 'draft' or sees(author_id)"), tickets: await byState("(select case when is_closed then 'closed' else 'open' end as state from ticket) t"), conversations: { all: sum('all'), open: sum('open') },
-    company: Object.fromEntries(described.map((kind) => [kind, kinds.find((k) => k.kind === kind)?.n ?? 0])), processes: list,
+    company: Object.fromEntries(described.map((kind) => [kind, kinds.find((k) => k.kind === kind)?.n ?? 0])), agents, processes: list,
   };
 }

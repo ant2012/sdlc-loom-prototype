@@ -7,6 +7,7 @@ import { Glyph, iconOf, stateIcons } from '@/icons';
 import { linkTo, many, Me, named, useApi, useKept, usePages, useSettled, versionOf, when } from '@/lib/api';
 import { Bars, Known, Steps } from '@/charts';
 import { StepsView } from '@/flow';
+import { PastActions } from './more';
 import { Action, Box, Buttons, Choice, Fact, Filters, First, Fold, Loaded, More, Note, Page, Pages, Person, Quiet, Quote, Ref, Refs, Row, Rows, SearchBox, Section, State, Linked, Wrong } from '@/parts';
 import { Messages, Talk, ToConversations } from '@/talk';
 import { Checked, Delivery, Difference, Statements, Tickets } from './scenario';
@@ -98,6 +99,7 @@ export function Proposal({ id }: { id: string }) {
           {p.delivery?.length > 0 && <Delivery list={p.delivery} proposal={p.id} done={done} />}
           {p.kind === 'change' && p.scenarios.length > 0 && <Impact p={p} me={me} done={done} />}
           <Messages list={p.messages} about={p.id} closed={!['draft', 'open'].includes(p.state)} done={done} />
+          <PastActions key={`past ${p.id}`} about={p.id} />
         </Page>
       );
     }}</Loaded>

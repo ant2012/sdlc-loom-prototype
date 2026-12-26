@@ -29,11 +29,12 @@ export async function exportAll(ask: Ask) {
   const list = async (path: string) => keep(path, await all(path));
   const ids = async (path: string) => keep(path, (await all(path)).found.map(keyOf));
 
-  await each(['/items', '/scenarios', '/scenarios?state=proposed', '/proposals', '/points', '/needs', '/questions', '/gaps', '/not-covered', '/decisions', '/tickets', ...['business', 'systems', 'people'].map((v) => `/tree?view=${v}`)], list);
+  await each(['/items', '/scenarios', '/scenarios?state=proposed', '/proposals', '/points', '/needs', '/questions', '/gaps', '/not-covered', '/decisions', '/tickets', '/agents', ...['business', 'systems', 'people'].map((v) => `/tree?view=${v}`)], list);
   await one('/summary');
   await each(items, async ({ id, kind }) => {
     await one(kind === 'scenario' ? `/scenarios/${id}` : kind === 'proposal' ? `/proposals/${id}` : `/items/${id}`);
     await one(`/summary?about=${id}`);
+    await list(`/history?about=${id}`);
   });
   await each(of('domain', 'product', 'system', 'team', 'process', 'module', 'person'), (id) => list(`/tree?under=${id}`));
   await each(of('process', 'module', 'product', 'team', 'domain', 'system', 'audience'), async (id) => {
@@ -66,7 +67,7 @@ function question(files: Record<string, Record<string, unknown>>, number: number
   }
 }
 
-/** Leaves out single statements, such as possible security holes that nobody should read before they are fixed. `held` has lines like "SC-12 V3", or "SC-12" for only what the author of a scenario looked for, "question 7" for a question, open or closed, or "note ..." with the exact words of a note at a source. */
+/** Leaves out single statements, such as possible security holes that nobody should read before they are fixed. `held` has lines like "SC-12 V3", or "SC-12" for only what the author of a scenario looked for, "question 7" for a question, open or closed, or "note ..." with the exact words of a note at a source or of a known gap. */
 export function holdBack(files: Record<string, Record<string, unknown>>, held: string[]) {
   const texts = new Set<string>();
   const scenarios = new Set<string>();
@@ -96,19 +97,22 @@ export function holdBack(files: Record<string, Record<string, unknown>>, held: s
     const shared = uses.get(statement.then)! > 1 && statement.when;
     for (const text of [shared ? statement.when : statement.then, ...(statement.looks_wrong ?? []).map((w: any) => w.why)]) texts.add(text);
   }
-  const hidden = (x: any) => x && typeof x === 'object' && (texts.has(x.then) || texts.has(x.when) || texts.has(x.why) || texts.has(x.question) || texts.has(x.observed)
+  const hidden = (x: any) => x && typeof x === 'object' && (texts.has(x.then) || texts.has(x.when) || texts.has(x.why) || texts.has(x.question) || texts.has(x.observed) || texts.has(x.description)
     // Problems and messages quote it.
     || (typeof x.text === 'string' && [...texts].some((t) => x.text.includes(t))));
+  const left = (list: any[]) => list.filter((y) => !hidden(y) && !texts.has(y));
   const clean = (x: any, inside = false): any => {
-    if (Array.isArray(x)) return x.filter((y) => !hidden(y)).map((y) => clean(y, inside));
+    if (Array.isArray(x)) return left(x).map((y) => clean(y, inside));
     if (!x || typeof x !== 'object') return x;
     // What the author looked for names the same cases in other words.
     const about = inside || scenarios.has(x.id);
+    // A list says how long it is, and would offer to show more.
+    if (Array.isArray(x.found) && typeof x.total === 'number') x = { ...x, total: x.total - (x.found.length - left(x.found).length) };
     return Object.fromEntries(Object.entries(x).filter(([k]) => k !== 'checked' || !about).map(([k, v]) => [k, clean(v, about)]));
   };
   const cleaned = clean(files) as typeof files;
-  const left = JSON.stringify(cleaned);
-  for (const text of texts) if (left.includes(JSON.stringify(text).slice(1, -1))) throw new Error(`Still in the copy: ${text}`);
+  const rest = JSON.stringify(cleaned);
+  for (const text of texts) if (rest.includes(JSON.stringify(text).slice(1, -1))) throw new Error(`Still in the copy: ${text}`);
   return cleaned;
 }
 

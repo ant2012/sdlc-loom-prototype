@@ -8,6 +8,7 @@ import { linkTo, many, Me, named, useApi, useKept, usePages, useSettled, version
 import { Known, numbers } from '@/charts';
 import { Messages, Talk, ToConversations } from '@/talk';
 import { placeOf, StepsSection, StepsView } from '@/flow';
+import { PastActions } from './more';
 import { Action, Box, Buttons, Choice, Fact, Filters, Fold, Loaded, More, Note, Nothing, Out, Page, Pages, Picker, Quiet, Ref, Refs, Row, Rows, SearchBox, Section, State, Tags, upper, wayTo, Wrong } from '@/parts';
 
 const states: [string, string, LucideIcon?][] = ['', 'in_effect', 'partly_in_effect', 'agreed', 'proposed', 'switched_off', 'retired'].map((s) => [s, s ? words(s) : 'any state', stateIcons[s]]);
@@ -248,6 +249,7 @@ function Current({ s, choice, done }: { s: any; choice: ReactNode; done: () => v
       <Messages list={s.messages} about={s.id} proposal={waits} closed={!waits} done={done} />
       {s.history.length > 0 && <Section title="Other versions">{s.history.map((v: any) => (
         <Fold key={v.version} title={`Version ${v.version}`} tags={<State value={v.state} />}><p>{v.situation}</p><Statements list={v.statements} /></Fold>))}</Section>}
+      <PastActions key={`past ${s.id}`} about={s.id} />
     </Page>
   );
 }

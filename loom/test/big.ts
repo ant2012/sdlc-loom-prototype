@@ -79,6 +79,8 @@ insert into user_need (id, name, text, why, team_id, recorded_by_id, event_id) s
 insert into user_need_process select 'UN-B' || n, 'BP-B' || (1 + n % 200), 1 from generate_series(1, 1000) n;
 insert into ticket (tracker_reference, title, is_closed, team_id, event_id) select 'T-' || n, 'Ticket ' || n, false, 'TE-B' || (1 + n % 500), 1 from generate_series(1, 2000) n order by n;
 insert into ticket_reference (ticket_id, scenario_id, event_id) select t.id, 'SC-B' || substr(tracker_reference, 3), 1 from ticket t where substr(tracker_reference, 3)::int <= 1500;
+insert into event (person_id, action, about, detail) select 'PE-1', case when n % 50 = 0 then 'describe_process' else 'revise_statements' end, case when n % 50 > 0 then 'PP-B' || 1 + n % 200 end,
+  case when n % 50 = 0 then jsonb_build_object('name', 'Process ' || n % 1000) else jsonb_build_object('scenario', 'SC-B' || n % 5000) end from generate_series(1, 100000) n;
 drop function words;
 `);
 await upgrade(pool); // The index of the texts.
@@ -117,6 +119,9 @@ for (const [kind, id] of [['domain', 'DO-B2'], ['system', 'SY-B2']]) {
   await measure(`Scenarios of a ${kind}, by words`, `/scenarios?${kind}=${id}&words=customer%20gets`);
   await measure(`Search in a ${kind}`, `/items?inside=${id}&words=1`);
 }
+await measure('History of a scenario', '/history?about=SC-B2000');
+await measure('History of a process', '/history?about=BP-B5');
+await measure('Agents', '/agents');
 await measure('One team', '/items/TE-B20');
 await measure('Without anyone responsible', '/gaps');
 await measure('Pointed out', '/points');

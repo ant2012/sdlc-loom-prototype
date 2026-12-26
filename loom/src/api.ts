@@ -3,15 +3,16 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type pg from 'pg';
 import { z } from 'zod';
 import { findItems, readItem } from './company.ts';
-import { act, LoomError, read, rows, type Actor, type Tx } from './db.ts';
-import { Graph, type ItemKind } from './graph.ts';
+import { act, LoomError, read, type Actor, type Tx } from './db.ts';
+import type { ItemKind } from './graph.ts';
 import { confirmContractEffect } from './contracts.ts';
 import * as delivery from './delivery.ts';
+import { listAgents, readHistory } from './history.ts';
 import * as needs from './needs.ts';
 import * as people from './people.ts';
 import * as proposals from './proposals.ts';
 import { dismissFinding } from './findings.ts';
-import { closeMark, findScenarios, readScenario, who } from './scenarios.ts';
+import { closeMark, findScenarios, readScenario } from './scenarios.ts';
 import * as talk from './talk.ts';
 import { summary } from './summary.ts';
 import { above, aboveScenario, readTree } from './tree.ts';
@@ -42,7 +43,6 @@ const gets: Record<string, Get> = {
     const item = await readItem(tx, id);
     return { ...item, above: await above(tx, item.id) };
   },
-  '/items/:id/history': history,
   '/scenarios': (tx, _id, q) => findScenarios(tx, { ...q, own: false, looks_wrong: q.looks_wrong === 'yes', skip: skip(q) }),
   '/scenarios/:id': async (tx, id) => {
     const scenario = await readScenario(tx, id);
@@ -54,6 +54,8 @@ const gets: Record<string, Get> = {
   '/needs': (tx, _id, q) => needs.listNeeds(tx, { state: q.state, concerns: q.concerns, skip: skip(q) }),
   '/decisions': (tx, _id, q) => watch.listDecisions(tx, { skip: skip(q) }),
   '/tickets': (tx, _id, q) => work.listTickets(tx, { state: q.state, skip: skip(q) }),
+  '/history': (tx, _id, q) => readHistory(tx, { about: q.about ?? '', skip: skip(q) }),
+  '/agents': (tx, _id, q) => listAgents(tx, { skip: skip(q) }),
   '/attention/:id': (tx, id) => talk.attention(tx, id),
 };
 
@@ -93,13 +95,6 @@ const posts: Record<string, Post> = {
     how: z.enum(['resolved', 'dismissed']), note: text.optional(),
   }), talk.closeQuestion),
 };
-
-async function history(tx: Tx, id: string) {
-  const graph = await Graph.load(tx);
-  const item = graph.find(id);
-  const events = await rows(tx, 'select * from event_by where about = $1 or id = $2 order by id desc', [item.id, item.event_id]);
-  return events.map((e) => ({ at: e.at, by: who(graph, e), action: e.action, detail: e.detail }));
-}
 
 function match<T>(routes: Record<string, T>, path: string): { route: T; name: string; id: string } | undefined {
   const parts = path.split('/');

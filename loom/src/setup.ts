@@ -9,6 +9,9 @@ const sql = (name: string) => readFile(new URL(`../db/${name}.sql`, import.meta.
 /** What is not a table can be replaced at any time. */
 export const applyRules = async (tx: Tx) => { await tx.query(await sql('rules')); };
 
+/** Before anything is written: afterwards, the database refuses it until the end. */
+const createTables = async (tx: Tx) => { await tx.query(await sql('schema')); await tx.query(await sql('indexes')); };
+
 const roles = `insert into role (name, approves_for) values ('Product owner', 'owns'), ('Team lead', 'delivers'), ('Member', null)`;
 
 async function once<T>(pool: pg.Pool, run: (tx: Tx) => Promise<T>): Promise<T> {
@@ -27,7 +30,7 @@ async function once<T>(pool: pg.Pool, run: (tx: Tx) => Promise<T>): Promise<T> {
 }
 
 export const setup = (pool: pg.Pool, firstPerson: string) => once(pool, async (tx) => {
-  await tx.query(await sql('schema'));
+  await createTables(tx);
   await tx.query("insert into event (action) values ('setup')");
   await tx.query("select set_config('loom.event', '1', true)");
   await tx.query(roles);
@@ -38,11 +41,14 @@ export const setup = (pool: pg.Pool, firstPerson: string) => once(pool, async (t
 /** Moves a database from before the model of the concept into the new tables. The old ones stay, in a schema of their own. */
 export const upgrade = (pool: pg.Pool) => once(pool, async (tx) => {
   const { rows: [old] } = await tx.query("select 1 from information_schema.tables where table_schema = 'public' and table_name = 'item' and table_type = 'BASE TABLE'");
-  if (!old) return applyRules(tx);
+  if (!old) {
+    await tx.query(await sql('indexes'));
+    return applyRules(tx);
+  }
   await tx.query('alter schema public rename to before_concept_model');
   await tx.query('create schema public');
   await tx.query('alter extension pg_trgm set schema public');
-  await tx.query(await sql('schema'));
+  await createTables(tx);
   await moveData(tx, () => tx.query(roles));
   await applyRules(tx);
   await moveApprovals(tx);

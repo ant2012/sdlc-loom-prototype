@@ -9,7 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Glyph, kindIcons, stateIcons } from '@/icons';
 import { linkTo, many, Me, named, plural, useApi, useKept, usePages, useSettled, words } from '@/lib/api';
 import { Box, Choice, companyStep, Fact, Filters, First, Kind, Loaded, Page, Pages, Ref, Refs, Row, Rows, SearchBox, Section, State, Tags, upper, wayTo, Wrong } from '@/parts';
-import { ItemFacts } from './more';
+import { ItemFacts, PastActions } from './more';
 import { numbers } from '@/charts';
 import { PartsMap, ProcessMap } from '@/flow';
 import { Overview } from './overview';
@@ -160,6 +160,7 @@ export function Thing({ id }: { id: string }) {
           <ItemFacts i={i} me={me} done={from.reload} />
           {filter && !contains && <Section title={titles[prefix] ?? 'Scenarios'}><ScenarioList key={id} filter={{ [filter]: id }} none={hasTeams ? 'None directly. See the teams.' : 'None yet.'} /></Section>}
           {i.not_covered.length > 0 && <Section title="Known, but not described" count={i.not_covered.length}><Rows>{i.not_covered.map((n: string) => <Row key={n} icon={SearchX}><p>{n}</p></Row>)}</Rows></Section>}
+          <PastActions key={`past ${id}`} about={id} />
         </Page>
       );
     }}</Loaded>
