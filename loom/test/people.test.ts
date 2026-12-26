@@ -205,3 +205,29 @@ test('what was found can be dismissed, and a proposal can be split', async () =>
   assert.equal((await agent('read_scenario', { scenario: b.scenario })).state, 'in_effect');
   assert.equal((await read(proposal)).state, 'open');
 });
+
+test('splitting a proposal gets around neither an objection nor someone who was asked', async () => {
+  const { proposal } = await agent('start_proposal', { title: 'Two parts', kind: 'existing', why: 'Seen in the code.' });
+  const sources = [{ reference: 'y.rb:1' }];
+  const variations = [{ when: 'The lamp is broken', then: 'Somebody brings a torch.', ends_here: false, sources }];
+  const stays = await agent('draft_scenario', { proposal, ...draft(), title: 'Shelves are dusted', situation: 'Spring begins.', outcome: { then: 'Every shelf is clean.', sources }, variations });
+  const moves = await agent('draft_scenario', { proposal, ...draft(), title: 'Pallets are counted', situation: 'The year ends.', outcome: { then: 'A list shows how many there are.', sources }, variations, modules: ['Stock'] });
+  await agent('submit_proposal', { proposal });
+  const sam = world.person('PE-1');
+  await as('Olga')(`/proposals/${proposal}/ask`, { person: 'PE-1', what: 'approval' });
+  const { revision } = await read(proposal);
+  // Dina leads only the module of what stays.
+  for (const who of [sam, as('Olga'), as('Dina')]) await who(`/proposals/${proposal}/answer`, { revision, answer: 'object', reason: 'Not like this.' });
+
+  const { split_off } = await agent('split_proposal', { proposal, scenarios: [moves.scenario], title: 'Only the pallets' });
+  const objecting = async (id: string) => names((await read(id)).approvals.filter((a: any) => a.answer === 'objected'));
+  assert.deepEqual(await objecting(proposal), ['Dina', 'Olga', 'Sam']);
+  assert.deepEqual(await objecting(split_off.proposal), ['Olga', 'Sam']);
+  assert.ok(!names((await read(split_off.proposal)).approvals).includes('Dina'));
+  assert.equal(await approveAll(world, split_off.proposal), 'open', 'the others are not enough');
+
+  for (const who of [sam, as('Olga')]) await who(`/proposals/${split_off.proposal}/answer`, { revision: 1, answer: 'approve' });
+  assert.equal((await read(split_off.proposal)).state, 'agreed');
+  assert.deepEqual(await objecting(proposal), ['Dina', 'Olga', 'Sam'], 'the other part keeps its objections');
+  assert.equal((await agent('read_scenario', { scenario: stays.scenario })).state, 'proposed');
+});
