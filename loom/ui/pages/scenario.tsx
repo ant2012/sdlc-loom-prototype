@@ -189,12 +189,14 @@ function HowKnown({ s }: { s: any }) {
   );
 }
 
-const looked: [string, string][] = [['refused', 'Refused'], ['failed', 'Failed'], ['repeated', 'Repeated'], ['late', 'Late or out of order'], ['partly', 'Partly'], ['who', 'Who'], ['settings', 'Settings'], ['afterwards', 'Afterwards']];
+const looked: [string, string][] = [['refused', 'Refused'], ['failed', 'Failed'], ['repeated', 'Repeated'], ['early', 'Too early'], ['late', 'Too late'], ['order', 'In another order'], ['partly', 'Partly'], ['amount', 'More or less'], ['replaced', 'Replaced'], ['who', 'Who'], ['settings', 'Settings'], ['afterwards', 'Afterwards']];
 
 /** What the author looked for. It shows an approver where a case may be missing. */
 export function Checked({ list }: { list?: Record<string, string> }) {
   if (!list) return null;
-  return <More label="What the author looked for"><dl className="grid gap-1.5 sm:grid-cols-[9rem_1fr]">{looked.map(([k, label]) => list[k] && <div key={k} className="contents"><dt className="font-medium">{label}</dt><dd className="text-muted-foreground">{list[k]}</dd></div>)}</dl></More>;
+  // Loom did not always ask for all of them.
+  const missing = looked.filter(([k]) => !list[k]).map(([, label]) => label.toLowerCase());
+  return <More label="What the author looked for"><dl className="grid gap-1.5 sm:grid-cols-[9rem_1fr]">{looked.map(([k, label]) => list[k] && <div key={k} className="contents"><dt className="font-medium">{label}</dt><dd className="text-muted-foreground">{list[k]}</dd></div>)}</dl>{missing.length > 0 && <Quiet>Nobody said what they found for: {missing.join(', ')}.</Quiet>}</More>;
 }
 
 /** What counts now, or what one of the open proposals would make of it. */
@@ -267,7 +269,7 @@ function Current({ s, choice, done }: { s: any; choice: ReactNode; done: () => v
         <Around s={s} />
         {s.tickets.length > 0 && <Tickets list={s.tickets} />}
         {s.decisions.length > 0 && <Fact title="Decisions">{s.decisions.map((d: any) => (
-          <div key={d.id}><Ref plain icon to={{ id: d.id, name: `${d.number ? `Version ${d.number}` : upper(did[d.action]!)}, ${when(d.at)}` }} /><Quiet>{d.why}</Quiet>{d.alternatives && <Quiet>Rejected: {d.alternatives}</Quiet>}</div>))}</Fact>}
+          <div key={d.id}><Ref plain icon to={{ id: d.id, name: `${d.number ? `Version ${d.number}` : upper(did[d.action]!)}, ${when(d.at)}` }} /><Quiet>{d.why}</Quiet>{d.alternatives && <Quiet>Rejected: {d.alternatives}</Quiet>}{d.drawbacks && <Quiet>Accepted drawbacks: {d.drawbacks}</Quiet>}</div>))}</Fact>}
       </Box>}>
       {choice}
       {s.open_proposals.length > 0 && <Note title={s.open_proposals.length > 1 ? 'Open proposals would touch this' : 'An open proposal would touch this'}>

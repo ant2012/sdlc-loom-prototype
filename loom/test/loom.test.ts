@@ -13,7 +13,7 @@ import { closeQuestion } from '../src/talk.ts';
 import { approveAll, checked, describeShop, draft, inEffect, openWorld, proofs, Refused, type World } from './world.ts';
 
 // Words with an underscore in the skills that are answers, not tools.
-const notTools = ['conflicts_with', 'looks_wrong', 'cannot_tell', 'not_affected', 'settles_questions', 'answers_needs', 'refers_to', 'source_base', 'only_situations', 'leads_to', 'only_for_products', 'recheck_every', 'due_after_start', 'ends_here'];
+const notTools = ['conflicts_with', 'looks_wrong', 'cannot_tell', 'not_affected', 'settles_questions', 'answers_needs', 'refers_to', 'source_base', 'only_situations', 'leads_to', 'only_for_products', 'recheck_every', 'due_after_start', 'ends_here', 'accepted_drawbacks'];
 
 let world: World;
 let agent: Awaited<ReturnType<World['agent']>>;
@@ -445,6 +445,43 @@ test('existing behavior is not submitted before every kind of case was looked fo
   assert.deepEqual(found, [{ file: 'https://example.org/v1/app/lamp.rb', scenarios: [scenario], statements: 1 }]);
   const { no_scenario_cites } = await agent('list_sources', { which_are_missing: ['app/lamp.rb', './app/lamp.rb', 'app/buoy.rb', 'amp.rb'] });
   assert.deepEqual(no_scenario_cites, ['app/buoy.rb', 'amp.rb']);
+});
+
+test('a proposal names the drawbacks that people accept, and the decision keeps them', async () => {
+  const { proposal } = await agent('start_proposal', { title: 'Close the harbour at night', kind: 'change', why: 'Ships collide in the dark.', accepted_drawbacks: 'Ships wait until the morning.' });
+  const scenarios = [];
+  for (const title of ['A ship arrives at night', 'A pilot is called at night']) {
+    scenarios.push((await agent('draft_scenario', { proposal, ...draft({ title, situation: `${title}, long after sunset.`, checked: undefined, variations: [], outcome: { then: `${title} and has to wait.`, proofs: proofs('Look') } }) })).scenario);
+  }
+  await agent('submit_proposal', { proposal });
+  const { revision, accepted_drawbacks } = await agent('read_proposal', { proposal });
+  assert.equal(accepted_drawbacks, 'Ships wait until the morning.');
+  await agent('revise_proposal', { proposal, accepted_drawbacks: 'Ships wait until the morning, and pay for the night.' });
+  const revised = await agent('read_proposal', { proposal });
+  assert.deepEqual([revised.revision, revised.accepted_drawbacks], [revision + 1, 'Ships wait until the morning, and pay for the night.'], 'which has to be approved again');
+  await agent('revise_proposal', { proposal, title: 'Close the harbour after sunset' });
+  const { split_off } = await agent('split_proposal', { proposal, scenarios: [scenarios[0]], title: 'Only the ships' });
+  assert.equal((await agent('read_proposal', { proposal: split_off.proposal })).accepted_drawbacks, revised.accepted_drawbacks, 'other edits and a split keep them');
+  for (const p of [proposal, split_off.proposal]) await agent('withdraw_proposal', { proposal: p, reason: 'Only a test.' });
+});
+
+test('an earlier Loom gets the new field and kinds of cases, and keeps what it has', async () => {
+  const old = await openWorld();
+  try {
+    const { agent } = await describeShop(old);
+    const { proposal } = await agent('start_proposal', { title: 'Lamps', kind: 'existing', why: 'x' });
+    const { scenario } = await agent('draft_scenario', { proposal, ...draft() });
+    await old.pool.query(`alter table proposal drop column accepted_drawbacks; delete from version_check where looked_for in ('early', 'order', 'amount', 'replaced');
+      alter table version_check drop constraint version_check_looked_for_check, add constraint version_check_looked_for_check check (looked_for in ('refused', 'failed', 'repeated', 'late', 'partly', 'who', 'settings', 'afterwards'))`);
+    for (let i = 0; i < 2; i += 1) await upgrade(old.pool);
+    assert.equal(Object.keys((await agent('read_scenario', { scenario, in_full: true })).checked).length, 8);
+    await agent('submit_proposal', { proposal });
+    await agent('draft_scenario', { proposal, scenario, ...draft() });
+    assert.deepEqual((await agent('read_scenario', { scenario, in_full: true })).checked, checked);
+    await agent('revise_proposal', { proposal, accepted_drawbacks: 'None that we know.' });
+  } finally {
+    await old.close();
+  }
 });
 
 test('a gap noted on a module counts for its system', async () => {

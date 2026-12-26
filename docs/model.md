@@ -74,7 +74,7 @@ erDiagram
 | Source | Where a statement was read: a line of code or a document. It is no evidence. |
 | Doubt | Why a statement looks wrong. |
 | Order | For each variation of a version: the point where it leaves the normal way, or none if it can happen at any time, and whether the scenario ends there. The outcome and the variations also say which scenarios can come next. See the [rules](rules.md#order). |
-| Proposal | One or more changes that are agreed together, with the reason and the rejected alternatives. An agreed proposal is the decision. |
+| Proposal | One or more changes that are agreed together, with the reason, the rejected alternatives, and the drawbacks that people accept. An agreed proposal is the decision. |
 | Change | One part of a proposal, see [below](#changes). Changes with the same batch number have to reach people together. |
 | Impact | For one proposal and one scenario: affected, not affected, or cannot tell, with the reason. |
 | Finding | Something that holds up a proposal until it is settled: a possible overlap, something that seems incomplete, or a question. |

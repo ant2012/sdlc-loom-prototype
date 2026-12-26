@@ -15,7 +15,7 @@ import { raiseQuestion, waitingForOpinion } from './talk.ts';
 
 export type ProposalKind = 'existing' | 'change' | 'withdraw';
 export type Proposal = {
-  id: string; title: string; author_id: string; kind: ProposalKind; usual_behavior: Behavior; source_base: string; why: string; alternatives: string;
+  id: string; title: string; author_id: string; kind: ProposalKind; usual_behavior: Behavior; source_base: string; why: string; alternatives: string; drawbacks: string;
   state: 'draft' | 'open' | 'agreed' | 'withdrawn'; state_reason: string; revision: number; agreed_at: Date | null; agent: string | null; acts_for: string;
 };
 export type ChangeKind = 'add' | 'change' | 'retire' | 'join' | 'leave' | 'move' | 'contract' | 'withdraw';
@@ -28,7 +28,7 @@ export type Change = {
 export type Part = { scenario_id: string; action: Exclude<ChangeKind, 'contract' | 'withdraw'>; reason: string; batch: number | null; changes: Change[]; draft?: Content; base?: Content };
 
 /** The kind follows from the changes. Until there are any, it is what the author said. */
-const proposals = `select p.id, p.title, p.author_id, p.usual_behavior, p.source_base, coalesce(p.rationale, '') as why, coalesce(p.rejected_alternatives, '') as alternatives, p.state,
+const proposals = `select p.id, p.title, p.author_id, p.usual_behavior, p.source_base, coalesce(p.rationale, '') as why, coalesce(p.rejected_alternatives, '') as alternatives, coalesce(p.accepted_drawbacks, '') as drawbacks, p.state,
     coalesce(p.withdrawn_reason, '') as state_reason, p.revision, p.agreed_at, e.agent, e.acts_for,
     case when k.withdraws then 'withdraw' when coalesce(k.existing, p.usual_behavior = 'existing') then 'existing' else 'change' end as kind
   from proposal p join event_by e on e.id = p.event_id left join lateral (
@@ -425,7 +425,7 @@ export async function readProposal(tx: Tx, ref: string, view: { only?: string; b
   return {
     ...graph.brief(proposal.id),
     kind: proposal.kind, state: proposal.state, state_reason: proposal.state_reason || undefined, revision: proposal.revision,
-    why: proposal.why, rejected_alternatives: proposal.alternatives || undefined, agreed_at: proposal.agreed_at ?? undefined,
+    why: proposal.why, rejected_alternatives: proposal.alternatives || undefined, accepted_drawbacks: proposal.drawbacks || undefined, agreed_at: proposal.agreed_at ?? undefined,
     ...(withdraws.length && { gives_up: withdraws.map((p) => graph.brief(p)) }),
     ...(givenUpBy.length && { given_up_by: givenUpBy.map((p) => graph.brief(p.id)) }),
     ...(unfinished && { can_be_given_up: true }),
@@ -523,13 +523,13 @@ export async function listProposals(tx: Tx, filter: { state?: 'live' | 'closed';
 const behaviors = { existing: 'existing', change: 'changed' } as const;
 
 export async function startProposal(
-  tx: Tx, event: number, actor: Actor, input: { title: string; kind: 'existing' | 'change'; why: string; rejected_alternatives?: string; source_base?: string },
+  tx: Tx, event: number, actor: Actor, input: { title: string; kind: 'existing' | 'change'; why: string; rejected_alternatives?: string; accepted_drawbacks?: string; source_base?: string },
 ) {
   const id = await newId(tx, 'proposal');
   await tx.query(
-    `insert into proposal (id, title, author_id, drafted_by_agent_id, usual_behavior, rationale, rejected_alternatives, source_base)
-     select $1, $2, $3, agent_id, $4, $5, $6, $7 from event where id = $8`,
-    [id, input.title, await authorOf(tx, actor), behaviors[input.kind], input.why, input.rejected_alternatives ?? null, input.source_base ?? '', event],
+    `insert into proposal (id, title, author_id, drafted_by_agent_id, usual_behavior, rationale, rejected_alternatives, accepted_drawbacks, source_base)
+     select $1, $2, $3, agent_id, $4, $5, $6, $7, $8 from event where id = $9`,
+    [id, input.title, await authorOf(tx, actor), behaviors[input.kind], input.why, input.rejected_alternatives ?? null, input.accepted_drawbacks ?? null, input.source_base ?? '', event],
   );
   // Given here and not only in a skill, because an agent forgets a skill when its conversation is summarized.
   return { proposal: id, ...(input.kind === 'existing' && { look_for_in_every_scenario: cases }) };
@@ -577,8 +577,12 @@ export const cases = {
   refused: 'Every check, permission, and state that stops it',
   failed: 'Another system does not answer, or says no halfway. What is already saved then?',
   repeated: 'The same action twice, or again after a failure',
+  early: 'Something it needs has not happened yet: nothing chosen, paid, arrived, or set up',
   late: 'Something was already sent, paid, cancelled, or deleted',
+  order: 'The steps come in another order, or one is skipped. A program can do what the pages prevent',
   partly: 'Some items but not all. Zero, one, and many',
+  amount: 'More or less than expected: a quantity, a price, a payment, a delivery',
+  replaced: 'Something else takes its place: another item, person, address, currency, or way to pay',
   who: 'Guest, customer, staff, another program. The API often allows what the screen does not',
   settings: 'Every setting read on the way, and its default',
   afterwards: 'Totals, stock, emails, and states elsewhere that follow',
@@ -911,13 +915,13 @@ export async function summary(tx: Tx, id: string, scenario?: string) {
 }
 
 export async function reviseProposal(
-  tx: Tx, event: number, actor: Actor, input: { proposal: string; title?: string; why?: string; rejected_alternatives?: string; source_base?: string; settles_questions?: number[] },
+  tx: Tx, event: number, actor: Actor, input: { proposal: string; title?: string; why?: string; rejected_alternatives?: string; accepted_drawbacks?: string; source_base?: string; settles_questions?: number[] },
 ) {
   const proposal = await openForEditing(tx, await Graph.load(tx), actor, input.proposal);
   await revise(tx, proposal.id);
   await tx.query(
-    'update proposal set title = coalesce($2, title), rationale = coalesce($3, rationale), rejected_alternatives = coalesce($4, rejected_alternatives), source_base = coalesce($5, source_base) where id = $1',
-    [proposal.id, input.title ?? null, input.why ?? null, input.rejected_alternatives ?? null, input.source_base ?? null],
+    'update proposal set title = coalesce($2, title), rationale = coalesce($3, rationale), rejected_alternatives = coalesce($4, rejected_alternatives), source_base = coalesce($5, source_base), accepted_drawbacks = coalesce($6, accepted_drawbacks) where id = $1',
+    [proposal.id, input.title ?? null, input.why ?? null, input.rejected_alternatives ?? null, input.source_base ?? null, input.accepted_drawbacks ?? null],
   );
   await settleQuestions(tx, event, proposal.id, input.settles_questions);
   return summary(tx, proposal.id);
@@ -1175,8 +1179,8 @@ export async function splitProposal(tx: Tx, event: number, actor: Actor, input: 
   if (torn) throw new LoomError(`${torn.scenario_id} is in batch ${torn.batch} with others that would stay, so they stay together.`);
   const id = await newId(tx, 'proposal');
   await tx.query(
-    `insert into proposal (id, title, author_id, drafted_by_agent_id, state, usual_behavior, rationale, rejected_alternatives, source_base)
-     select $2, $3, author_id, drafted_by_agent_id, state, usual_behavior, rationale, rejected_alternatives, source_base from proposal where id = $1`, [proposal.id, id, input.title],
+    `insert into proposal (id, title, author_id, drafted_by_agent_id, state, usual_behavior, rationale, rejected_alternatives, accepted_drawbacks, source_base)
+     select $2, $3, author_id, drafted_by_agent_id, state, usual_behavior, rationale, rejected_alternatives, accepted_drawbacks, source_base from proposal where id = $1`, [proposal.id, id, input.title],
   );
   await tx.query('update proposal_change set proposal_id = $1, revised_in = 1 where id = any($2)', [id, moving.flatMap((p) => p.changes.map((c) => c.id))]);
   // What was found and said about them goes along.

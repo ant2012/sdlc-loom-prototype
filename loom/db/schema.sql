@@ -357,7 +357,7 @@ create index on proof (outcome_id);
 -- Added: what the author looked for, case by case.
 create table version_check (
   scenario_version_id bigint not null references scenario_version on delete cascade,
-  looked_for          text not null check (looked_for in ('refused', 'failed', 'repeated', 'late', 'partly', 'who', 'settings', 'afterwards')),
+  looked_for          text not null check (looked_for in ('refused', 'failed', 'repeated', 'early', 'late', 'order', 'partly', 'amount', 'replaced', 'who', 'settings', 'afterwards')),
   found               text not null check (found <> ''),
   primary key (scenario_version_id, looked_for)
 );
@@ -380,6 +380,7 @@ create table proposal (
   revision              int not null default 1,
   rationale             text,
   rejected_alternatives text,
+  accepted_drawbacks    text,                              -- known downsides that the people who approve accept
   agreed_at             timestamptz,
   withdrawn_reason      text,
   usual_behavior        behavior_kind not null default 'changed', -- Added: for its changes, unless one says otherwise

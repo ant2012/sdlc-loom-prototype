@@ -11,6 +11,7 @@ Goal: the person can decide in a few minutes and knows what they agree to. The d
 2. For one proposal, `read_proposal`, then each scenario in full.
 3. Explain it in this order, briefly:
    - What will be different for customers and staff, before and after.
+   - Which drawbacks they accept with it, and any that the proposal does not name.
    - Why they are asked.
    - What is unclear: open questions, what Loom found, "cannot tell", and statements without evidence.
    - What you would do, and why.

@@ -24,6 +24,7 @@ Order of work when describing something that exists: organization, products, sys
 
 - Refer to items by ID (SC-12) or by exact name. Look before you add: describing tools update an item that already has the same name.
 - A scenario describes one business situation and its outcome in plain business language that every role understands. No class names, screens, or code.
+- An outcome has one meaning, says one thing, and can be proven. Two people read it the same way, it cannot be partly true, and evidence either matches it or does not. Otherwise it is vague: split it or make it exact.
 - Write down what the software does, also where it looks wrong. Mark it with "looks_wrong" instead of correcting it. Such a mark does not hold up the approval; ask a question only if people have to answer it first.
 - A variation is a case in the same situation with a different outcome. Look for each kind of case that "checked" asks about.
 - Each behavior belongs in one scenario. Refer to another scenario instead of repeating it.
@@ -214,10 +215,11 @@ To find what is not described yet, give the paths of all files that matter: the 
     kind: z.enum(['existing', 'change']).describe('existing: this is how it works today. change: this is how it should work. A single scenario can differ'),
     why: text('The reason, for product owners and stakeholders: what it means for customers, staff, or the business. No code, file names, or links to code: those are sources of the statements. It becomes part of the decision'),
     rejected_alternatives: optional('What else was considered, and why not'),
+    accepted_drawbacks: optional('Known downsides of the change that the people who approve accept, in business language. Leave it out if there are none'),
     source_base: optional('Start of the links to the software at one version, such as "https://github.com/o/r/blob/v1/". Sources can then be given as a path: "app/order.rb#L5"'),
   }, (tx, event, i) => proposals.startProposal(tx, event, actor, i));
-  change('revise_proposal', 'Change what a proposal says about itself: its title, the reason, or the alternatives. It also settles questions about the whole proposal.', {
-    proposal: ref('proposal'), title: optional('New title'), why: optional('New reason, in business language and without code'), rejected_alternatives: optional('What else was considered, and why not'), source_base: optional('New start of the links'),
+  change('revise_proposal', 'Change what a proposal says about itself: its title, the reason, the alternatives, or the drawbacks. It also settles questions about the whole proposal.', {
+    proposal: ref('proposal'), title: optional('New title'), why: optional('New reason, in business language and without code'), rejected_alternatives: optional('What else was considered, and why not'), accepted_drawbacks: optional('Known downsides of the change that the people who approve accept, in business language'), source_base: optional('New start of the links'),
     settles_questions: z.array(z.int()).optional().describe('Numbers of open questions that this answers'),
   }, (tx, event, i) => proposals.reviseProposal(tx, event, actor, i));
   change('draft_scenario', `Add a scenario to a proposal, change one, or revise it there. Always send the whole scenario. For single statements, use revise_statements.

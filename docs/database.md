@@ -404,6 +404,7 @@ erDiagram
         int4 revision
         text rationale "optional"
         text rejected_alternatives "optional"
+        text accepted_drawbacks "optional"
         timestamptz agreed_at "optional"
         text withdrawn_reason "optional"
         behavior_kind usual_behavior

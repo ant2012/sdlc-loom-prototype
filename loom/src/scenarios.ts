@@ -395,7 +395,7 @@ export async function readScenario(tx: Tx, ref: string) {
   const decisions = await rows(
     tx,
     // A new scenario also joins its processes. That is part of adding it.
-    `select * from (select distinct on (p.id) p.id, p.title as name, p.rationale as why, coalesce(p.rejected_alternatives, '') as alternatives, p.agreed_at as at, c.kind as action, v.number, c.id as change
+    `select * from (select distinct on (p.id) p.id, p.title as name, p.rationale as why, coalesce(p.rejected_alternatives, '') as alternatives, coalesce(p.accepted_drawbacks, '') as drawbacks, p.agreed_at as at, c.kind as action, v.number, c.id as change
      from proposal_change c join proposal p on p.id = c.proposal_id left join scenario_version v on v.id = c.scenario_version_id
      where coalesce(v.scenario_id, c.scenario_id) = $1 and p.agreed_at is not null and p.state in ('agreed', 'withdrawn') order by p.id, v.number, c.id) x order by at, change`,
     [id],
