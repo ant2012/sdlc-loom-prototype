@@ -54,11 +54,15 @@ A process without a team of its own belongs to the team of the larger process. A
 | A possible overlap with another scenario | yes, with the reason. It counts for both proposals |
 | No variations, or vague words such as "correctly" | yes, with the reason |
 
+An outcome is vague unless it has one meaning, says one thing, and can be proven. Loom itself finds only vague words. The rest is up to agents, who are told these three rules, and to the people who approve.
+
+A proposal can name the drawbacks that people accept with it. Adding or changing them later is a new revision, so it has to be approved again. The decision keeps them.
+
 More than 15 variations are no problem. Loom only suggests to look whether they are really several scenarios, and nobody has to answer.
 
 What was dismissed is not raised again, as long as the text stays. The proposal keeps who dismissed it, and why.
 
-For existing behavior, an agent cannot submit a proposal before it has said, for every scenario, what it found for each kind of case: refused, failed, repeated, late, partly, who, settings, and afterwards. The approvers see these answers. Loom asks for this itself, because an agent forgets a skill when its conversation is summarized. That happened in the [second run](ingestion.md#how-the-second-run-went).
+For existing behavior, an agent cannot submit a proposal before it has said, for every scenario, what it found for each kind of case: refused, failed, repeated, too early, too late, in another order, partly, more or less than expected, replaced by something else, who, settings, and afterwards. The approvers see these answers. Scenarios from before Loom asked for all of them stay as they are, and say for which kinds nobody answered. Loom asks for this itself, because an agent forgets a skill when its conversation is summarized. That happened in the [second run](ingestion.md#how-the-second-run-went).
 
 Loom finds a possible overlap by comparing the wording. That catches near copies, but not the same behavior in other words. So Loom also names the three closest scenarios for every new draft, and the agent has to read them. The limit is set just above the most alike pair of the 15 [scenarios drafted first](ingestion.md#three-drafts), which do not overlap.
 

@@ -43,6 +43,14 @@ export async function movePoints(tx: Tx, answers: Answers) {
   return { ...now, at_any_time: await count('version_outcome where number > 0 and position is null'), steps_dropped: steps };
 }
 
+/** Drawbacks that people accept with a proposal, and more kinds of cases to look for. What was looked for before stays as it is. */
+export async function addDrawbacks(tx: Tx) {
+  await tx.query(`
+    alter table proposal add column accepted_drawbacks text;
+    alter table version_check drop constraint version_check_looked_for_check;
+    alter table version_check add constraint version_check_looked_for_check check (looked_for in ('refused', 'failed', 'repeated', 'early', 'late', 'order', 'partly', 'amount', 'replaced', 'who', 'settings', 'afterwards'))`);
+}
+
 /** A new variation no longer changes the order of the others, so an open proposal can need other people. It needs the rules, so it runs after them. */
 export async function moveApprovers(tx: Tx) {
   await tx.query(`insert into event (action, detail) values ('upgrade', '{"to": "where variations leave the normal way"}')`);

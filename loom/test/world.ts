@@ -86,7 +86,7 @@ export async function describeShop(world: World) {
 }
 
 export const checked = Object.fromEntries(
-  ['refused', 'failed', 'repeated', 'late', 'partly', 'who', 'settings', 'afterwards'].map((k) => [k, k === 'failed' ? 'V1' : 'Cannot happen here']),
+  ['refused', 'failed', 'repeated', 'early', 'late', 'order', 'partly', 'amount', 'replaced', 'who', 'settings', 'afterwards'].map((k) => [k, k === 'failed' ? 'V1' : 'Cannot happen here']),
 );
 
 /** One proof: what can be seen, and how. */

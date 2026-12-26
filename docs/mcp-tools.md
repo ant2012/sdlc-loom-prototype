@@ -27,8 +27,8 @@ Answers are short, because agents pay for every word they read. `read_scenario` 
 | `link_items` | A team owns or delivers one particular thing, or has a stake in a process |
 | `correct_item` | Correct a name or description, or end a wrong link |
 | **Propose** | |
-| `start_proposal` | Start a proposal, with the reason and rejected alternatives |
-| `revise_proposal` | Correct its title, reason, or alternatives |
+| `start_proposal` | Start a proposal, with the reason, rejected alternatives, and accepted drawbacks |
+| `revise_proposal` | Correct its title, reason, alternatives, or drawbacks |
 | `draft_scenario` | Add a scenario to a proposal, or send it again as a whole |
 | `revise_statements` | Change, add, or remove single statements. The rest of the scenario stays as it is |
 | `propose_retiring` | Add the retirement of a scenario to a proposal |

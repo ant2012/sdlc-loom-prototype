@@ -59,7 +59,9 @@ Every part of the concept is built. These points work in a simpler way, or in ad
 
 `npm run setup` brings an older Loom up to date, in one transaction. If something would be lost, nothing is changed.
 
-The last move replaced steps by the points where variations leave the normal way:
+It also adds what is new, such as the drawbacks of a proposal and more kinds of cases. That needs no answers, and changes nothing that is there.
+
+The last larger move replaced steps by the points where variations leave the normal way:
 
 | Before | Now |
 | --- | --- |

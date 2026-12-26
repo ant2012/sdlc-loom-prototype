@@ -72,6 +72,7 @@ People see a scenario as a line from its situation to the expected outcome, and 
 ## Rules
 
 - Write plain business language. No class names, screens, or code. This holds for the reason of the proposal too. Links to code are only for `sources`.
+- An outcome has one meaning, says one thing, and can be proven: two people read it the same way, it cannot be partly true, and evidence either matches it or does not. If not, split it or make it exact.
 - Give every statement its own source: a link to the line, at a fixed version.
 - If something looks wrong, describe it as it is and say why in `looks_wrong`: who is harmed, and how. It does not hold up the approval. Ask a question only if people have to answer before they can approve.
 - If the code alone does not settle it, ask a question, or run it with /loom:prove.

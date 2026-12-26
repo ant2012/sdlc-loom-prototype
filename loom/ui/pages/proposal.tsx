@@ -68,6 +68,7 @@ export function Proposal({ id }: { id: string }) {
             {p.gives_up && <Said label="Gives up:">{p.gives_up.map((x: any) => <Ref key={x.id} to={x} />)} As far as not everyone has it.</Said>}
             {p.given_up_by && <Said label="To be given up by:">{p.given_up_by.map((x: any, n: number) => <span key={x.id}>{n > 0 && ', '}<Ref to={x} /></span>)}</Said>}
             {p.rejected_alternatives && <Said label="Rejected:">{p.rejected_alternatives}</Said>}
+            {p.accepted_drawbacks && <Said label={p.agreed_at ? 'Accepted drawbacks:' : 'Drawbacks to accept:'}>{p.accepted_drawbacks}</Said>}
             {p.state_reason && <Said label="Withdrawn:">{p.state_reason}</Said>}</div>}
           aside={<Decide p={p} mine={mine} done={done} />}>
           {problems.length > 0 && <Section title="To sort out" count={problems.length}>
