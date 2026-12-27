@@ -13,6 +13,8 @@ export type Need = {
   at: string
   /** Quantities by product number. What is missing here is not needed any more. */
   products: Record<string, number>
+  /** Has to be made before the rest. Left out if not. */
+  urgent?: boolean
 }
 
 /** Goods that went into the stock of the factory at once. If they are taken back, the quantity is 0. */
@@ -37,7 +39,8 @@ const isCustomer = (value: unknown) => value === 'shop' || value === 'clinics'
 
 export const isNeed = (m: any): m is Need =>
   isCustomer(m?.from) && isText(m.number) && isText(m.name) && isTime(m.at) &&
-  typeof m.products === 'object' && m.products !== null && Object.values(m.products).every(isQuantity)
+  typeof m.products === 'object' && m.products !== null && Object.values(m.products).every(isQuantity) &&
+  (m.urgent === undefined || typeof m.urgent === 'boolean')
 
 export const isGoods = (m: any): m is Goods =>
   isText(m?.id) && isCustomer(m.for?.from) && isText(m.for.number) && isText(m.product) && isQuantity(m.quantity) && isText(m.made_in) && isTime(m.at)

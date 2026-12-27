@@ -1,7 +1,7 @@
 // Runs what was agreed for clinics: OpenLMIS, Kafka, and Axelor are real, with invented data. 
 // Can be repeated while the clinic has open periods. Requests with two approvals are there once after a fresh start.
 import { writeFileSync } from 'node:fs'
-import { BASE as AXELOR, Session, setStock, sql as inAxelor } from '../axelor/api.ts'
+import { BASE as AXELOR, ORDER, Session, setStock, sql as inAxelor } from '../axelor/api.ts'
 import { BASE as OPENLMIS, User, check, fill, finish, sql, stock } from '../openlmis/api.ts'
 import type { Goods } from './src/messages.ts'
 import { aside, folder, fresh, gateway, quiet, read, send, start, stop, stopAll, until } from './world.ts'
@@ -27,6 +27,15 @@ const place = await admin.must('GET', `facilities/${depot}`)
 for (const p of place.supportedPrograms) p.supportLocallyFulfilled = false
 await admin.must('PUT', `facilities/${depot}`, place)
 
+// Urgent requests need a period with today in it, and those of the demo data are over. An administrator adds it once.
+const [schedule, last] = sql(`
+  select s.id, max(p.enddate) from referencedata.processing_periods p join referencedata.processing_schedules s on s.id = p.processingscheduleid where s.code = 'SCH001' group by 1`)[0]!
+const today = new Date().toISOString().slice(0, 10)
+if (last! < today) await admin.must('POST', 'processingPeriods', {
+  name: `Until ${today.slice(0, 4)}`, processingSchedule: { id: schedule, code: 'SCH001', name: 'Monthly' },
+  startDate: new Date(Date.parse(last!) + 24 * 3600 * 1000).toISOString().slice(0, 10), endDate: `${today.slice(0, 4)}-12-31`,
+})
+
 const screen = await Session.signIn()
 const press = (id: number, button: string, more = {}) => screen.press(`action-manuf-order-method-${button}`, { id, ...more })
 const reason = { cancelReason: { id: Number(inAxelor('select min(id) from base_cancel_reason')[0]![0]) } }
@@ -44,10 +53,10 @@ const begin = (name: string, more = {}) => start(name, { ...settings, CONNECT_GR
 begin('clinics')
 begin('production')
 
-type Row = { id: number; product: string; state: number; quantity: number; comment: string }
+type Row = { id: number; product: string; state: number; quantity: number; comment: string; priority: number }
 const made = (request: string): Row[] => inAxelor(`
-  select o.id, p.code, o.status_select, o.qty::float, o.mo_comment_from_sale_order from production_manuf_order o join base_product p on p.id = o.product
-  where o.import_id like 'clinics/${request}/%' order by o.id`).map(([id, product, state, quantity, comment]) => ({ id: Number(id), product: product!, state: Number(state), quantity: Number(quantity), comment: comment! }))
+  select o.id, p.code, o.status_select, o.qty::float, o.mo_comment_from_sale_order, o.priority_select from production_manuf_order o join base_product p on p.id = o.product
+  where o.import_id like 'clinics/${request}/%' order by o.id`).map(([id, product, state, quantity, comment, priority]) => ({ id: Number(id), product: product!, state: Number(state), quantity: Number(quantity), comment: comment!, priority: Number(priority) }))
 const plannedFor = (request: string, count: number) => until(() => made(request), (rows) => rows.filter((r) => r.state === 3).length === count)
 const messages = async (request: string) => (await read(topics.clinics)).filter((m) => m.key === request).map((m) => m.message.products)
 const packs = (request: string) => Object.fromEntries(sql(`
@@ -59,6 +68,15 @@ const inDepot = (quantity: number) => until(boxes, (seen) => seen === quantity)
 async function ask(figures: (code: string) => object = () => ({})) {
   const { id } = await nurse.must('POST', `requisitions/initiate?program=${vaccines}&facility=${post}&emergency=false`)
   await fill(nurse, id, figures)
+  await nurse.step(`requisitions/${id}/submit`)
+  return id as string
+}
+/** An urgent request is for the period of today, and the clinic adds what it needs. */
+async function askUrgently() {
+  const [period] = await nurse.must('GET', `requisitions/periodsForInitiate?programId=${vaccines}&facilityId=${post}&emergency=true`)
+  const { id } = await nurse.must('POST', `requisitions/initiate?program=${vaccines}&facility=${post}&suggestedPeriod=${period.id}&emergency=true`)
+  // Nobody recorded its stock, so there are no days without any to give.
+  await fill(nurse, id, { totalStockoutDays: undefined }, ['safetybox', 'syringe5ml'])
   await nurse.step(`requisitions/${id}/submit`)
   return id as string
 }
@@ -80,10 +98,23 @@ await release(first, true)
 await quiet()
 check('SC-426 V5', 'it became an order', one(`select status from requisition.requisitions where id = '${first}'`) === 'RELEASED' && JSON.stringify(made(first)) === JSON.stringify(orders) && (await messages(first)).length === 1, made(first))
 
+const pressing = await askUrgently()
+await manager.step(`requisitions/${pressing}/approve`)
+const hurried = await plannedFor(pressing, 2)
+// 4 is the highest priority of Axelor, and 2 the usual one.
+check('SC-426 V6', 'an urgent request', hurried.length === 2 && hurried.every((r) => r.priority === 4), hurried)
+check('SC-426 V6', 'a regular request', orders.every((r) => r.priority === 2), orders, true)
+
 const second = await ask((code) => (code === 'safetybox' ? { requestedQuantity: 0 } : {}))
 await manager.step(`requisitions/${second}/approve`)
 const without = await plannedFor(second, 1)
 check('SC-426 V3', 'no boxes', packs(second).safetybox === 0 && without.length === 1 && without[0]!.product === 'EQPT-0002', { packs: packs(second), without })
+
+// What the planner sees: the list as Axelor defines it, with a regular order that came after the urgent ones.
+const list = (await screen.call('GET', `meta/view?${new URLSearchParams({ model: ORDER, type: 'grid', name: 'manuf-order-grid' })}`)).body.data.view
+const { data: rows } = (await screen.call('POST', `rest/${ORDER}/search`, { data: { _domain: 'self.typeSelect = 1' }, fields: ['prioritySelect'], sortBy: list.orderBy.split(','), limit: 3 })).body
+const red = list.hilites.filter((i: any) => i.color === 'danger').map((i: any) => i.condition)
+check('SC-426 V6', 'in the list of the planner, by number and marked red', rows[0].id === without[0]!.id && hurried.every((h) => rows.slice(1).some((r: any) => r.id === h.id)) && red.includes('prioritySelect == 4'), { orderBy: list.orderBy, red, rows })
 
 await release(second, false)
 const closed = await until(() => made(second), (rows) => rows.every((r) => r.state === 2))

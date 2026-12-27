@@ -52,12 +52,13 @@ flowchart LR
 | Can an agent describe a process that crosses several services? | Yes. The supply of clinics runs through four services of OpenLMIS, and became 16 scenarios. |
 | Are the faults it claims real? | All that were tried: 18 of 25 in OpenLMIS, and 6 of 6 in Axelor. Two of them had to be worded more exactly. Seven were not tried. |
 | Can several departments agree on a connection in Loom? | It was proposed as eight scenarios and three contracts. Loom named the six people from three departments who have to approve, and the eight existing scenarios to look at again. The people are invented, so this shows that the rules work, not that real people would agree. |
-| Does what was built do what was agreed? | Yes. Every statement was seen on the running systems or in an automatic test. |
+| Does what was built do what was agreed? | Yes, with one exception. Every statement was seen on the running systems or in an automatic test, but urgent production orders are not at the top of the planner's list. |
 
 What the connection showed about Loom:
 
 - **Questions come up before anything is built.** Loom asks about every case that leaves the normal way. So it was settled in the proposal what happens when an order is resumed, when the planner cancelled the production order before, or when a system refuses.
 - **Building still finds cases that nobody thought of.** There were two: a planner who puts several production orders together, and a system that fails again and again at one message. They became a second proposal.
+- **Building also shows what was agreed wrongly.** "Make urgent requests of clinics first" (PP-480) says that urgent production orders get the highest priority, and that the planner sees them at the top of the list. Everyone approved it, and nobody had looked at the list. The priority works, but Axelor sorts by number and only shows these orders in red. This was not settled in the code: PP-497 proposes to correct the words, and asks whether red is enough.
 - **One fault in Loom was found.** After an agent cleared the last problem of a proposal that everyone had approved, nobody could finish it. The page now offers to [approve once more](../docs/rules.md).
 
 ## Why these systems
@@ -101,7 +102,7 @@ All of them run in Docker, with their demo data or a few invented products, and 
 | Solidus | `docker compose -f solidus/docker-compose.yml up -d --build --wait` | http://127.0.0.1:8090 | `docker compose -f solidus/docker-compose.yml down -v` |
 | Kafka | `docker compose -f connect/docker-compose.yml up -d --wait` | 127.0.0.1:9092 | `docker compose -f connect/docker-compose.yml down -v` |
 
-- Axelor takes 3 GB for itself. Next to OpenLMIS, start it with `AXELOR_MEMORY=1400m`.
+- Axelor takes 3 GB for itself. Next to OpenLMIS, start it with `AXELOR_MEMORY=1400m`. The first start needs the most, because it adds the demo data. If Axelor stops afterwards, start it again: the data is there already.
 - OpenLMIS and Axelor exist only for Intel processors. On an Apple computer they run too, but start slowly.
 
 ## Check what Loom says
@@ -128,7 +129,7 @@ What Loom holds is only in its database, not in this repository.
 
 ## Examples
 
-So that every page of Loom has something to show, some of what it holds is made up, like the company. **None of this was built or tried:**
+So that every page of Loom has something to show, some of what it holds is made up, like the company. **Of this, only PP-480 was built and tried:**
 
 | To see | Look at |
 | --- | --- |
@@ -137,7 +138,8 @@ So that every page of Loom has something to show, some of what it holds is made 
 | A proposal that forgot what it affects | PP-494 "A cancelled order stays cancelled" |
 | A contract that changes | PP-490 "Tell the batch number with finished goods" |
 | Scenarios that another product joins | PP-493 "Supply clinics with cool bags too" |
-| An agreed change that only some people have | PP-480 "Make urgent requests of clinics first", for the pilot clinics. Version "2 (example)" of two connectors is made up |
+| An agreed change that only some people have | PP-480 "Make urgent requests of clinics first", for the pilot clinics. The change is real, but nobody runs it: that the pilot clinics have it is made up |
+| A proposal that corrects an agreed one | PP-497 "Show urgent requests in red instead of at the top" |
 | An agreed change that nobody has built yet | PP-483 "Order cool bags before they run out" |
 | A draft and a withdrawn proposal | PP-496 and PP-495 |
 | Tickets that fit, that say something else, and that have no scenario | Pointed out |

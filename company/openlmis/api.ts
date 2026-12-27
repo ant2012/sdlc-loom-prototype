@@ -103,9 +103,10 @@ export const now = () => sql('select now()')[0][0]
 
 export const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
 
-/** Fills in every line of a request, the way its form does. */
-export async function fill(user: User, id: string, figures: object | ((code: string) => object)) {
+/** Fills in every line of a request, the way its form does. An urgent request starts empty, so its products are added first. */
+export async function fill(user: User, id: string, figures: object | ((code: string) => object), add: string[] = []) {
   const request = await user.must('GET', `requisitions/${id}`)
+  for (const orderable of request.availableFullSupplyProducts.filter((o: any) => add.includes(o.productCode))) request.requisitionLineItems.push({ orderable, skipped: false })
   for (const item of request.requisitionLineItems) {
     Object.assign(item, { requestedQuantity: 20, requestedQuantityExplanation: 'check', totalStockoutDays: 0 }, typeof figures === 'function' ? figures(item.orderable.productCode) : figures)
     // Columns that this form does not show have to stay empty.
