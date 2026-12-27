@@ -1,6 +1,6 @@
 # Open-source tools for Loom
 
-Looked up and tried on 23 December 2026. sem and CodeGraph were tried again on 24 December, in the [harder impact test](hard-impact-test.md).
+Looked up and tried on 23 December 2026. sem and CodeGraph were tried again on 24 December, in a [harder impact test](https://github.com/ant2012/sdlc-loom-prototype/blob/2e026184b770cf0a6d671085626d833a6d931091/docs/hard-impact-test.md). The tests used an earlier Loom, which described all of Solidus.
 
 ## Decided
 
@@ -13,7 +13,7 @@ Looked up and tried on 23 December 2026. sem and CodeGraph were tried again on 2
 
 ## Code maps and impact
 
-For all 108 changes of the [impact test](impact-test.md): which scenarios does each way flag, compared with the 17 changes that really affected one?
+For all 108 changes of the [impact test](https://github.com/ant2012/sdlc-loom-prototype/blob/2e026184b770cf0a6d671085626d833a6d931091/docs/impact-test.md): which scenarios does each way flag, compared with the 17 changes that really affected one?
 
 | | Changes flagged | Right | False alarms | Missed | Scenarios flagged |
 | --- | --- | --- | --- | --- | --- |
@@ -30,7 +30,7 @@ For all 108 changes of the [impact test](impact-test.md): which scenarios does e
 
 Calls were followed two steps back, on the code just before each change. The [scripts](https://github.com/ant2012/sdlc-loom-prototype/tree/79854239aa5a7213a2a54258189fec100a788b55/probes/tool-comparison) repeat the measurement. How much a map helps an agent explore code for drafting was not measured.
 
-This table compares the maps alone. In the [harder impact test](hard-impact-test.md), agents read 72 other changes with and without them, for the whole shop. Of 54 effects, they found 49 and 44 without a map, 46 with sem, and 42 with CodeGraph. The differences are hardly larger than between two runs of the same agent.
+This table compares the maps alone. In the [harder impact test](https://github.com/ant2012/sdlc-loom-prototype/blob/2e026184b770cf0a6d671085626d833a6d931091/docs/hard-impact-test.md), agents read 72 other changes with and without them, for the whole shop. Of 54 effects, they found 49 and 44 without a map, 46 with sem, and 42 with CodeGraph. The differences are hardly larger than between two runs of the same agent.
 
 ## Finding the same scenario in other words
 

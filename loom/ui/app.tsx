@@ -72,7 +72,7 @@ function Menu({ page, count, name, choose }: { page: string; count: number; name
 
 /** Says what a visitor of the copy is looking at. */
 const Copied = ({ at }: { at: string }) => (
-  <Alert role="note" className="rounded-none border-0 border-b bg-muted px-4 md:px-8"><Info /><AlertDescription className="text-[13px] [&_a]:no-underline"><p>A read-only copy from {when(at)}. It describes <a className="text-link hover:underline" href="https://github.com/solidusio/solidus/tree/v3.2.0">Solidus 3.2.0</a>, mostly from reading its code. The company and its people are invented. <a className="text-link hover:underline" href="https://github.com/ant2012/sdlc-loom-prototype">About this prototype</a></p></AlertDescription></Alert>
+  <Alert role="note" className="rounded-none border-0 border-b bg-muted px-4 md:px-8"><Info /><AlertDescription className="text-[13px] [&_a]:no-underline"><p>A read-only copy from {when(at)}. The company, its people, and its products are invented. Its systems are real open-source software, described mostly from reading the code. <a className="text-link hover:underline" href="https://github.com/ant2012/sdlc-loom-prototype">About this prototype</a></p></AlertDescription></Alert>
 );
 
 function App({ copy }: { copy?: { at: string; person: string } }) {

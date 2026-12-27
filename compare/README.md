@@ -2,13 +2,13 @@
 
 Runs business scenarios on two versions of a system, and says which statements of [Loom](../loom/README.md) come out differently. It uses no model.
 
-It is part of the prototype for Solidus, not a product. What matters is the [strategy behind it](#why-every-system-needs-this).
+It is set up for Solidus, the online shop of the [invented company](../company/README.md). It is not a product. What matters is the [strategy behind it](#why-every-system-needs-this).
 
 ## Why every system needs this
 
 **Every company should work out a way to do this for each of its systems:** run the business scenarios before and after a change, and see which statements come out differently.
 
-- **Reading the code is not enough.** For one tax change, agents who read it claimed effects on SC-81 and SC-201. Running showed none. For another part of the same change, running showed the wrong totals: 120 instead of 110.
+- **Reading the code is not enough.** For one tax change, agents who read it claimed effects on two scenarios. Running showed none. For another part of the same change, running showed the wrong totals: 120 instead of 110.
 - **The answer is in words that the business has approved.** A product owner can decide whether "delivery is paid only for the rest" is wanted. A list of changed methods does not help them.
 - **It matters more when agents write the code.** Changes come faster than people can read them.
 
@@ -106,17 +106,17 @@ Five real changes. Each ran with the legacy promotions and without them.
 
 | Change | Different | Same |
 | --- | --- | --- |
-| [c2cd061](https://github.com/solidusio/solidus/commit/c2cd0616dc), taxes | SC-90 V8, SC-97, SC-133, SC-138, SC-141: a tax that no longer applies stays in the total, or in the email | SC-81, SC-81 V1, SC-99 V5, SC-201 |
+| [c2cd061](https://github.com/solidusio/solidus/commit/c2cd0616dc), taxes | SC-90 V8, SC-97, SC-133: a tax that no longer applies stays in the total, or in the email | SC-81, SC-81 V1, SC-99 V5 |
 | [6c76fc5](https://github.com/solidusio/solidus/commit/6c76fc5b7f), state of a shipment | SC-143 V3: a shipment with only cancelled pieces is ready, and no longer shipped | SC-143, V1, V6 |
 | [90ee232](https://github.com/solidusio/solidus/commit/90ee232761), delivery cost | SC-143 V6: if some pieces are cancelled, delivery is paid only for the rest. If all are cancelled at once, the delivery cost still stays | SC-143, V1, V3 |
 | [567b66f](https://github.com/solidusio/solidus/commit/567b66f5c6), refunds | SC-107 V6: a check that has not arrived can no longer be refunded | SC-107 V12 |
 | [ca6bda4](https://github.com/solidusio/solidus/commit/ca6bda431c), cancelling pieces | None | SC-143, V1, V3, V6 |
 
 - A number without V means the outcome of the scenario.
-- The last change was a false alarm in the [impact test](../docs/impact-test.md). The checks run the code it changed, and nothing came out differently.
-- In c2cd061, running also decided between two readings: an agent had claimed that SC-81 and SC-201 change, and they do not. See the [harder test](../docs/hard-impact-test.md).
-- **This is no test of how much it finds.** The changes were picked, and the checks written, with the expected effect already known. In a [fair test](../docs/prove-test.md), checks written without knowing the changes noticed 6 of 10, with 1 false alarm.
-- The checks cover 15 statements of 10 scenarios, out of 101 scenarios.
+- The last change was a false alarm in an [earlier test](https://github.com/ant2012/sdlc-loom-prototype/blob/2e026184b770cf0a6d671085626d833a6d931091/docs/impact-test.md). The checks run the code it changed, and nothing came out differently.
+- In c2cd061, running also decided between two readings: an agent had claimed that SC-81 changes, and it does not.
+- **This is no test of how much it finds.** The changes were picked, and the checks written, with the expected effect already known. In a [fair test](https://github.com/ant2012/sdlc-loom-prototype/blob/2e026184b770cf0a6d671085626d833a6d931091/docs/prove-test.md), checks written without knowing the changes noticed 6 of 10, with 1 false alarm.
+- The checks cover 12 statements of 7 scenarios, out of the 25 about the online shop.
 
 ## Limits
 

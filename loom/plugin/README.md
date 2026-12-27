@@ -26,4 +26,4 @@ LOOM_FOR=PE-4 claude --plugin-dir ~/Projects/sdlc-loom-prototype/loom/plugin
 
 `LOOM_FOR` is the ID of the person or team the agent acts for. `LOOM_URL` is only needed if Loom runs elsewhere.
 
-`/loom:impact` can use [sem](https://github.com/Ataraxy-Labs/sem) (`brew install sem-cli`) to list the changed methods. It is optional: in [our test](../../docs/hard-impact-test.md), agents found about as much without it.
+`/loom:impact` can use [sem](https://github.com/Ataraxy-Labs/sem) (`brew install sem-cli`) to list the changed methods. It is optional: in [our test](https://github.com/ant2012/sdlc-loom-prototype/blob/2e026184b770cf0a6d671085626d833a6d931091/docs/hard-impact-test.md), agents found about as much without it.

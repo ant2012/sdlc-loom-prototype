@@ -1,0 +1,87 @@
+# The connection between the systems
+
+What customers order in the [online shop](../README.md), or clinics request, is planned in production. What production finishes appears in the stock of the shop or the depot. The systems do not know of each other.
+
+It does what was agreed in Loom, in proposals PP-423 and PP-432.
+
+```mermaid
+flowchart LR
+  subgraph Systems
+    shop[Solidus]
+    clinics[OpenLMIS]
+    making[Axelor]
+  end
+  subgraph Connectors
+    s[Shop connector]
+    c[Clinic connector]
+    p[Production connector]
+  end
+  subgraph Kafka
+    orders[(online-orders)]
+    requests[(clinic-requests)]
+    goods[(finished-goods)]
+  end
+  shop <--> s
+  clinics <--> c
+  making <--> p
+  s --> orders --> p
+  c --> requests --> p
+  p --> goods
+  goods --> s
+  goods --> c
+```
+
+## Run it
+
+Start the [systems](../README.md#run-the-systems) and Kafka, then each connector in a terminal of its own, in the folder `company`:
+
+```sh
+npm ci
+export CONNECT_SINCE=2026-12-01        # What was ordered before this day stays as it is
+npm run connect -- production
+npm run connect -- shop
+npm run connect -- clinics
+```
+
+Before the clinic connector can book goods, an administrator of OpenLMIS adds two reasons for a change of stock: "Finished goods" and "Finished goods taken back". [checks-clinics.ts](checks-clinics.ts) does it by itself.
+
+[products.json](products.json) says which product of one system is which in the others. A product that is not in it is ignored. The products of the demo data stand in for medical supplies: a "safety box" is made in Axelor with the recipe of a server.
+
+When a system refuses a message, it is set aside with the reason, and the others go on:
+
+```sh
+npm run connect -- production aside             # What was set aside, and why
+npm run connect -- production retry             # Try all of it again
+npm run connect -- production retry R123456789  # Only this one
+```
+
+Addresses and accounts are set by variables, and fit the demo data if left out. They are at the start of [main.ts](src/main.ts).
+
+## How it is built
+
+| Choice | Why |
+| --- | --- |
+| **A message says what counts now**, never a difference. "Order R1 needs 7 boxes", not "2 more" | It does no harm when it arrives twice, or when a newer one overtakes it. Kafka may deliver twice |
+| **The key is the order, the request, or the booking of goods**, and Kafka keeps only the newest message of each | Messages about one thing stay in order. A new listener can learn everything from the start |
+| **The receiver looks before it acts.** It compares the message with what its system already has, and does only what is missing | An answer can get lost after the system did the work. Trying again blindly would do it twice |
+| **Connectors ask the systems every few seconds** for what changed | None of the three can be made to send its news without changing it |
+| **Silence and refusal are different.** If a system does not answer, the connector waits. If it refuses, the message is set aside at once. If it fails at the same message eight times, too | A system that is down for an hour should lose nothing. One bad message should not stop all others |
+| **Each connector remembers what it told** in a small SQLite file in `.data` | It tells only news, and knows after a restart where it was |
+
+How each receiver knows what is done already:
+
+| System | Mark | Example |
+| --- | --- | --- |
+| Axelor | The import number of a production order, which can exist only once | `shop/R123456789/EQPT-0004/1` |
+| OpenLMIS | The document number in the stock record of the depot | `MO0136/2882` |
+| Solidus | None, its stock entries take no reference | Before booking, the connector notes how many entries of this quantity there are. If no answer comes, it counts again |
+
+Axelor also keeps why a production order was cancelled. The connection writes its own text, so it can tell its cancellations from those of a planner, which it never undoes.
+
+## What to know
+
+- **Keep the file of the shop connector.** Without `.data/shop.sqlite` it cannot know which goods it has booked in Solidus, and books them again.
+- **Goods can be missed in the shop.** This needs three things at once: an answer that got lost, a booking that did not happen, and someone who booked the same quantity by hand in that moment.
+- **Merged production orders are not followed.** If a planner puts several together, the goods have to be added to the shop or the depot by hand.
+- **An online order is followed for 30 days** after it was placed. Later changes do not reach production.
+- **Messages are not signed, and Kafka has no login.** This is for trying it out on one computer.
