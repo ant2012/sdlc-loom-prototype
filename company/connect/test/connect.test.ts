@@ -50,13 +50,15 @@ class FakeFactory implements Factory {
   finished: Finished[] = []
   log: string[] = []
   noRecipe = new Set<string>()
+  urgent: string[] = []
   next?: 'lose' | 'stop before planning'
   async ordersWithMark(start: string) { return this.orders.filter((o) => o.mark.startsWith(start)).map((o) => ({ ...o })) }
-  async create(mark: string, product: string, quantity: number) {
+  async create(mark: string, product: string, quantity: number, _reason: string, urgent: boolean) {
     if (this.noRecipe.has(product)) throw new Refused('no released recipe')
     if (this.orders.some((o) => o.mark === mark)) return
     this.orders.push({ id: this.orders.length + 1, mark, product, quantity, state: 'draft', cancelledByUs: false })
     this.log.push(`create ${quantity}`)
+    if (urgent) this.urgent.push(mark)
     const next = this.next
     this.next = undefined
     if (next) throw new NoAnswer(next)
@@ -259,7 +261,7 @@ test('production tells about goods in stock, and when they are taken back', asyn
 })
 
 const request = (when: number, more: Partial<Request> = {}): Request => ({
-  name: 'Request of HC01', program: 'epi', changed: at(when), approved: at(when), closedWithoutOrder: false,
+  name: 'Request of HC01', program: 'epi', changed: at(when), approved: at(when), closedWithoutOrder: false, urgent: false,
   lines: [{ code: 'box', quantity: 3 }, { code: 'syringe', quantity: 0 }, { code: 'vaccine', quantity: 9 }], ...more,
 })
 
@@ -277,6 +279,25 @@ test('a request is told once it has its last approval, and again when it is clos
   clinics.requests.set('a', request(8, { closedWithoutOrder: true }))
   await connector.look(publish)
   assert.deepEqual(sent[1]!.message.products, {})
+})
+
+test('an urgent request gets the highest priority, and nothing else does', async () => {   // SC-426 V6
+  const clinics = new FakeClinics(), factory = new FakeFactory(), memory = new Memory(), { sent, publish } = outbox()
+  clinics.requests.set('regular', request(1))
+  clinics.requests.set('urgent', request(2, { urgent: true }))
+  await clinicConnector(clinics, new Memory(), products, day(1)).look(publish)
+  const production = productionConnector(factory, memory)
+  for (const { topic, message } of sent) await pass(production, memory, topic, message)
+  await pass(production, memory, topics.shop, need({ 'P-BOX': 2 }, 3))
+  assert.deepEqual(factory.planned(), [3, 3, 2])
+  assert.deepEqual(factory.urgent, ['clinics/urgent/P-BOX/1'])
+})
+
+test('a message has to say clearly whether it is urgent', async () => {
+  const factory = new FakeFactory(), memory = new Memory()
+  await pass(productionConnector(factory, memory), memory, topics.clinics, { ...need({ 'P-BOX': 2 }, 1, 'a'), from: 'clinics', urgent: 'no' })
+  assert.deepEqual(factory.planned(), [])
+  assert.equal(memory.asides().length, 1)
 })
 
 test('goods are booked in the depot once, and refused ones are set aside', async () => {

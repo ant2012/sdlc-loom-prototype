@@ -18,7 +18,7 @@ export type Finished = { id: string; mark: string; product: string; quantity: nu
 
 export interface Factory {
   ordersWithMark(start: string): Promise<ProductionOrder[]>
-  create(mark: string, product: string, quantity: number, reason: string): Promise<void>
+  create(mark: string, product: string, quantity: number, reason: string, urgent: boolean): Promise<void>
   plan(id: number): Promise<void>
   cancel(id: number, reason: string): Promise<void>
   /** Goods with a mark that went into stock, or were taken back, since a moment. */
@@ -77,7 +77,7 @@ async function makeEnough(factory: Factory, need: Need, product: string, orders:
     kept.delete(order.id)
     total -= order.quantity
   }
-  if (total < wanted) await factory.create(`${markOf(need)}${product}/${orders.length + 1}`, product, wanted - total, `For: ${need.name}`)
+  if (total < wanted) await factory.create(`${markOf(need)}${product}/${orders.length + 1}`, product, wanted - total, `For: ${need.name}`, need.urgent ?? false)
   // The new one, and any that was left as a draft when something broke off.
   for (const order of await factory.ordersWithMark(`${markOf(need)}${product}/`)) {
     if (order.state === 'draft') await factory.plan(order.id)
@@ -87,6 +87,8 @@ async function makeEnough(factory: Factory, need: Need, product: string, orders:
 const ORDER = 'com.axelor.apps.production.db.ManufOrder'
 const LINE = 'com.axelor.apps.stock.db.StockMoveLine'
 const BY_US = 'Cancelled by the connection. '
+// The highest and the usual priority of a production order.
+const [URGENT, NORMAL] = [4, 2]
 const states: Record<number, ProductionOrder['state']> = { 1: 'draft', 2: 'cancelled', 3: 'planned' }
 
 export class Axelor implements Factory {
@@ -139,7 +141,7 @@ export class Axelor implements Factory {
     }))
   }
 
-  async create(mark: string, code: string, quantity: number, reason: string) {
+  async create(mark: string, code: string, quantity: number, reason: string, urgent: boolean) {
     const [product] = await this.#find('com.axelor.apps.base.db.Product', `self.code = '${quoted(code)}'`, ['defaultBillOfMaterial'], ['id'])
     if (!product) throw new Refused(`Axelor has no product ${code}.`)
     const recipe = product.defaultBillOfMaterial && (await this.#find('com.axelor.apps.production.db.BillOfMaterial', `self.id = ${product.defaultBillOfMaterial.id}`, ['company', 'prodProcess', 'product', 'unit', 'statusSelect'], ['id']))[0]
@@ -147,7 +149,7 @@ export class Axelor implements Factory {
     if (!recipe?.prodProcess || recipe.statusSelect !== 3) throw new Refused(`${code} has no released recipe in Axelor.`)
     const { status, data } = await this.#post(`rest/${ORDER}`, { data: {
       company: recipe.company, billOfMaterial: { id: recipe.id }, prodProcess: recipe.prodProcess, product: recipe.product, unit: recipe.unit,
-      qty: quantity, statusSelect: 1, typeSelect: 1, prioritySelect: 2, importId: mark, moCommentFromSaleOrder: reason,
+      qty: quantity, statusSelect: 1, typeSelect: 1, prioritySelect: urgent ? URGENT : NORMAL, importId: mark, moCommentFromSaleOrder: reason,
     } })
     if (status === 0) return
     // Made before, and the answer got lost.

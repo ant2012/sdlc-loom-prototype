@@ -12,6 +12,7 @@ export type Request = {
   changed: string
   approved: string | undefined
   closedWithoutOrder: boolean
+  urgent: boolean
   /** In packs. */
   lines: { code: string; quantity: number }[]
 }
@@ -46,7 +47,7 @@ export function clinicConnector(clinics: Clinics, memory: Memory, products: Prod
             const product = numberOf.get(code)
             if (product && quantity > 0) products[product] = (products[product] ?? 0) + quantity
           }
-          const need: Need = { from: 'clinics', number: id, name: request.name, at: request.changed, products }
+          const need: Need = { from: 'clinics', number: id, name: request.name, at: request.changed, products, ...(request.urgent && { urgent: true }) }
           await tell(memory, publish, topics.clinics, id, need, Object.keys(products).length > 0)
         }
         memory.set('seen', id, request.changed)
@@ -137,7 +138,7 @@ export class OpenLmis implements Clinics {
     const r = await this.#call(`requisitions/${encodeURIComponent(id)}`)
     return {
       name: `Request of ${r.facility.code} ${r.facility.name} for ${r.program.name}, ${r.processingPeriod.name}`, program: r.program.id, changed: changeOf(r),
-      approved: r.statusChanges.APPROVED?.changeDate, closedWithoutOrder: r.status === 'RELEASED_WITHOUT_ORDER',
+      approved: r.statusChanges.APPROVED?.changeDate, closedWithoutOrder: r.status === 'RELEASED_WITHOUT_ORDER', urgent: r.emergency === true,
       lines: r.requisitionLineItems.filter((l: any) => !l.skipped).map((l: any) => ({ code: l.orderable.productCode, quantity: l.packsToShip ?? 0 })),
     }
   }

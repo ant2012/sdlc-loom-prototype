@@ -2,7 +2,7 @@
 
 What customers order in the [online shop](../README.md), or clinics request, is planned in production. What production finishes appears in the stock of the shop or the depot. The systems do not know of each other.
 
-It does what was agreed in Loom, in proposals PP-423 and PP-432.
+It does what was agreed in Loom, in proposals PP-423, PP-432, PP-480, and PP-497.
 
 ```mermaid
 flowchart LR
@@ -47,6 +47,8 @@ Before the clinic connector can book goods, an administrator of OpenLMIS adds tw
 
 [products.json](products.json) says which product of one system is which in the others. A product that is not in it is ignored. The products of the demo data stand in for medical supplies: a "safety box" is made in Axelor with the recipe of a server.
 
+Urgent requests of clinics need a period in OpenLMIS with today in it. Those of the demo data end in 2025, and the same check adds one.
+
 When a system refuses a message, it is set aside with the reason, and the others go on:
 
 ```sh
@@ -66,6 +68,7 @@ Addresses and accounts are set by variables, and fit the demo data if left out. 
 | **The receiver looks before it acts.** It compares the message with what its system already has, and does only what is missing | An answer can get lost after the system did the work. Trying again blindly would do it twice |
 | **Connectors ask the systems every few seconds** for what changed | None of the three can be made to send its news without changing it |
 | **Silence and refusal are different.** If a system does not answer, the connector waits. If it refuses, the message is set aside at once. If it fails at the same message eight times, too | A system that is down for an hour should lose nothing. One bad message should not stop all others |
+| **An urgent request says so in its message**, and a message that says nothing is not urgent | Messages from before this change stay valid, so nothing has to stop for the update. The production connector goes first: an older one would plan an urgent request like any other |
 | **Each connector remembers what it told** in a small SQLite file in `.data` | It tells only news, and knows after a restart where it was |
 
 How each receiver knows what is done already:
@@ -83,5 +86,7 @@ Axelor also keeps why a production order was cancelled. The connection writes it
 - **Keep the file of the shop connector.** Without `.data/shop.sqlite` it cannot know which goods it has booked in Solidus, and books them again.
 - **Goods can be missed in the shop.** This needs three things at once: an answer that got lost, a booking that did not happen, and someone who booked the same quantity by hand in that moment.
 - **Merged production orders are not followed.** If a planner puts several together, the goods have to be added to the shop or the depot by hand.
+- **An urgent production order is marked, not moved.** It gets the highest priority, and the planner's list in Axelor shows it in red. The list is still sorted by number.
+- **Only new production orders become urgent.** Those planned before this change keep their priority.
 - **An online order is followed for 30 days** after it was placed. Later changes do not reach production.
 - **Messages are not signed, and Kafka has no login.** This is for trying it out on one computer.
