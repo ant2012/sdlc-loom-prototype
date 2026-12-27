@@ -79,6 +79,7 @@ Loom lists the scenarios to look at. The agent reads the change and assesses the
 - **Affected** means the scenario has to join the proposal. The reason says how: a statement is no longer true, or there is a new case.
 - **Not affected** is a suggestion until everyone who would approve that scenario confirms it. It stays marked as having no evidence, until the change is built and the scenario is proven again. If the evidence then shows that the software does what the other scenario says, the two are in conflict.
 - **Cannot tell** is stored and shown like the other answers. So is "not assessed yet". Neither can be mistaken for "not affected".
+- An agent can clear the last problem after everyone has approved, but that decides nothing. One of those who approved has to approve once more. The proposal says so.
 - Proposals for existing behavior have no impact, because nothing changes.
 
 ## Delivery

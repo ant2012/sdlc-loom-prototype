@@ -125,9 +125,10 @@ function Decide({ p, mine, done }: { p: any; mine: any; done: () => void }) {
       {stops > 0 && <Note tone="bad" title={`${many(stops, 'thing')} in the way`}>It cannot be agreed until {stops > 1 ? 'they are' : 'it is'} sorted out.</Note>}
       {p.state === 'open' && (
         <>
+          {p.waits_only_for_a_person && <Note title="Ready to be decided">{p.waits_only_for_a_person}</Note>}
           <p>{mine ? { missing: 'Your approval is needed.', approved: 'You approved this revision.', objected: 'You object, which holds up the proposal.' }[mine.answer as string] : 'Your approval is not needed.'}</p>
           <Buttons>
-            {mine && mine.answer !== 'approved' && <Action main icon={stateIcons.approved} label="Approve" about={`You approve revision ${p.revision} as it is now. This cannot be taken back, but every new revision asks you again.`} path={answer} body={{ revision: p.revision, answer: 'approve' }} done={done} />}
+            {mine && (mine.answer !== 'approved' || p.waits_only_for_a_person) && <Action main icon={stateIcons.approved} label={mine.answer === 'approved' ? 'Approve once more' : 'Approve'} about={`You approve revision ${p.revision} as it is now. This cannot be taken back, but every new revision asks you again.`} path={answer} body={{ revision: p.revision, answer: 'approve' }} done={done} />}
             {mine && mine.answer !== 'objected' && <Action icon={stateIcons.objected} label="Object" about="It cannot be agreed while you object." path={answer} body={{ revision: p.revision, answer: 'object' }} reason="reason" required done={done} />}
             {mine?.answer === 'objected' && <Action icon={stateIcons.withdrawn} label="Take back" path={answer} body={{ revision: p.revision, answer: 'withdraw_objection' }} done={done} />}
             <Action icon={MessageCircle} label="Give an opinion" path={`/proposals/${p.id}/opinions`} reason="opinion" required done={done} />

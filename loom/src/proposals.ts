@@ -429,6 +429,8 @@ export async function readProposal(tx: Tx, ref: string, view: { only?: string; b
     ...(withdraws.length && { gives_up: withdraws.map((p) => graph.brief(p)) }),
     ...(givenUpBy.length && { given_up_by: givenUpBy.map((p) => graph.brief(p.id)) }),
     ...(unfinished && { can_be_given_up: true }),
+    // An agent cleared the last problem after everyone had approved. The decision is still for people.
+    ...(seen.can_be_agreed && { waits_only_for_a_person: 'Everyone has approved, and nothing is in the way any more. One of them has to approve once more to decide it.' }),
     ...(seen.changes.length && { contract_changes: showChanges(graph, seen.changes) }),
     ...(proposal.state === 'agreed' && proposal.kind === 'change' && {
       delivery: await deliveryOf(tx, graph, seen.parts.flatMap((p) => (p.draft ? [p.draft] : p.base && p.action !== 'retire' ? [p.base] : []))),

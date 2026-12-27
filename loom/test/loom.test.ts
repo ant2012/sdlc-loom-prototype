@@ -167,6 +167,16 @@ test('an affected scenario has to join the proposal, also if nothing links it', 
   await agent('draft_scenario', { proposal, scenario: refund.id, ...draft({ situation: 'An item arrived.' }) });
   await agent('assess_impact', { proposal, assessments: [{ scenario: shelf.id, answer: 'affected', reason: 'Items arrive unchecked.' }] });
   assert.match((await stops(proposal)).join('\n'), /has to join the proposal: Items arrive unchecked/);
+  // Everyone approves, and then an agent takes back what was in the way. That alone decides nothing.
+  await agent('assess_impact', { proposal, assessments: (await read(proposal)).impact.filter((i: any) => i.answer !== 'affected').map((i: any) => ({ scenario: i.scenario.id, answer: 'not_affected', reason: 'It stays true.' })) });
+  await agent('submit_proposal', { proposal });
+  for (const i of (await read(proposal)).impact) for (const p of i.waiting_for ?? []) await world.person(p.id)(`/proposals/${proposal}/not-affected`, { scenario: i.scenario.id });
+  assert.equal(await approveAll(world, proposal), 'open');
+  await agent('assess_impact', { proposal, assessments: [{ scenario: shelf.id, answer: 'not_affected', reason: 'It stays true after all.' }] });
+  assert.equal((await read(proposal)).state, 'open');
+  assert.match((await read(proposal)).waits_only_for_a_person, /approve once more/);
+  await agent('assess_impact', { proposal, assessments: [{ scenario: shelf.id, answer: 'affected', reason: 'Items arrive unchecked.' }] });
+  assert.equal((await read(proposal)).waits_only_for_a_person, undefined);
   await agent('draft_scenario', { proposal, scenario: shelf.id, ...draft({ ...restock, situation: 'Something arrived.' }) });
   assert.doesNotMatch((await stops(proposal)).join('\n'), /has to join/);
   await agent('withdraw_proposal', { proposal, reason: 'Only a test' });
