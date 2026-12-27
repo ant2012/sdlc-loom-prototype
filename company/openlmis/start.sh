@@ -27,7 +27,7 @@ if [ "${1:-}" = stop ]; then
   exit
 fi
 
-compose build --quiet nginx
+compose build --quiet nginx referencedata auth notification stockmanagement fulfillment requisition
 compose up --detach --quiet-pull service-configuration consul db redis log nginx
 # One after the other: all at once need more memory while they start.
 for service in referencedata auth notification stockmanagement fulfillment requisition; do
@@ -45,7 +45,10 @@ done
 for _ in $(seq 100); do
   count=$(docker exec "$COMPOSE_PROJECT_NAME-db-1" psql -U postgres open_lmis -qAt \
     -c 'select (select count(*) from requisition.requisitions) * (select count(*) from fulfillment.orders)' 2> /dev/null || true)
-  if [ "${count:-0}" -gt 0 ] && curl --silent --fail --output /dev/null --user user-client:changeme --request POST \
+  # A login is good for the services that "auth" has heard of, and it hears of them only now and then.
+  known=$(docker exec "$COMPOSE_PROJECT_NAME-db-1" psql -U postgres open_lmis -qAt \
+    -c "select count(*) from auth.oauth_client_details where clientid = 'user-client' and string_to_array(resourceids, ',') @> '{referencedata,auth,notification,stockmanagement,fulfillment,requisition}'" 2> /dev/null || true)
+  if [ "${count:-0}" -gt 0 ] && [ "${known:-0}" -gt 0 ] && curl --silent --fail --output /dev/null --user user-client:changeme --request POST \
     'http://127.0.0.1:8088/api/oauth/token?grant_type=password&username=administrator&password=password'; then
     echo 'OpenLMIS is ready on http://127.0.0.1:8088'
     exit

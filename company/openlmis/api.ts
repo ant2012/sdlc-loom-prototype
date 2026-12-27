@@ -118,6 +118,17 @@ export async function fill(user: User, id: string, figures: object | ((code: str
   await user.must('PUT', `requisitions/${id}`, request)
 }
 
+/** The reasons that the stock record of the depot shows for goods from the factory. An administrator adds them once. */
+export async function reasonsForGoods(admin: User) {
+  const [[type]] = sql(`select typeid from referencedata.facilities where code = 'D001'`) as [[string]]
+  const [[program]] = sql(`select id from referencedata.programs where code = 'PRG004'`) as [[string]]
+  for (const [name, reasonType] of [['Finished goods', 'CREDIT'], ['Finished goods taken back', 'DEBIT']] as const) {
+    if (sql(`select 1 from stockmanagement.stock_card_line_item_reasons where name = '${name}'`).length) continue
+    const reason = await admin.must('POST', 'stockCardLineItemReasons', { name, reasonType, reasonCategory: 'ADJUSTMENT', isFreeTextAllowed: false, tags: [] })
+    await admin.must('POST', 'validReasons', { program: { id: program }, facilityType: { id: type }, reason: { id: reason.id }, hidden: false })
+  }
+}
+
 let differing = 0
 
 /**

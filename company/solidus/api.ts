@@ -15,8 +15,8 @@ export async function call(method: string, path: string, body?: unknown): Promis
 const variant = async (sku: string) => (await call('GET', `variants?q[sku_eq]=${sku}`)).variants[0]
 export const stock = async (sku: string): Promise<number> => (await variant(sku)).stock_items[0].count_on_hand
 
-/** Goes through the checkout and pays by invoice, so the order is placed and not paid yet. */
-export async function buy(pieces: Record<string, number>): Promise<string> {
+/** Goes through the checkout up to the step where the payment is chosen. */
+export async function checkout(pieces: Record<string, number>): Promise<{ number: string; invoice: number }> {
   const line_items = await Promise.all(Object.entries(pieces).map(async ([sku, quantity]) => ({ variant_id: (await variant(sku)).id, quantity })))
   const { number } = await call('POST', 'orders', { order: { email: 'someone@example.com', line_items } })
   const country_id = (await call('GET', 'countries?q[iso_eq]=US')).countries[0].id
@@ -25,7 +25,13 @@ export async function buy(pieces: Record<string, number>): Promise<string> {
   await call('PUT', `checkouts/${number}/next`)
   await call('PUT', `checkouts/${number}`, { order: { bill_address_attributes: address, ship_address_attributes: address } })
   const { payment_methods } = await call('PUT', `checkouts/${number}/next`)
-  await call('PUT', `checkouts/${number}`, { order: { payments_attributes: [{ payment_method_id: payment_methods[0].id }] } })
+  return { number, invoice: payment_methods[0].id }
+}
+
+/** Pays by invoice, so the order is placed and not paid yet. */
+export async function buy(pieces: Record<string, number>): Promise<string> {
+  const { number, invoice } = await checkout(pieces)
+  await call('PUT', `checkouts/${number}`, { order: { payments_attributes: [{ payment_method_id: invoice }] } })
   const done = await call('PUT', `checkouts/${number}/complete`)
   if (done.state !== 'complete') throw new Error(`${number} was not placed: ${done.state}`)
   return number
