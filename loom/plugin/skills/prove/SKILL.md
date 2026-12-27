@@ -19,15 +19,19 @@ Goal: evidence that anyone can repeat. Reading code shows what it says. Only run
 ## Before and after a change
 
 1. Look for checks from earlier changes: a folder with a `project.json` that lists them. Use those that fit, and add to them.
-2. Write the missing checks from the scenarios, not from the change. Include the new case, and some statements that should stay the same.
-3. Let the comparison program do the running. It needs Docker, and both versions committed in Git. It builds each version in a container, runs the old one twice to leave out what changes by itself, and compares:
+2. Write the missing checks from the scenarios, not from the change. Include some statements that should stay the same.
+3. Then read the change, and add the cases it raises. Checks written without it [miss these most](../../../../docs/prove-test.md):
+   - **Settings** that the change brings or reads: run the case with each value that matters, also if it is off by default.
+   - **Rights:** the same steps by someone who may do less.
+   - **What happened before:** the same steps after another scenario, such as moving pieces of a shipment that was cancelled.
+4. Let the comparison program do the running. It needs Docker, and both versions committed in Git. It builds each version in a container, runs the old one twice to leave out what changes by itself, and compares:
 
    ```sh
    node "${CLAUDE_PLUGIN_ROOT}/../../compare/src/main.ts" <folder with project.json> <commit> --words http://127.0.0.1:4100 --json <file>
    ```
 
    Its [README](../../../../compare/README.md) says how to add a project and a check. Without `--old`, it compares with the commit just before. `--words` is the address where people open Loom.
-4. Read what the checks saw, not only the answer. For "same", make sure that the check reaches the changed code.
+5. Read what the checks saw, not only the answer. For "same", make sure that the check reaches the changed code. If the program says that a check broke off, cases are missing: repair the check or say so.
 
 If the program cannot be used, for example because the system needs other services next to it, do the same by hand: two separate copies of the code, never switching versions in the user's folder, the old one run twice, the new one once.
 
