@@ -115,7 +115,7 @@ Five real changes. Each ran with the legacy promotions and without them.
 - A number without V means the outcome of the scenario.
 - The last change was a false alarm in the [impact test](../docs/impact-test.md). The checks run the code it changed, and nothing came out differently.
 - In c2cd061, running also decided between two readings: an agent had claimed that SC-81 and SC-201 change, and they do not. See the [harder test](../docs/hard-impact-test.md).
-- **This is no test of how much it finds.** The changes were picked, and the checks written, with the expected effect already known.
+- **This is no test of how much it finds.** The changes were picked, and the checks written, with the expected effect already known. In a [fair test](../docs/prove-test.md), checks written without knowing the changes noticed 6 of 10, with 1 false alarm.
 - The checks cover 15 statements of 10 scenarios, out of 101 scenarios.
 
 ## Limits
