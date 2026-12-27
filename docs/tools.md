@@ -67,22 +67,10 @@ For Ruby, [AppMap](https://github.com/getappmap/appmap-ruby) records which code 
 - [StrictDoc](https://github.com/strictdoc-project/strictdoc), [Doorstop](https://github.com/doorstop-dev/doorstop), and [OpenFastTrace](https://github.com/itsallcode/openfasttrace) link requirements to code and tests. People maintain the links.
 - [Mneme](https://github.com/MnemeHQ/mneme) and [RoBrain](https://github.com/adelinamart/robrain) keep technical decisions for agents.
 
-## A possible independent project
+## Comparing statements
 
-**A tool that runs business scenarios on two versions of a system, and says which statements come out differently.**
+None of the tools above says which business statements come out differently. So the prototype has a small program for Solidus that does: [compare](../compare/README.md). It gave the expected answer for five real changes, which were picked with their effects known.
 
-- **Input:** scenarios in plain text, a small check for each statement, and two versions of the code.
-- **It does:** build both versions in containers, run the old one twice to find what changes by itself, run the new one, and compare.
-- **Output:** for each statement the same, different, or did not run. For people and as JSON, so it works in a pull request.
-- **What is a tool and what is not:** building, running, and comparing always work the same way, without a model. Writing the checks is work for an agent or a developer.
-- **Any language:** a check only has to print what it observed. The [probes for Solidus](ingestion.md#checked-by-running) worked much like this.
-- **What is new:** the tools above report methods. This reports statements that a product owner has approved.
+**Decided:** it stays a part of this prototype, and does not become a project of its own. The program is the easy part. Getting two versions to run and writing the checks is the work, and that is different for each system.
 
-| Risk | Answer |
-| --- | --- |
-| Building two versions is hard in real projects. For Solidus it took fixed library versions | Start with projects that already have a container |
-| A wrong check gives a wrong answer | Show the check and its output next to every result |
-| RealDiff or a larger product adds the same | Stay with business statements, and accept their results as input |
-| Behavior without a check stays unseen | Say which statements have none |
-
-The 108 changes of the impact test can serve as its benchmark, once someone else has checked the answers.
+**The strategy is worth more than the program.** Every company should work out [its own way to do this](../compare/README.md#why-every-system-needs-this) for each of its systems.
