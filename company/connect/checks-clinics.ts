@@ -2,7 +2,7 @@
 // Can be repeated while the clinic has open periods. Requests with two approvals are there once after a fresh start.
 import { writeFileSync } from 'node:fs'
 import { BASE as AXELOR, ORDER, Session, setStock, sql as inAxelor } from '../axelor/api.ts'
-import { BASE as OPENLMIS, User, check, fill, finish, sql, stock } from '../openlmis/api.ts'
+import { BASE as OPENLMIS, User, check, fill, finish, reasonsForGoods, sql, stock } from '../openlmis/api.ts'
 import type { Goods } from './src/messages.ts'
 import { aside, folder, fresh, gateway, quiet, read, send, start, stop, stopAll, until } from './world.ts'
 
@@ -14,13 +14,7 @@ const idOf = (table: string, code: string) => one(`select id from referencedata.
 const [vaccines, hiv, post, depot] = [idOf('programs', 'PRG004'), idOf('programs', 'PRG005'), idOf('facilities', 'N007'), idOf('facilities', 'D001')]
 const [admin, nurse, manager, supervisor] = [await User.signIn('admin'), await User.signIn('vnurse1'), await User.signIn('divo1'), await User.signIn('psupervisor')]
 
-// The reasons that the stock record of the depot shows. An administrator adds them once.
-const depotType = one(`select typeid from referencedata.facilities where code = 'D001'`)
-for (const [name, reasonType] of [['Finished goods', 'CREDIT'], ['Finished goods taken back', 'DEBIT']] as const) {
-  if (sql(`select 1 from stockmanagement.stock_card_line_item_reasons where name = '${name}'`).length) continue
-  const reason = await admin.must('POST', 'stockCardLineItemReasons', { name, reasonType, reasonCategory: 'ADJUSTMENT', isFreeTextAllowed: false, tags: [] })
-  await admin.must('POST', 'validReasons', { program: { id: vaccines }, facilityType: { id: depotType }, reason: { id: reason.id }, hidden: false })
-}
+await reasonsForGoods(admin)
 
 // Otherwise requests to this depot become orders at the moment of the approval.
 const place = await admin.must('GET', `facilities/${depot}`)

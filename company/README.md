@@ -95,18 +95,18 @@ One thing weakens the test: while choosing the system, the agent saw the titles 
 
 ## Run the systems
 
-All of them run in Docker, with their demo data or a few invented products, and answer only on this computer. Start only what you need. Docker needs about 8 GB of memory for all of them together.
+All of them run in Docker, with their demo data or a few invented products, and answer only on this computer. Start only what you need. All of them together take about 7 GB, so give Docker 11 GB: they need more while they start.
 
 | System | Start, in this folder | Address | Remove, with its data |
 | --- | --- | --- | --- |
 | OpenLMIS | `openlmis/start.sh` | http://127.0.0.1:8088 | `openlmis/start.sh stop` |
-| Axelor | `docker compose -f axelor/docker-compose.yml up -d` | http://127.0.0.1:8089 | `docker compose -f axelor/docker-compose.yml down -v` |
+| Axelor | `docker compose -f axelor/docker-compose.yml up -d --build` | http://127.0.0.1:8089 | `docker compose -f axelor/docker-compose.yml down -v` |
 | Solidus | `docker compose -f solidus/docker-compose.yml up -d --build --wait` | http://127.0.0.1:8090 | `docker compose -f solidus/docker-compose.yml down -v` |
 | Mail server, keeps every message | `docker compose -f mail/docker-compose.yml up -d --wait` | http://127.0.0.1:8025 | `docker compose -f mail/docker-compose.yml down -v` |
 | Kafka | `docker compose -f connect/docker-compose.yml up -d --wait` | 127.0.0.1:9092 | `docker compose -f connect/docker-compose.yml down -v` |
 
-- Axelor takes 3 GB for itself. Next to OpenLMIS, start it with `AXELOR_MEMORY=1400m`. The first start needs the most, because it adds the demo data. If Axelor stops afterwards, start it again: the data is there already.
-- OpenLMIS and Axelor exist only for Intel processors. On an Apple computer they run too, but start slowly.
+- Axelor takes 3 GB for itself. If Docker has less than 11 GB, start it next to OpenLMIS with `AXELOR_MEMORY=1400m`. The first start needs the most, because it adds the demo data. If Axelor stops afterwards, start it again: the data is there already.
+- OpenLMIS and Axelor are published for Intel processors only. So the first start builds images from their files for the processor of this computer. On an Apple computer, OpenLMIS then starts in about a minute and a half, and Axelor with its demo data in two minutes. Before, that took three and almost seven. The database, the gateway and other small parts of OpenLMIS still run as Intel programs.
 
 ## Check what Loom says
 
@@ -115,18 +115,23 @@ The programs need Node 24.6 or later. Run `npm ci` first.
 | Command | Checks | Needs |
 | --- | --- | --- |
 | `node openlmis/checks.ts` | Marks in the supply of clinics | OpenLMIS, freshly started |
-| `node axelor/checks.ts` | Marks in making products | Axelor |
+| `node openlmis/checks-requests.ts` | Approving requests, and making orders of them | OpenLMIS |
+| `node axelor/checks.ts` | Making products | Axelor, mail server |
+| `node solidus/checks.ts` | Placing an online order | Solidus |
 | `node connect/checks-shop.ts` | Connection of the online shop | Solidus, Axelor, Kafka |
 | `node connect/checks-clinics.ts` | Connection of the clinics | OpenLMIS, Axelor, Kafka |
 | `node connect/checks-stock.ts` | Message that cool bags are running low | Solidus, mail server |
 | `node connect/checks-less.ts` | Messages to clinics that get less than they asked for | OpenLMIS, freshly started, and mail server |
+| `node connect/checks-beside.ts making` | Making products is the same beside the connection | Axelor, Solidus, Kafka, mail server |
+| `node connect/checks-beside.ts shopping` | Placing an order is the same beside the connection | Solidus, Axelor, Kafka |
+| `node connect/checks-beside.ts supplying` | Requests and orders are the same beside the connection | OpenLMIS, Kafka |
 | `npm test` | The connectors alone | Nothing |
 
-Each prints what it saw, and fails if a case is not as described. Only `npm test` runs in CI, because the systems are too large for it.
+Each prints what it saw, and fails if a case is not as described. `checks-beside.ts` runs the other checks twice, with the connectors stopped and running, and compares what they saw. For syringes, set `CHECK_PRODUCT=EQPT-0002` for the checks of Axelor. Only `npm test` runs in CI, because the systems are too large for it.
 
 ## What was seen, and with what
 
-The systems do not sell these products. Something from their demo data stands in for them, such as a server from Axelor for the safety box. So in Loom, everything that was tried counts as seen for safety boxes. For syringes and cool bags, it is still open.
+The systems do not sell these products. Something from their demo data stands in for them, such as a server from Axelor for the safety box. So in Loom, what was tried with such a stand-in counts as seen for safety boxes. It counts for syringes and cool bags only where the check ran for them too. The rest is still open.
 
 The online shop was first described in full, for a prototype without this company. What the company does not use was taken out of the scenarios. The [reports](https://github.com/ant2012/sdlc-loom-prototype/blob/2e026184b770cf0a6d671085626d833a6d931091/docs/ingestion.md) are in the history.
 
