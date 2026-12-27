@@ -69,6 +69,8 @@ It ends with 0 if every statement has an answer, also if some are different: whe
 
 ## Add a check
 
+The [prove skill](../loom/plugin/skills/prove/SKILL.md) lets an agent write the checks, run this program, and record the evidence in Loom.
+
 A check is any program that prints one line for each case. Everything else it prints is ignored.
 
 ```

@@ -10,17 +10,26 @@ Goal: evidence that anyone can repeat. Reading code shows what it says. Only run
 ## One version
 
 1. `read_scenario`. Choose the statements to prove: doubtful ones first, then those about money or that cannot be undone.
-2. Write one small check for each statement. It sets up the situation, does what the person does, and prints what they would get.
+2. Write one small check for each statement. It sets up the situation, does what the person does, and prints what they would get, as one line for each case:
+   `CHECK {"statement": "SC-12 V3", "case": "paid order", "saw": {"total": "110.0"}}`. A case that should stay the same also has `"control": true`.
 3. Enter the way people do: through the screen's or API's own path, not an inner method. An inner method can skip a check or a rollback, and then gives a wrong answer.
 4. Add a control: the same steps without the doubtful part. Only the difference between the two shows what the doubtful part causes.
 5. Run it.
 
 ## Before and after a change
 
-1. Make two separate copies of the code: just before the change, and with it. Never switch versions in the user's folder.
-2. Write the checks from the scenarios, not from the change. Include the new case, and some statements that should stay the same.
-3. Run the same checks on the old version twice. What differs between these two runs is noise: dates, order, random numbers. Leave it out.
-4. Run them on the new version and compare.
+1. Look for checks from earlier changes: a folder with a `project.json` that lists them. Use those that fit, and add to them.
+2. Write the missing checks from the scenarios, not from the change. Include the new case, and some statements that should stay the same.
+3. Let the comparison program do the running. It needs Docker, and both versions committed in Git. It builds each version in a container, runs the old one twice to leave out what changes by itself, and compares:
+
+   ```sh
+   node "${CLAUDE_PLUGIN_ROOT}/../../compare/src/main.ts" <folder with project.json> <commit> --words http://127.0.0.1:4100 --json <file>
+   ```
+
+   Its [README](../../../../compare/README.md) says how to add a project and a check. Without `--old`, it compares with the commit just before. `--words` is the address where people open Loom.
+4. Read what the checks saw, not only the answer. For "same", make sure that the check reaches the changed code.
+
+If the program cannot be used, for example because the system needs other services next to it, do the same by hand: two separate copies of the code, never switching versions in the user's folder, the old one run twice, the new one once.
 
 | Old and new | Means |
 | --- | --- |
