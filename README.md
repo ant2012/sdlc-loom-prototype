@@ -35,6 +35,7 @@ What was tried with it:
 - Three real changes were [replayed](docs/replay.md) as proposals.
 - Open-source [tools](docs/tools.md) were compared.
 - The scenarios were [run on two versions](compare/README.md) of Solidus, for five changes, to see which statements come out differently. In a [fair test](docs/prove-test.md), checks written beforehand noticed 6 of 10 changes. **Every company should [work out a way to do this](compare/README.md#why-every-system-needs-this) for each of its systems.**
+- An [invented company](company/README.md) with three independent systems is being described, to try Loom on more than one program.
 
 ## Rules for a fair test
 

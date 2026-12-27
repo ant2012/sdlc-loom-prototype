@@ -1,0 +1,17 @@
+# A second Loom, for the invented company. It has its own database, so the one for Solidus stays as it is.
+name: loom-company
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: loom
+      POSTGRES_PASSWORD: loom
+      POSTGRES_DB: loom
+    ports: ["127.0.0.1:5434:5432"]
+    volumes: ["data:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "loom"]
+      interval: 1s
+      retries: 30
+volumes:
+  data:
