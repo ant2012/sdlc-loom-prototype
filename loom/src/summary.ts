@@ -12,12 +12,12 @@ const statements = `
         or n.id in (select version_id from links))
     union all select v.id, v.scenario_id from version_now v where v.proposal_id = $2),
   used as materialized (select distinct o.outcome_id from version_outcome o join live on live.id = o.scenario_version_id),
-  seen as (select f.outcome_id, (array_agg(e.matches order by e.id desc))[1] as matches from evidence e join proof f on f.id = e.proof_id where f.outcome_id in (select outcome_id from used) group by 1),
+  seen as (select f.outcome_id, (array_agg(e.matches order by e.with_stand_in, e.id desc))[1] as matches, bool_and(e.with_stand_in) as stand_in from evidence e join proof f on f.id = e.proof_id where f.outcome_id in (select outcome_id from used) group by 1),
   read as (select distinct outcome_id from outcome_source where outcome_id in (select outcome_id from used)),
   wrong as (select distinct version_id, outcome_id from version_wrong),
   told as (
     select live.id, live.scenario_id, w.outcome_id is not null as wrong,
-      case when not s.matches then 'differs' when s.matches then 'seen' when r.outcome_id is not null then 'read' else 'nothing' end as known
+      case when not s.matches then 'differs' when s.matches and s.stand_in then 'stand_in' when s.matches then 'seen' when r.outcome_id is not null then 'read' else 'nothing' end as known
     from live join version_outcome o on o.scenario_version_id = live.id
     left join seen s on s.outcome_id = o.outcome_id
     left join read r on r.outcome_id = o.outcome_id
@@ -42,12 +42,12 @@ export async function summary(tx: Tx, about?: string) {
   const graph = await Graph.load(tx);
   const item = about ? graph.find(about) : undefined;
   const scope = item?.kind === 'proposal' ? [null, item.id] : [item ? partsOf(graph, item) : null, null];
-  const all = (await row<Record<'scenarios' | 'statements' | 'looks_wrong' | 'seen' | 'read' | 'differs' | 'nothing', number>>(
+  const all = (await row<Record<'scenarios' | 'statements' | 'looks_wrong' | 'seen' | 'stand_in' | 'read' | 'differs' | 'nothing', number>>(
     tx, `${statements} select count(distinct scenario_id) as scenarios, count(*) as statements, count(*) filter (where wrong) as looks_wrong,
-      ${['seen', 'read', 'differs', 'nothing'].map((k) => `count(*) filter (where known = '${k}') as ${k}`).join(', ')} from told`, scope,
+      ${['seen', 'stand_in', 'read', 'differs', 'nothing'].map((k) => `count(*) filter (where known = '${k}') as ${k}`).join(', ')} from told`, scope,
   ))!;
-  const { seen, read, differs, nothing, ...counts } = all;
-  const result = { ...counts, known: { seen, read, differs, nothing } };
+  const { seen, stand_in, read, differs, nothing, ...counts } = all;
+  const result = { ...counts, known: { seen, stand_in, read, differs, nothing } };
   if (item && !['domain', 'system', 'product', 'person', 'team'].includes(item.kind)) return result;
 
   const processes = await rows<{ id: string; scenarios: number; statements: number; looks_wrong: number; total: number }>(

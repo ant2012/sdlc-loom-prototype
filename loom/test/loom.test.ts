@@ -13,7 +13,7 @@ import { closeQuestion } from '../src/talk.ts';
 import { approveAll, checked, describeShop, draft, inEffect, openWorld, proofs, Refused, type World } from './world.ts';
 
 // Words with an underscore in the skills that are answers, not tools.
-const notTools = ['conflicts_with', 'looks_wrong', 'cannot_tell', 'not_affected', 'settles_questions', 'answers_needs', 'refers_to', 'source_base', 'only_situations', 'leads_to', 'only_for_products', 'recheck_every', 'due_after_start', 'ends_here', 'accepted_drawbacks'];
+const notTools = ['conflicts_with', 'seen_with', 'stand_in', 'looks_wrong', 'cannot_tell', 'not_affected', 'settles_questions', 'answers_needs', 'refers_to', 'source_base', 'only_situations', 'leads_to', 'only_for_products', 'recheck_every', 'due_after_start', 'ends_here', 'accepted_drawbacks'];
 
 let world: World;
 let agent: Awaited<ReturnType<World['agent']>>;
@@ -248,7 +248,7 @@ test('a possible overlap has to be decided by a person', async () => {
 test('evidence is full only when every statement was seen to happen in every module', async () => {
   const { found: [credit] } = await agent('find_scenarios', { words: 'voucher' });
   const add = (statement: string, result: string) => agent('record_evidence', {
-    scenario: credit.id, evidence: [{ statement, reference: 'credit_spec.rb', result, observed: result === 'differs' ? 'Nothing was granted' : undefined, seen_on: '3.2.0', products: ['Web shop', 'Shop tills'] }],
+    scenario: credit.id, evidence: [{ statement, reference: 'credit_spec.rb', seen_with: 'real', result, observed: result === 'differs' ? 'Nothing was granted' : undefined, seen_on: '3.2.0', products: ['Web shop', 'Shop tills'] }],
   });
   const first = await add('outcome', 'matches');
   assert.equal(first.evidence_level, 'from_source');
@@ -259,7 +259,57 @@ test('evidence is full only when every statement was seen to happen in every mod
   assert.deepEqual(pointed_out.found.filter((p: any) => p.kind === 'drift').map((p: any) => p.about.id), [credit.id]);
   assert.match(notifications[0].text, /no longer matches/);
   await assert.rejects(add('V9', 'matches'), refused(/It has: outcome, V1/));
-  await assert.rejects(agent('record_evidence', { scenario: credit.id, evidence: [{ statement: 'V1', reference: 'x', result: 'differs', seen_on: '3.2.0', products: ['Web shop'] }] }), refused(/what happened instead/));
+  await assert.rejects(agent('record_evidence', { scenario: credit.id, evidence: [{ statement: 'V1', reference: 'x', seen_with: 'real', result: 'differs', seen_on: '3.2.0', products: ['Web shop'] }] }), refused(/what happened instead/));
+});
+
+test('what only a stand-in showed is not proven, and never hides what the real systems showed', async () => {
+  const other = await openWorld();
+  try {
+    const { agent } = await describeShop(other);
+    const scenario = await inEffect(other, agent, draft());
+    const see = (statement: string, seen_with: string, result = 'matches', observed: string | undefined = 'A made-up till answered.') =>
+      agent('record_evidence', { scenario, evidence: [{ statement, reference: 'a check', seen_with, result, observed: observed || undefined, seen_on: '3.2.0', products: ['Web shop', 'Shop tills'] }] });
+    const points = async () => (await other.person('PE-1')('/points?kind=only_stand_in')).found.map((p: any) => [p.about.id, p.text]);
+    await assert.rejects(see('V1', 'stand_in', 'matches', ''), refused(/what stood in/));
+    await assert.rejects(agent('record_evidence', { scenario, evidence: [{ statement: 'V1', reference: 'x', result: 'matches', seen_on: '3.2.0', products: ['Web shop'] }] }), refused(/seen_with/), 'nobody forgets to say it');
+
+    await see('outcome', 'real');
+    const only = await see('V1', 'stand_in');
+    assert.deepEqual([only.evidence_level, only.not_seen_yet, only.seen_only_with_stand_ins], ['stand_in', ['V1'], ['V1']]);
+    assert.deepEqual(await points(), [[scenario, 'Seen only with a stand-in, and not on the real systems: V1.']]);
+    const shown = await agent('read_scenario', { scenario, in_full: true });
+    assert.deepEqual([shown.seen_only_with_stand_ins, ...shown.statements.map((s: any) => s.evidence[0].with_stand_in)], [['V1'], undefined, true]);
+    assert.deepEqual((await other.person('PE-1')(`/summary?about=${scenario}`)).known, { seen: 1, stand_in: 1, read: 0, differs: 0, nothing: 0 });
+
+    assert.equal((await see('V1', 'stand_in', 'differs')).evidence_level, 'contradicted', 'without anything better, it counts against it');
+    assert.equal((await see('V1', 'real')).evidence_level, 'full');
+    assert.deepEqual(await points(), []);
+    for (const result of ['differs', 'matches']) assert.equal((await see('V1', 'stand_in', result)).evidence_level, 'full', 'a later stand-in changes nothing');
+    await see('V1', 'real', 'differs');
+    assert.equal((await see('V1', 'stand_in')).evidence_level, 'contradicted', 'and it does not hide what is wrong');
+  } finally {
+    await other.close();
+  }
+});
+
+test('an earlier Loom asks which evidence came from a stand-in, and keeps the rest as it was', async () => {
+  const old = await openWorld();
+  try {
+    const { agent } = await describeShop(old);
+    const scenario = await inEffect(old, agent, draft());
+    await agent('record_evidence', { scenario, evidence: ['outcome', 'V1'].map((statement) => ({ statement, reference: 'a check', seen_with: 'real', result: 'matches', observed: statement === 'V1' ? 'It rang.' : undefined, seen_on: '3.2.0', products: ['Web shop'] })) });
+    await old.pool.query('alter table evidence drop column with_stand_in cascade');
+    const [first, second] = (await old.pool.query('select id from evidence order by id')).rows.map((r) => Number(r.id)) as [number, number];
+    await assert.rejects(upgrade(old.pool), /Nothing was changed.*which of the 2 entries/);
+    await assert.rejects(upgrade(old.pool, { stand_ins: [first, 999] }), new RegExp(`Nothing was changed.*: ${first}, 999`));
+    await upgrade(old.pool, { stand_ins: [second] });
+    await upgrade(old.pool);
+    assert.deepEqual((await old.pool.query('select with_stand_in from evidence order by id')).rows.map((r) => r.with_stand_in), [false, true]);
+    assert.deepEqual((await agent('read_scenario', { scenario })).seen_only_with_stand_ins, ['V1']);
+    await assert.rejects(old.pool.query('update evidence set with_stand_in = false'), 'and what was seen can still not be changed');
+  } finally {
+    await old.close();
+  }
 });
 
 test('a retired scenario stays in effect until it is switched off, and is kept', async () => {
@@ -567,8 +617,8 @@ test('the skills name only tools that exist', async () => {
 test('the numbers for the charts count what is described, how it is known, and what looks wrong', async () => {
   const get = world.person('PE-1');
   const all = await get('/summary');
-  const { seen, read, differs, nothing } = all.known;
-  assert.equal(seen + read + differs + nothing, all.statements);
+  const { seen, stand_in, read, differs, nothing } = all.known;
+  assert.equal(seen + stand_in + read + differs + nothing, all.statements);
   const { found: [one] } = await agent('find_scenarios', { state: 'in_effect' });
   const process = one.processes.split(', ')[0];
   const before = await get(`/summary?about=${process}`);
@@ -696,7 +746,7 @@ test('single statements can be changed without sending the whole scenario', asyn
   const variations = ['one', 'two', 'three'].map((n) => ({ when: `Parcel ${n} is lost`, then: `Clerk ${n} looks for it.`, ends_here: false, looks_wrong: `Nobody tells customer ${n}`, proofs: proofs(`The search of clerk ${n}`), sources: [{ reference: `parcel.rb:${n}` }] }));
   const { scenario } = await agent('draft_scenario', { proposal, ...draft({ title: 'A parcel is lost on its way', situation: 'The carrier lost it.', variations }) });
   const shown = async () => Object.fromEntries((await agent('read_scenario', { scenario, in_full: true })).statements.map((s: any) => [s.key, s]));
-  const evidence = ['V1', 'V2'].map((statement) => ({ statement, products: ['Web shop', 'Shop tills'], reference: 'a check', result: 'matches', seen_on: '3.2.0' }));
+  const evidence = ['V1', 'V2'].map((statement) => ({ statement, products: ['Web shop', 'Shop tills'], reference: 'a check', seen_with: 'real', result: 'matches', seen_on: '3.2.0' }));
   await agent('record_evidence', { scenario, proposal, evidence });
 
   const answer = await agent('revise_statements', { proposal, scenario, change: [{ statement: 'v1', then: 'Clerk one looks for it twice.' }] });
@@ -754,7 +804,7 @@ test('agents get short answers, and the rest when they ask', async () => {
   const { scenario } = await agent('draft_scenario', { proposal, ...draft({
     title: 'A kite is flown', situation: 'Somebody has a kite.', outcome: { then: 'It flies.', sources: [{ reference: 'kite.rb#L1' }] }, variations, seen_on: 'v1',
   }) });
-  await agent('record_evidence', { scenario, proposal, evidence: [{ statement: 'V2', reference: 'a check', result: 'differs', observed: 'It was still there', seen_on: '3.2.0', products: ['Web shop'] }] });
+  await agent('record_evidence', { scenario, proposal, evidence: [{ statement: 'V2', reference: 'a check', seen_with: 'real', result: 'differs', observed: 'It was still there', seen_on: '3.2.0', products: ['Web shop'] }] });
 
   const row = (await agent('find_scenarios', { words: 'kite' })).found[0];
   assert.deepEqual([row.id, row.looks_wrong], [scenario, 'V1']);

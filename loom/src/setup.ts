@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import type pg from 'pg';
 import { openPool, type Tx } from './db.ts';
-import { addDrawbacks, moveApprovers, movePoints, type Answers } from './migrate.ts';
+import { addDrawbacks, addStandIns, moveApprovers, movePoints, type Answers } from './migrate.ts';
 
 const sql = (name: string) => readFile(new URL(`../db/${name}.sql`, import.meta.url), 'utf8');
 
@@ -45,6 +45,8 @@ export const upgrade = (pool: pg.Pool, answers: Answers = {}) => once(pool, asyn
   const moved = await has('version_step') ? await movePoints(tx, answers) : undefined;
   const { rows: [drawbacks] } = await tx.query("select 1 from information_schema.columns where table_schema = 'public' and table_name = 'proposal' and column_name = 'accepted_drawbacks'");
   if (!drawbacks) await addDrawbacks(tx);
+  const { rows: [standIns] } = await tx.query("select 1 from information_schema.columns where table_schema = 'public' and table_name = 'evidence' and column_name = 'with_stand_in'");
+  if (!standIns) await addStandIns(tx, answers);
   await tx.query(await sql('indexes'));
   await applyRules(tx);
   if (moved) await moveApprovers(tx);

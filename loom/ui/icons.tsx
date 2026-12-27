@@ -1,6 +1,6 @@
 // What each icon means. One icon stands for the same thing everywhere, always next to its word, never instead of it.
 import {
-  Archive, ArrowRightLeft, BadgeCheck, BookOpen, Boxes, CalendarX, Check, CheckCheck, CircleAlert, CircleCheck, CircleMinus, CirclePlus, CircleQuestionMark, CircleSlash, CircleX, Clock, Contrast, Crown,
+  Archive, ArrowRightLeft, BadgeCheck, BookOpen, Boxes, CalendarX, Check, CheckCheck, CircleAlert, CircleCheck, CircleMinus, CirclePlus, CircleQuestionMark, CircleSlash, CircleX, Clock, Contrast, Crown, Drama,
   EqualNot, EyeOff, Flag, Ghost, Hand, Handshake, History, Hourglass, Layers, Lightbulb, MessageCircle, Minus, Package, PencilLine, Plug, Plus, PowerOff, Puzzle, RefreshCw, Rocket, Route, Scale,
   Server, ShieldCheck, Swords, Target, ThumbsDown, ThumbsUp, Ticket, TicketX, Undo2, Unplug, User, Users, UserX, Workflow, Zap, type LucideIcon,
 } from 'lucide-react';
@@ -27,7 +27,7 @@ export const stateIcons: Record<string, LucideIcon> = {
   // Needs and questions
   unanswered: CircleQuestionMark, declined: CircleX, asked: MessageCircle, answered: Check, resolved: Check, dismissed: Minus, left_open: CircleSlash,
   // Evidence
-  closed: Check, matches: Check, differs: EqualNot, full: BadgeCheck, from_source: BookOpen, none: CircleAlert, contradicted: EqualNot, outdated: RefreshCw,
+  closed: Check, matches: Check, differs: EqualNot, full: BadgeCheck, from_source: BookOpen, none: CircleAlert, contradicted: EqualNot, outdated: RefreshCw, stand_in: Drama,
   // What a proposal does to a scenario
   add: Plus, change: PencilLine, retire: Archive, existing: BookOpen, join: CirclePlus, leave: CircleMinus, move: ArrowRightLeft, withdraw: CircleSlash,
   // The place of a person in a team
@@ -36,7 +36,7 @@ export const stateIcons: Record<string, LucideIcon> = {
 
 /** What Loom points out. */
 export const pointIcons: Record<string, LucideIcon> = {
-  drift: EqualNot, renew_evidence: RefreshCw, evidence_overdue: Clock, conflict: Swords, not_ready: CircleAlert, partial_rollout: Target, switched_off: PowerOff,
+  drift: EqualNot, renew_evidence: RefreshCw, evidence_overdue: Clock, only_stand_in: Drama, conflict: Swords, not_ready: CircleAlert, partial_rollout: Target, switched_off: PowerOff,
   batch_apart: Layers, not_proven: ShieldCheck, leftover_code: Ghost, old_contract: Unplug, need_unanswered: CircleQuestionMark, need_contradicts: Swords,
   no_ticket: TicketX, ticket_differs: Ticket, ticket_outdated: CalendarX, closed_unproven: CircleAlert, work_without_scenario: Ticket, nobody_responsible: UserX,
 };

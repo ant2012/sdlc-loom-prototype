@@ -176,10 +176,11 @@ function HowKnown({ s }: { s: any }) {
   if (!evidence.length && !sources.length) return <Quiet>No evidence</Quiet>;
   const against = evidence.some((e) => e.result === 'differs');
   return (
-    <More label={<>{[evidence.length && `Evidence (${evidence.length})`, sources.length && `Sources (${sources.length})`].filter(Boolean).join(', ')}{evidence.some((e) => e.result === 'matches') && <Badge variant="good"><Eye aria-hidden="true" />seen running</Badge>}{against && <Badge variant="bad"><Glyph is={stateIcons.differs} className="text-current" />some against it</Badge>}</>}>
+    <More label={<>{[evidence.length && `Evidence (${evidence.length})`, sources.length && `Sources (${sources.length})`].filter(Boolean).join(', ')}{evidence.some((e) => e.result === 'matches' && !e.with_stand_in) ? <Badge variant="good"><Eye aria-hidden="true" />seen running</Badge>
+      : evidence.some((e) => e.result === 'matches') && <Badge variant="warn"><Glyph is={stateIcons.stand_in} className="text-current" />only with a stand-in</Badge>}{against && <Badge variant="bad"><Glyph is={stateIcons.differs} className="text-current" />some against it</Badge>}</>}>
       <ul className="grid gap-2">
         {evidence.map((e, i) => (
-          <li key={i} className="flex items-start gap-2"><State value={e.result} /><span className="min-w-0 wrap-anywhere">Seen{e.seen_on && ` in ${e.seen_on}`}: <Out to={e.reference} />{e.observed && <span className="text-muted-foreground"> {e.observed}</span>}
+          <li key={i} className="flex items-start gap-2"><State value={e.result} /><span className="min-w-0 wrap-anywhere">Seen{e.with_stand_in && ' with a stand-in'}{e.seen_on && ` in ${e.seen_on}`}: <Out to={e.reference} />{e.observed && <span className="text-muted-foreground"> {e.observed}</span>}
             <span className="text-muted-foreground"> For {e.seen_in.audience.name}, in {e.seen_in.process.name}.{s.proofs?.length > 1 && ` Proof ${e.proof}.`}</span>
             {e.outdated_by && <span className="font-medium"> Outdated by {e.outdated_by}.</span>}{e.conflicts_with && <> It does what <Ref plain to={e.conflicts_with} /> says.</>}</span></li>))}
         {sources.map((e, i) => (
@@ -275,6 +276,7 @@ function Current({ s, choice, done }: { s: any; choice: ReactNode; done: () => v
       {s.open_proposals.length > 0 && <Note title={s.open_proposals.length > 1 ? 'Open proposals would touch this' : 'An open proposal would touch this'}>
         <ul className="grid gap-1">{s.open_proposals.map((p: any) => <li key={p.id} className="flex flex-wrap items-center gap-x-2"><span>{wants[p.action]}: <Ref plain to={p} /></span><Talk about={p} /></li>)}</ul></Note>}
       {s.not_affected_without_evidence.length > 0 && <Note tone="warn" title="Said not to be affected, but no evidence shows it yet"><Refs plain list={s.not_affected_without_evidence.map((n: any) => n.change)} /></Note>}
+      {s.seen_only_with_stand_ins && <Note tone="warn" title="Seen only with a stand-in, and not on the real systems"><p>{s.seen_only_with_stand_ins.join(', ')}. A stand-in does what its author believes. The real system may do something else.</p></Note>}
       {s.conflicts.map((c: any) => (
         <Note key={c.id} tone="bad" title="In conflict with another scenario"><p><Ref to={c.between.find((b: any) => b.id !== s.id)} /></p><p>{c.why}</p>
           <Quiet>Change one of them, or both, with a proposal. It ends once newer evidence shows no conflict.</Quiet></Note>))}

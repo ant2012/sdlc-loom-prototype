@@ -304,11 +304,12 @@ Loom lists scenarios that are linked. Add any other you find: effects outside th
 
   // Prove and talk
   change('record_evidence', `Record what was seen in the running software, or in the work of people, for a proof of a statement. Record what differs as well.
-The level is "full" once every proof was seen, and every process, product, and module of the scenario had a part in it. What was only read in the code is no evidence: that is record_source.`, {
+The level is "full" once every proof was seen on the real systems, and every process, product, and module of the scenario had a part in it. What was seen only with a stand-in is kept apart: a stand-in does what its author believes, and the real system may not. What was only read in the code is no evidence: that is record_source.`, {
     scenario: ref('scenario'), proposal: ref('proposal, if the evidence is for the version proposed there').optional(),
     evidence: z.array(z.strictObject({
       statement: text('"outcome", "V1", "V2", and so on'), proof: z.int().min(1).optional().describe('Which of its proofs, from 1, if it has several'),
-      result: z.enum(['matches', 'differs']), reference: text('Where it was seen: a link or name, so others can find it'), observed: optional('What happened. Required if it differs. No production data'),
+      seen_with: z.enum(['real', 'stand_in']).describe('stand_in: something made for the test, such as a mock or a fake, answered in place of a system or module of the company. real: all of them ran themselves, also with invented data, or with an error put in between. For work done by people: real'),
+      result: z.enum(['matches', 'differs']), reference: text('Where it was seen: a link or name, so others can find it'), observed: optional('What happened. Required if it differs, and with a stand-in: say what stood in for what. No production data'),
       module: optional('The module it was seen in, if the scenario has several'), seen_on: optional('Version of that module, as named in record_module_version. Leave it out only for work done by people'),
       processes: names('The processes it was seen in, if the scenario has several'), products: names('The products it was seen for, if it applies to several'), audience: ref('audience, if it was not seen for everyone').optional(),
       conflicts_with: ref('other scenario, if the software differs because it does what that one says. The two contradict each other').optional(),

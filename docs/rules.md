@@ -89,7 +89,7 @@ An agreed version waits next to the one in effect.
 | | How Loom knows |
 | --- | --- |
 | Implemented, released | A version of the module was recorded that contains it |
-| Verified | Everything that can be proven before the start is proven on that version |
+| Verified | Everything that can be proven before the start is proven on that version, on the real systems |
 | Adopted | The lead of the business ops team confirmed it |
 | Ready | Every module is verified and released, and every team has adopted it |
 | In effect | It was recorded as switched on, for everyone |
@@ -110,7 +110,7 @@ One list shows everything that does not fit together, with the people who can do
 
 | About | What is pointed out |
 | --- | --- |
-| Evidence | The software differs. Evidence has to be renewed, or was promised and has not come. "Not affected" that nothing proves, once for each change. A change that the software did already, such as better words, has nothing to prove. Scenarios in conflict, until newer evidence shows no conflict |
+| Evidence | The software differs. A statement was seen only with a stand-in. Evidence has to be renewed, or was promised and has not come. "Not affected" that nothing proves, once for each change. A change that the software did already, such as better words, has nothing to prove. Scenarios in conflict, until newer evidence shows no conflict |
 | Delivery | In effect before it is ready, only for some, or switched off. Changes of a batch that people do not have together |
 | Leftovers | Code of a retired scenario, contract versions that nobody uses |
 | User needs | Without an answer, or contradicting something |

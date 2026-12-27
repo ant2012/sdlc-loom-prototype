@@ -12,6 +12,7 @@ export const kinds: Record<string, string> = {
   drift: 'differs from the software', renew_evidence: 'to be proven again', evidence_overdue: 'promised evidence missing', conflict: 'scenarios in conflict',
   not_ready: 'in effect too early', partial_rollout: 'only for some', switched_off: 'switched off', batch_apart: 'batch apart',
   not_proven: '"not affected" unproven', leftover_code: 'leftover code', old_contract: 'unused contracts',
+  only_stand_in: 'seen only with stand-ins',
   need_unanswered: 'needs without an answer', need_contradicts: 'needs that contradict', no_ticket: 'no ticket', ticket_differs: 'ticket says something else',
   ticket_outdated: 'ticket is outdated', closed_unproven: 'closed, not proven', work_without_scenario: 'work without a scenario', nobody_responsible: 'nobody responsible',
 };

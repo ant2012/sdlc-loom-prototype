@@ -41,14 +41,14 @@ export const inEffect = ['in_effect', 'partly_in_effect'];
 
 type Evidence = {
   id: number; statement_id: number; proof_id: number; process: string; audience_id: string; product: string; everyone: boolean; module_id: string | null; version: string | null; module_version_id: number | null;
-  matches: boolean; reference: string; observed: string; observed_at: Date; outdated_by: string | null; conflicts_with: string | null;
+  matches: boolean; with_stand_in: boolean; reference: string; observed: string; observed_at: Date; outdated_by: string | null; conflicts_with: string | null;
   event_id: number; agent: string | null; acts_for: string; at: Date;
 };
 type Source = {
   id: number; statement_id: number; module_id: string | null; reference: string; observed: string; seen_on: string; outdated_by: string | null; event_id: number; agent: string | null; acts_for: string; at: Date;
 };
 
-export type EvidenceLevel = 'none' | 'from_source' | 'full' | 'outdated' | 'contradicted';
+export type EvidenceLevel = 'none' | 'from_source' | 'stand_in' | 'full' | 'outdated' | 'contradicted';
 
 /** How people name an outcome of a version. */
 export const nameOf = (number: number) => (number ? `V${number}` : 'outcome');
@@ -140,7 +140,7 @@ export const baseOf = async (tx: Tx, scenario: string, behavior: Behavior): Prom
 const evidenceFor = async (tx: Tx, outcomes: number[]) => (await rowsOf<Evidence>(
   tx, 'statement_id', outcomes,
   `select f.outcome_id as statement_id, e.id, e.proof_id, e.business_process_id as process, e.audience_id, a.product_id as product, a.is_everyone as everyone,
-     m.module_id, m.name as version, m.id as module_version_id, e.matches, e.where_observed as reference, e.observed, e.observed_at, o.name as outdated_by, e.conflicts_with_scenario_id as conflicts_with,
+     m.module_id, m.name as version, m.id as module_version_id, e.matches, e.with_stand_in, e.where_observed as reference, e.observed, e.observed_at, o.name as outdated_by, e.conflicts_with_scenario_id as conflicts_with,
      e.event_id, v.agent, v.acts_for, v.at
    from evidence e join proof f on f.id = e.proof_id join audience a on a.id = e.audience_id join event_by v on v.id = e.event_id
    left join module_version m on m.id = e.module_version_id left join module_version o on o.id = e.outdated_by_id
@@ -174,6 +174,8 @@ export type Judgement = {
   missing: Statement[]; expected: (Statement & { by?: Date })[]; overdue: (Statement & { by?: Date })[];
   /** Outcomes with no proof, that the version before had already. They hold up no delivery. */
   without_proof: Statement[];
+  /** Outcomes that are missing on the real systems, and were seen only with a stand-in. */
+  stand_in: Statement[];
   /** Processes, products, and modules in which nothing was seen. */
   not_seen_in: string[];
   verified: Set<string>;
@@ -201,10 +203,10 @@ export async function judge(tx: Tx, list: Content[]): Promise<Map<number, Judgem
 
   return new Map(list.map((c) => {
     const all = c.statements.flatMap((s) => s.proofs.flatMap((p) => {
-      // The latest one counts for each proof, process, audience, and module.
+      // The latest one counts for each proof, process, audience, and module. A stand-in never replaces what was seen on the real systems.
       const latest = new Map<string, Evidence>();
-      for (const e of evidence.get(p.id) ?? []) latest.set(`${e.process} ${e.audience_id} ${e.module_id}`, e);
-      return [...latest.values()].map((e) => ({ s, p, e }));
+      for (const e of evidence.get(p.id) ?? []) latest.set(`${e.process} ${e.audience_id} ${e.module_id}${e.with_stand_in ? ' stand-in' : ''}`, e);
+      return [...latest].map(([key, e]) => ({ s, p, e, real: latest.get(key.replace(' stand-in', '')) }));
     }));
     const isCurrent = ({ p, e }: (typeof all)[number]) => !e.outdated_by && !(p.recheck_days && now - e.observed_at.getTime() > p.recheck_days * DAY);
     const judgeWith = (found: typeof all) => {
@@ -215,9 +217,10 @@ export async function judge(tx: Tx, list: Content[]): Promise<Map<number, Judgem
       ];
       return { found, unseen, not_seen_in, full: !unseen.length && !not_seen_in.length };
     };
-    const matching = all.filter((x) => x.e.matches);
+    const matching = all.filter((x) => x.e.matches && !x.e.with_stand_in);
     const current = judgeWith(matching.filter(isCurrent));
     const ever = judgeWith(matching);
+    const withStandIns = judgeWith(all.filter((x) => x.e.matches && isCurrent(x)));
     const start = started.get(c.id);
     const expected: Judgement['expected'] = [], overdue: Judgement['overdue'] = [], missing: Statement[] = [], without_proof: Statement[] = [];
     for (const s of current.unseen) {
@@ -229,15 +232,16 @@ export async function judge(tx: Tx, list: Content[]): Promise<Map<number, Judgem
         (by && by.getTime() < now ? overdue : expected).push({ ...s, by });
       }
     }
-    const differs = all.filter((x) => !x.e.matches && isCurrent(x));
+    const differs = all.filter((x) => !x.e.matches && isCurrent(x) && !(x.e.with_stand_in && x.real && isCurrent({ ...x, e: x.real })));
     const outdated = !current.full && (ever.full || current.unseen.length > ever.unseen.length || current.not_seen_in.length > ever.not_seen_in.length);
     return [c.id, {
-      level: differs.length ? 'contradicted' : current.full ? 'full' : outdated ? 'outdated' : c.statements.every((s) => sources.has(s.id)) ? 'from_source' : 'none',
+      level: differs.length ? 'contradicted' : current.full ? 'full' : outdated ? 'outdated' : withStandIns.full ? 'stand_in' : c.statements.every((s) => sources.has(s.id)) ? 'from_source' : 'none',
       outdated, missing, expected, overdue, without_proof, not_seen_in: current.not_seen_in,
+      stand_in: current.unseen.filter((s) => !withStandIns.unseen.includes(s)),
       verified: new Set(missing.length + overdue.length ? [] : c.modules.filter((m) => current.found.some((x) => x.e.module_id === m) && !differs.some((x) => !x.e.module_id || x.e.module_id === m))),
       drift: differs.some((x) => !x.e.conflicts_with),
       conflicts: [...new Map(differs.filter((x) => x.e.conflicts_with).map((x) => [x.e.conflicts_with!, { with: x.e.conflicts_with!, why: x.e.observed || x.e.reference, id: x.e.id }])).values()],
-      last: Math.max(0, ...all.map((x) => x.e.event_id)),
+      last: Math.max(0, ...all.filter((x) => !x.e.with_stand_in).map((x) => x.e.event_id)),
     } satisfies Judgement];
   }));
 }
@@ -350,7 +354,7 @@ export function showContent(graph: Graph, c: Content, found?: { evidence: Eviden
         })),
         evidence: found.evidence.filter((e) => e.statement_id === s.id).map((e) => ({
           ...(s.proofs.length > 1 && { proof: s.proofs.findIndex((p) => p.id === e.proof_id) + 1 }),
-          result: e.matches ? 'matches' : 'differs', reference: e.reference, observed: e.observed || undefined, seen_on: e.version ?? undefined, outdated_by: e.outdated_by ?? undefined,
+          result: e.matches ? 'matches' : 'differs', with_stand_in: e.with_stand_in || undefined, reference: e.reference, observed: e.observed || undefined, seen_on: e.version ?? undefined, outdated_by: e.outdated_by ?? undefined,
           seen_in: { process: graph.brief(e.process), audience: graph.brief(e.audience_id) }, ...(e.conflicts_with && { conflicts_with: graph.brief(e.conflicts_with) }),
           module: e.module_id ? graph.brief(e.module_id) : undefined, by: who(graph, e), at: e.observed_at,
         })),
@@ -369,8 +373,9 @@ export async function showWithEvidence(tx: Tx, graph: Graph, c: Content) {
   const ids = c.statements.map((s) => s.id);
   const found = { evidence: await evidenceFor(tx, ids), sources: await sourcesFor(tx, ids) };
   const checked = await rows(tx, 'select looked_for, found from version_check where scenario_version_id = $1', [c.id]);
+  const { level, stand_in } = (await judge(tx, [c])).get(c.id)!;
   return {
-    behavior: c.behavior, ...showContent(graph, c, found), evidence_level: (await judge(tx, [c])).get(c.id)!.level,
+    behavior: c.behavior, ...showContent(graph, c, found), evidence_level: level, ...(stand_in.length && { seen_only_with_stand_ins: stand_in.map((s) => s.key) }),
     ...(checked.length && { checked: Object.fromEntries(checked.map((k) => [k.looked_for, k.found])) }),
   };
 }
@@ -645,7 +650,7 @@ export async function addSources(tx: Tx, graph: Graph, content: Content, list: S
 }
 
 export type EvidenceInput = {
-  statement: string; proof?: number; module?: string; seen_on?: string; result: 'matches' | 'differs'; reference: string; observed?: string;
+  statement: string; proof?: number; module?: string; seen_on?: string; seen_with: 'real' | 'stand_in'; result: 'matches' | 'differs'; reference: string; observed?: string;
   processes?: string[]; products?: string[]; audience?: string; conflicts_with?: string;
 };
 
@@ -680,14 +685,15 @@ export async function recordEvidence(tx: Tx, event: number, input: { scenario: s
     const places = content.applies.filter((a) => processes.includes(a.process) && products.includes(a.product));
     if (!places.length) throw new LoomError(`${id} does not apply to ${names(products)} in ${names(processes)}.`);
     if (e.result === 'differs' && !e.observed) throw new LoomError('Say in "observed" what happened instead.');
+    if (e.seen_with === 'stand_in' && !e.observed) throw new LoomError('Say in "observed" what stood in, and for which system or module.');
     const other = e.conflicts_with && graph.find(e.conflicts_with, 'scenario').id;
     if (other && e.result === 'matches') throw new LoomError('Only what differs can be in conflict with another scenario.');
     if (other === id) throw new LoomError('A conflict is between two scenarios.');
     for (const { process, product } of places) {
       await tx.query(
-        `insert into evidence (proof_id, business_process_id, audience_id, module_version_id, matches, where_observed, observed, outdated_by_id, conflicts_with_scenario_id)
-         values ($1, $2, coalesce($3, (select id from audience where product_id = $4 and is_everyone)), $5, $6, $7, $8, $9, $10)`,
-        [proof.id, process, audience ?? null, product, version ? version.id : null, e.result === 'matches', e.reference, e.observed ?? '', version ? version.next : null, other || null],
+        `insert into evidence (proof_id, business_process_id, audience_id, module_version_id, matches, where_observed, observed, outdated_by_id, conflicts_with_scenario_id, with_stand_in)
+         values ($1, $2, coalesce($3, (select id from audience where product_id = $4 and is_everyone)), $5, $6, $7, $8, $9, $10, $11)`,
+        [proof.id, process, audience ?? null, product, version ? version.id : null, e.result === 'matches', e.reference, e.observed ?? '', version ? version.next : null, other || null, e.seen_with === 'stand_in'],
       );
     }
     if (!other || !counting.includes(content.state)) continue;
@@ -700,6 +706,7 @@ export async function recordEvidence(tx: Tx, event: number, input: { scenario: s
   const judged = (await judge(tx, [content])).get(content.id)!;
   return {
     scenario: id, evidence_level: judged.level, not_seen_yet: [...judged.missing, ...judged.expected, ...judged.overdue].map((s) => s.key),
+    ...(judged.stand_in.length && { seen_only_with_stand_ins: judged.stand_in.map((s) => s.key) }),
     ...(judged.not_seen_in.length && { not_seen_in: judged.not_seen_in.map((x) => graph.brief(x)) }),
   };
 }

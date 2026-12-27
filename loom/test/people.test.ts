@@ -166,7 +166,7 @@ test('a process that joins a scenario asks only its own owners, and needs its ow
   people.Gina = await item('Gina', 'person');
   await agent('describe_process', { fictional: true, name: 'Gift returns', owners: ['Gift owners'], serves: ['Web shop'] });
   const see = (process: string, products: string[]) => agent('record_evidence', {
-    scenario: refund, evidence: ['outcome', 'V1'].map((statement) => ({ statement, reference: `${process} spec`, result: 'matches', seen_on: '3.3.0', processes: [process], products })),
+    scenario: refund, evidence: ['outcome', 'V1'].map((statement) => ({ statement, reference: `${process} spec`, seen_with: 'real', result: 'matches', seen_on: '3.3.0', processes: [process], products })),
   });
   const level = async () => (await agent('read_scenario', { scenario: refund })).evidence_level;
   await see('Returns', ['Web shop', 'Shop tills']);
