@@ -70,6 +70,13 @@ export function sql(query: string): string[][] {
   return out.split('\n').filter((line) => line !== '').map((line) => line.split('\t'))
 }
 
+/** Sets what is in the main warehouse, as after a count. */
+export async function setStock(screen: Session, product: number, realQty: number) {
+  const warehouse = Number(sql(`select id from stock_stock_location where name = 'Main Warehouse'`)[0]![0])
+  const answer = await screen.call('POST', 'aos/stock-correction', { productId: product, stockLocationId: warehouse, reasonId: 1, status: 2, realQty })
+  if (![200, 201].includes(answer.body.codeStatus) && !String(answer.body.messageStatus).startsWith('No stock correction needed')) throw new Error(`stock was not corrected: ${JSON.stringify(answer.body)}`)
+}
+
 let differing = 0
 
 /** One line for each case: what was seen, and whether the statement in Loom says the same. */

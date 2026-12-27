@@ -1,0 +1,5 @@
+{
+  "extends": "../loom/tsconfig.json",
+  "compilerOptions": { "paths": {} },
+  "include": ["axelor", "connect", "openlmis/*.ts", "solidus"]
+}

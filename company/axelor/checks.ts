@@ -1,5 +1,5 @@
 // Runs what Loom says about making products, on Axelor with its demo data. Can be repeated without a fresh start.
-import { ORDER, Session, check, finish, sql } from './api.ts'
+import { ORDER, Session, check, finish, setStock, sql } from './api.ts'
 
 const screen = await Session.signIn()
 const one = (query: string) => sql(query)[0]?.[0]
@@ -47,13 +47,7 @@ async function making(qty: number) {
   return order
 }
 
-/** Sets what is in the main warehouse, as after a count. */
-async function correct(id: number, realQty: number) {
-  const answer = await screen.call('POST', 'aos/stock-correction', { productId: id, stockLocationId: warehouse, reasonId: 1, status: 2, realQty })
-  if (answer.body.codeStatus !== 200 && answer.body.codeStatus !== 201) throw new Error(`stock was not corrected: ${JSON.stringify(answer.body)}`)
-}
-const warehouse = Number(one(`select id from stock_stock_location where name = 'Main Warehouse'`))
-for (const [id] of sql(`select product from production_bill_of_material_line where bill_of_material_parent = ${recipe}`)) await correct(Number(id), 1000)
+for (const [id] of sql(`select product from production_bill_of_material_line where bill_of_material_parent = ${recipe}`)) await setStock(screen, Number(id), 1000)
 
 // Create and plan
 
@@ -172,9 +166,9 @@ check('SC-408 V6', 'cancelled before', state(half) === PLANNED && one(`select ma
 const sold = await making(6)
 await press(sold, 'finish')
 const left = count('EQPT-0004')
-await correct(product, 2)
+await setStock(screen, product, 2)
 const gone = await change(() => press(sold, 'cancel', reason))
-await correct(product, left)
+await setStock(screen, product, left)
 check('SC-413 V2', 'only two are left of six', state(sold) === FINISHED && gone.goods === 0 && String(gone.said).includes('negative'), gone)
 
 await screen.call('DELETE', `rest/${ORDER}/${sold}`)
