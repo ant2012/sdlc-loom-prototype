@@ -4,7 +4,7 @@ What customers order in the [online shop](../README.md), or clinics request, is 
 
 Two small programs send emails: to the warehouse when [cool bags are running low](#cool-bags-are-running-low), and to a clinic that [gets less than it asked for](#a-clinic-gets-less-than-it-asked-for).
 
-It does what was agreed in Loom, in proposals PP-423, PP-432, PP-480, and PP-497.
+It does what was agreed in Loom, in proposals PP-423, PP-432, PP-480, PP-497, and PP-490.
 
 ```mermaid
 flowchart LR
@@ -46,6 +46,14 @@ npm run connect -- clinics
 ```
 
 Before the clinic connector can book goods, an administrator of OpenLMIS adds two reasons for a change of stock: "Finished goods" and "Finished goods taken back". [checks-clinics.ts](checks-clinics.ts) does it by itself.
+
+Batch numbers need three steps, in this order:
+
+1. Update the clinic connector and the production connector. A connector from before ignores the numbers, and books goods without them.
+2. In OpenLMIS, an administrator gives the account of the clinic connector the right "LOTS_MANAGE". A role with only this right is enough.
+3. In Axelor, the factory switches on numbers for each product. The setting that counts is the one for the company, inside the product. The setting of the product itself is ignored.
+
+[checks-batches.ts](checks-batches.ts) does the last two by itself.
 
 [products.json](products.json) says which product of one system is which in the others. A product that is not in it is ignored. The products of the demo data stand in for medical supplies: a "safety box" is made in Axelor with the recipe of a server.
 
@@ -114,6 +122,7 @@ Both email programs look once a minute. `CONNECT_EVERY_MS` changes that.
 | **Connectors ask the systems every few seconds** for what changed | None of the three can be made to send its news without changing it |
 | **Silence and refusal are different.** If a system does not answer, the connector waits. If it refuses, the message is set aside at once. If it fails at the same message eight times, too | A system that is down for an hour should lose nothing. One bad message should not stop all others |
 | **An urgent request says so in its message**, and a message that says nothing is not urgent | Messages from before this change stay valid, so nothing has to stop for the update. The production connector goes first: an older one would plan an urgent request like any other |
+| **A batch number is left out if there is none**, and a listener that does not know it can ignore it | The shop has no place for it. Goods from before this change, and products without batches, go on as they were |
 | **Each connector remembers what it told** in a small SQLite file in `.data` | It tells only news, and knows after a restart where it was |
 
 How each receiver knows what is done already:
@@ -130,6 +139,9 @@ Axelor also keeps why a production order was cancelled. The connection writes it
 
 - **Keep the file of the shop connector.** Without `.data/shop.sqlite` it cannot know which goods it has booked in Solidus, and books them again.
 - **Goods can be missed in the shop.** This needs three things at once: an answer that got lost, a booking that did not happen, and someone who booked the same quantity by hand in that moment.
+- **The shop does not learn of batches.** Its stock entries have only a quantity. If a batch is faulty, nobody can tell which online customers got it.
+- **A batch is taken back only from itself.** If the depot has too few left of it, the message is set aside, even if other batches have enough.
+- **Made again, goods get a new number.** Axelor gives one each time a production order is planned.
 - **Merged production orders are not followed.** If a planner puts several together, the goods have to be added to the shop or the depot by hand.
 - **An urgent production order is marked, not moved.** It gets the highest priority, and the planner's list in Axelor shows it in red. The list is still sorted by number.
 - **Only new production orders become urgent.** Those planned before this change keep their priority.

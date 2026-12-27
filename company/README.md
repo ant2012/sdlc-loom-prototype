@@ -61,6 +61,7 @@ What the connection showed about Loom:
 - **Building also shows what was agreed wrongly.** "Make urgent requests of clinics first" (PP-480) says that urgent production orders get the highest priority, and that the planner sees them at the top of the list. Everyone approved it, and nobody had looked at the list. The priority works, but Axelor sorts by number and only shows these orders in red. This was not settled in the code: a second proposal, PP-497, asked whether red is enough. It is, so the words were corrected.
 - **Agreed words can leave too much open.** "Order cool bags before they run out" (PP-483) was approved without saying how many to order, or how anyone knows that bags have arrived. The shop knows nothing of orders to a supplier. The program was built with one answer to each, and a second proposal, PP-499, got them agreed.
 - **Looking first helps.** After these two, the skill that writes proposals was changed: it looks at what the software really does before it promises anything. The next one, "Tell a clinic when it gets less than it asked for" (PP-501), was written that way. Running OpenLMIS showed that nobody is told when a depot sends less, and that a program needs the rights of an administrator to look up an email address. It was built as agreed, without a second proposal. One case is a good sign, and no proof.
+- **Looking before the approval finds more.** "Book finished goods for clinics by batch" (PP-490) was tried on the real systems while it was still open. It promised that the shop would keep the number, and the shop has no place for it. It was corrected before anyone approved it, and what was built then worked as agreed.
 - **A test with stand-ins proves less than it seems.** SC-431 says that a message is set aside when a system fails at it eight times. That was tested with a made-up system, and counted as seen for all connectors. Tried with the real Axelor and an error put in between, the production connector waited forever, and held up all other orders. It is corrected, and the checks now try this with each system. Loom now [keeps the two apart](../docs/model.md#evidence): a scenario is fully proven only when every statement was seen on the real systems. Another one was the other way round: SC-429 said that OpenLMIS refuses goods that the program does not supply to the depot. It takes them, so PP-505 corrected the words. Six statements about emails to clinics also rested on stand-ins. Tried on the real OpenLMIS, all six were right.
 - **One fault in Loom was found.** After an agent cleared the last problem of a proposal that everyone had approved, nobody could finish it. The page now offers to [approve once more](../docs/rules.md).
 
@@ -76,7 +77,7 @@ What the connection showed about Loom:
 | --- | --- | --- | --- | --- |
 | Source | Code of requisition 8.3.9, fulfillment 9.0.6, stockmanagement 5.1.11, and referencedata 15.2.7 | Code of Axelor 9.0.27 | Two proposals | Code of Solidus 3.2.0 |
 | Scenarios | 16 | 8 | 8 | 25 |
-| Outcomes and variations | 150 | 48 | 42 | 190 |
+| Outcomes and variations | 150 | 48 | 45 | 190 |
 | Marked "looks wrong" | 25 | 6 | 0 | 44 |
 | Tried on the running system | 18 marks, and what they are compared with | All 6 marks, and what they are compared with | Everything | Some, before this company was invented |
 
@@ -117,12 +118,14 @@ The programs need Node 24.6 or later. Run `npm ci` first.
 | --- | --- | --- |
 | `node openlmis/checks.ts` | Marks in the supply of clinics | OpenLMIS, freshly started |
 | `node openlmis/checks-requests.ts` | Approving requests, and making orders of them | OpenLMIS |
+| `node openlmis/checks-empty.ts` | Email when the depot has none left. It fails: OpenLMIS does not tell the staff of the depot | OpenLMIS |
 | `node axelor/checks.ts` | Making products | Axelor, mail server |
 | `node solidus/checks.ts` | Placing an online order | Solidus |
 | `node connect/checks-shop.ts` | Connection of the online shop | Solidus, Axelor, Kafka |
 | `node connect/checks-clinics.ts` | Connection of the clinics | OpenLMIS, Axelor, Kafka |
 | `node connect/checks-cases.ts` | Rare cases of the connection, for safety boxes and syringes | Solidus, OpenLMIS, Axelor, Kafka |
 | `node connect/checks-back.ts` | Goods that are taken back, for safety boxes and syringes | Solidus, OpenLMIS, Axelor, Kafka |
+| `node connect/checks-batches.ts` | Goods with batch numbers, for safety boxes and syringes | Solidus, OpenLMIS, Axelor, Kafka |
 | `node connect/checks-stock.ts` | Message that cool bags are running low | Solidus, mail server |
 | `node connect/checks-less.ts` | Messages to clinics that get less than they asked for | OpenLMIS, freshly started, and mail server |
 | `node connect/checks-beside.ts making` | Making products is the same beside the connection | Axelor, Solidus, Kafka, mail server |
@@ -142,14 +145,14 @@ What Loom holds is only in its database, not in this repository.
 
 ## Examples
 
-So that every page of Loom has something to show, some of what it holds is made up, like the company. **Of this, only PP-480 and PP-483 were built and tried**, with their corrections PP-497 and PP-499, and PP-501:
+So that every page of Loom has something to show, some of what it holds is made up, like the company. **Of this, only PP-480, PP-483, PP-490, and PP-501 were built and tried**, with the corrections PP-497 and PP-499:
 
 | To see | Look at |
 | --- | --- |
 | User needs: open, answered, declined, alike, and contradicting | Needs. "Keep the shelf full" contradicts "Do not make what is lying on the shelf" |
 | A proposal with an objection, questions, answers, and opinions | PP-486 "Use up the stock before making more" |
 | A proposal that forgot what it affects | PP-494 "A cancelled order stays cancelled" |
-| A contract that changes | PP-490 "Tell the batch number with finished goods" |
+| A contract that changes | PP-490 "Book finished goods for clinics by batch" |
 | Scenarios that another product joins | PP-493 "Supply clinics with cool bags too" |
 | An agreed change that only some people have | PP-480 "Make urgent requests of clinics first", for the pilot clinics. The change is real, but nobody runs it: that the pilot clinics have it is made up |
 | A proposal that corrects an agreed one | PP-497 "Show urgent requests in red instead of at the top" |

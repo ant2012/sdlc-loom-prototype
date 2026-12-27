@@ -77,6 +77,16 @@ export async function setStock(screen: Session, product: number, realQty: number
   if (![200, 201].includes(answer.body.codeStatus) && !String(answer.body.messageStatus).startsWith('No stock correction needed')) throw new Error(`stock was not corrected: ${JSON.stringify(answer.body)}`)
 }
 
+/** Switches batch numbers of a product on, with at most so many pieces in a batch, or off. The setting of the company counts, and not the one of the product. */
+export async function batches(screen: Session, code: string, most: number | undefined) {
+  const [forCompany] = await screen.find('com.axelor.apps.base.db.ProductCompany', `self.product.code = '${code}'`, ['version'])
+  const rule = most && await screen.save('com.axelor.apps.stock.db.TrackingNumberConfiguration', {
+    name: `Batches of ${most}`, isProductionTrackingManaged: true, generateProductionAutoTrackingNbr: true, productionQtyByTracking: most,
+    sequence: { id: Number(sql(`select sequence from stock_tracking_number_configuration where sequence is not null order by id limit 1`)[0]![0]) },
+  })
+  await screen.save('com.axelor.apps.base.db.ProductCompany', { id: forCompany.id, version: forCompany.version, trackingNumberConfiguration: rule ? { id: rule.id } : null })
+}
+
 let differing = 0
 
 /** One line for each case: what was seen, and whether the statement in Loom says the same. */

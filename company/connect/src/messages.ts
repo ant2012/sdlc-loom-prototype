@@ -25,6 +25,8 @@ export type Goods = {
   quantity: number
   /** Number of the production order. */
   made_in: string
+  /** The number that the factory gave this batch. Left out if it gave none. */
+  batch?: string
   at: string
 }
 
@@ -43,4 +45,5 @@ export const isNeed = (m: any): m is Need =>
   (m.urgent === undefined || typeof m.urgent === 'boolean')
 
 export const isGoods = (m: any): m is Goods =>
-  isText(m?.id) && isCustomer(m.for?.from) && isText(m.for.number) && isText(m.product) && isQuantity(m.quantity) && isText(m.made_in) && isTime(m.at)
+  isText(m?.id) && isCustomer(m.for?.from) && isText(m.for.number) && isText(m.product) && isQuantity(m.quantity) && isText(m.made_in) && isTime(m.at) &&
+  (m.batch === undefined || isText(m.batch))

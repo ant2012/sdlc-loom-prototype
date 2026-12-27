@@ -14,7 +14,7 @@ export type ProductionOrder = {
   /** Cancelled by this connector, and not by a planner. */
   cancelledByUs: boolean
 }
-export type Finished = { id: string; mark: string; product: string; quantity: number; order: string; changed: string }
+export type Finished = { id: string; mark: string; product: string; quantity: number; order: string; batch?: string; changed: string }
 
 export interface Factory {
   ordersWithMark(start: string): Promise<ProductionOrder[]>
@@ -36,7 +36,7 @@ export function productionConnector(factory: Factory, memory: Memory): Connector
       const list = await factory.finishedSince(memory.get('seen', 'finished'))
       for (const f of list) {
         const [from, number] = f.mark.split('/') as [Customer, string]
-        const goods: Goods = { id: f.id, for: { from, number }, product: f.product, quantity: f.quantity, made_in: f.order, at: f.changed }
+        const goods: Goods = { id: f.id, for: { from, number }, product: f.product, quantity: f.quantity, made_in: f.order, ...(f.batch && { batch: f.batch }), at: f.changed }
         await tell(memory, publish, topics.goods, f.id, goods, f.quantity > 0)
         memory.set('seen', 'finished', f.changed)
       }
@@ -183,10 +183,10 @@ export class Axelor implements Factory {
       'self.product = self.stockMove.manufOrder.product', '(self.stockMove.statusSelect = 3 or self.stockMove.statusSelect = 4 and self.stockMove.realDate is not null)',
       // A day back: changes can become visible late, and Axelor compares in the time zone of its server.
       ...(moment ? [`self.stockMove.updatedOn >= {ts '${new Date(Date.parse(moment) - 26 * 3600 * 1000).toISOString().slice(0, 19).replace('T', ' ')}'}`] : []),
-    ].join(' and '), ['product.code', 'realQty', 'stockMove.statusSelect', 'stockMove.updatedOn', 'stockMove.manufOrder.importId', 'stockMove.manufOrder.manufOrderSeq'], ['stockMove.updatedOn', 'id'])
+    ].join(' and '), ['product.code', 'realQty', 'stockMove.statusSelect', 'stockMove.updatedOn', 'stockMove.manufOrder.importId', 'stockMove.manufOrder.manufOrderSeq', 'trackingNumber.trackingNumberSeq'], ['stockMove.updatedOn', 'id'])
     return list.map((l): Finished => ({
       id: String(l.id), mark: l['stockMove.manufOrder.importId'], product: l['product.code'], order: l['stockMove.manufOrder.manufOrderSeq'],
-      quantity: l['stockMove.statusSelect'] === 3 ? Number(l.realQty) : 0, changed: l['stockMove.updatedOn'],
+      quantity: l['stockMove.statusSelect'] === 3 ? Number(l.realQty) : 0, changed: l['stockMove.updatedOn'], batch: l['trackingNumber.trackingNumberSeq'] || undefined,
     }))
   }
 }
