@@ -52,13 +52,13 @@ flowchart LR
 | Can an agent describe a process that crosses several services? | Yes. The supply of clinics runs through four services of OpenLMIS, and became 16 scenarios. |
 | Are the faults it claims real? | All that were tried: 18 of 25 in OpenLMIS, and 6 of 6 in Axelor. Two of them had to be worded more exactly. Seven were not tried. |
 | Can several departments agree on a connection in Loom? | It was proposed as eight scenarios and three contracts. Loom named the six people from three departments who have to approve, and the eight existing scenarios to look at again. The people are invented, so this shows that the rules work, not that real people would agree. |
-| Does what was built do what was agreed? | Yes, with one exception. Every statement was seen on the running systems or in an automatic test, but urgent production orders are not at the top of the planner's list. |
+| Does what was built do what was agreed? | Yes. Every statement was seen on the running systems or in an automatic test. One had to be corrected first, see below. |
 
 What the connection showed about Loom:
 
 - **Questions come up before anything is built.** Loom asks about every case that leaves the normal way. So it was settled in the proposal what happens when an order is resumed, when the planner cancelled the production order before, or when a system refuses.
 - **Building still finds cases that nobody thought of.** There were two: a planner who puts several production orders together, and a system that fails again and again at one message. They became a second proposal.
-- **Building also shows what was agreed wrongly.** "Make urgent requests of clinics first" (PP-480) says that urgent production orders get the highest priority, and that the planner sees them at the top of the list. Everyone approved it, and nobody had looked at the list. The priority works, but Axelor sorts by number and only shows these orders in red. This was not settled in the code: PP-497 proposes to correct the words, and asks whether red is enough.
+- **Building also shows what was agreed wrongly.** "Make urgent requests of clinics first" (PP-480) says that urgent production orders get the highest priority, and that the planner sees them at the top of the list. Everyone approved it, and nobody had looked at the list. The priority works, but Axelor sorts by number and only shows these orders in red. This was not settled in the code: a second proposal, PP-497, asked whether red is enough. It is, so the words were corrected.
 - **One fault in Loom was found.** After an agent cleared the last problem of a proposal that everyone had approved, nobody could finish it. The page now offers to [approve once more](../docs/rules.md).
 
 ## Why these systems
@@ -129,7 +129,7 @@ What Loom holds is only in its database, not in this repository.
 
 ## Examples
 
-So that every page of Loom has something to show, some of what it holds is made up, like the company. **Of this, only PP-480 was built and tried:**
+So that every page of Loom has something to show, some of what it holds is made up, like the company. **Of this, only PP-480 and its correction PP-497 were built and tried:**
 
 | To see | Look at |
 | --- | --- |

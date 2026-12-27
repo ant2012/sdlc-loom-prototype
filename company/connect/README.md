@@ -2,7 +2,7 @@
 
 What customers order in the [online shop](../README.md), or clinics request, is planned in production. What production finishes appears in the stock of the shop or the depot. The systems do not know of each other.
 
-It does what was agreed in Loom, in proposals PP-423, PP-432, and PP-480.
+It does what was agreed in Loom, in proposals PP-423, PP-432, PP-480, and PP-497.
 
 ```mermaid
 flowchart LR
