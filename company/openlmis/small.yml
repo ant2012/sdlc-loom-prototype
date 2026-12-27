@@ -1,0 +1,19 @@
+# On top of the files that OpenLMIS publishes: only the services for supplying clinics, less memory,
+# and nothing that can be reached from outside this computer.
+x-java: &java
+  platform: linux/amd64
+  mem_limit: 1000m
+services:
+  consul: { platform: linux/amd64, ports: !override ["127.0.0.1:8500:8500"] }
+  nginx: { image: loom-openlmis-gateway, build: { context: "${LOOM_OPENLMIS:?}", dockerfile: gateway/Dockerfile }, platform: linux/amd64, ports: !override ["127.0.0.1:8088:80"] }
+  db: { platform: linux/amd64 }
+  log: { platform: linux/amd64 }
+  redis: { platform: linux/amd64 }
+  requisition: { <<: *java, environment: { JAVA_OPTS: "-server -Xmx512m -Dlogging.config=/config/log/logback.xml" } }
+  referencedata: { <<: *java, environment: { JAVA_OPTS: "-server -Xmx512m -Dlogging.config=/config/log/logback.xml" } }
+  auth: { <<: *java, environment: { JAVA_OPTS: "-server -Xmx384m -Dlogging.config=/config/log/logback.xml" } }
+  notification: { <<: *java, environment: { JAVA_OPTS: "-server -Xmx384m -Dlogging.config=/config/log/logback.xml" } }
+  fulfillment: { <<: *java, environment: { JAVA_OPTS: "-server -Xmx384m -Dlogging.config=/config/log/logback.xml" } }
+  stockmanagement: { <<: *java, environment: { JAVA_OPTS: "-server -Xmx384m -Dlogging.config=/config/log/logback.xml" } }
+  # The Intel version of the file server breaks off at every login on an Apple computer.
+  ftp: { platform: "${LOOM_NATIVE:?}", ports: !override [] }
