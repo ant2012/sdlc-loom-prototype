@@ -120,6 +120,7 @@ The programs need Node 24.6 or later. Run `npm ci` first.
 | `node solidus/checks.ts` | Placing an online order | Solidus |
 | `node connect/checks-shop.ts` | Connection of the online shop | Solidus, Axelor, Kafka |
 | `node connect/checks-clinics.ts` | Connection of the clinics | OpenLMIS, Axelor, Kafka |
+| `node connect/checks-back.ts` | Goods that are taken back, for safety boxes and syringes | Solidus, OpenLMIS, Axelor, Kafka |
 | `node connect/checks-stock.ts` | Message that cool bags are running low | Solidus, mail server |
 | `node connect/checks-less.ts` | Messages to clinics that get less than they asked for | OpenLMIS, freshly started, and mail server |
 | `node connect/checks-beside.ts making` | Making products is the same beside the connection | Axelor, Solidus, Kafka, mail server |
