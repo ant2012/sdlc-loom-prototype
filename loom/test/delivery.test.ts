@@ -175,7 +175,12 @@ test('manual steps: the team adopts them, and evidence can come later', async ()
   await as('Wanda')(`/proposals/${proposal}/adopt`, { team: 'Warehouse' });
   assert.equal((await read(proposal)).delivery[0].teams[0].adopted, true);
   await switched(proposal, true);
-  await agent('record_evidence', { scenario: parcels, evidence: ['outcome', 'V1'].map((statement) => ({ statement, module: 'Stock', reference: 'scan log', seen_with: 'real', result: 'matches', seen_on: 's1', ...everywhere })) });
+  const see = (...statements: string[]) => agent('record_evidence', { scenario: parcels, evidence: statements.map((statement) => ({ statement, module: 'Stock', reference: 'scan log', seen_with: 'real', result: 'matches', seen_on: 's1', ...everywhere })) });
+  assert.equal((await scenario(parcels)).evidence_level, 'none', 'V1 can be seen now, and was not');
+  await see('V1');
+  const waiting = await scenario(parcels);
+  assert.deepEqual([waiting.evidence_level, waiting.still_due], ['due_later', ['outcome']]);
+  await see('outcome');
   assert.equal((await scenario(parcels)).evidence_level, 'full');
   // Two months later, the traces are due again.
   await world.pool.query("alter table evidence disable trigger history; update evidence set observed_at = observed_at - interval '60 days'; alter table evidence enable trigger history");
