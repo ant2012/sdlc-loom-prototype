@@ -63,7 +63,7 @@ Addresses and accounts are set by variables, and fit the demo data if left out. 
 
 ## Cool bags are running low
 
-The company buys them, so production does not help. The program `stock` stands beside the shop and sends the warehouse an email, as agreed in PP-483. It only reads the shop, and needs no Kafka:
+The company buys them, so production does not help. The program `stock` stands beside the shop and sends the warehouse an email, as agreed in PP-483 and PP-499. It only reads the shop, and needs no Kafka:
 
 ```sh
 docker compose -f mail/docker-compose.yml up -d --wait
@@ -72,7 +72,7 @@ npm run connect -- stock
 
 Read the messages on http://127.0.0.1:8025. For another mail server, set `MAIL_URL`, `MAIL_FROM`, and `MAIL_TO`. [bought.json](bought.json) names what is watched, and how many days the supplier needs.
 
-PP-483 left open how some things are known. The program does this, and PP-499 proposes it:
+PP-483 left open how some things are known. PP-499 settled it:
 
 | Question | Answer |
 | --- | --- |
