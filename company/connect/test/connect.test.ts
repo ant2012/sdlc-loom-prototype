@@ -176,11 +176,11 @@ test('what a system refuses is set aside until somebody has it tried again', asy
 
 test('a system that keeps failing at one message does not hold up the others for good', async () => {
   const memory = new Memory()
-  let calls = 0
-  const connector: Connector = { name: 'x', listens: [], look: async () => {}, act: async () => { calls++; throw new StillFailing('500') } }
-  assert.equal(await receive(connector, memory, { topic: 't', key: 'k', message: {} }, never, 0), true)
-  assert.equal(memory.asides().length, 1)
-  assert.equal(calls, 8)
+  const calls: unknown[] = []
+  const connector: Connector = { name: 'x', listens: [], look: async () => {}, act: async (_topic, message) => { calls.push(message); if (message === 'bad') throw new StillFailing('500') } }
+  for (const message of ['bad', 'good']) assert.equal(await receive(connector, memory, { topic: 't', key: message, message }, never, 0), true)
+  assert.deepEqual(memory.asides().map((a) => a.key), ['bad'])
+  assert.deepEqual(calls, [...Array(8).fill('bad'), 'good'])
 })
 
 test('a connector that is stopped while it waits does not count the message as done', async () => {
