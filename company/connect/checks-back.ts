@@ -1,49 +1,19 @@
 // Runs what was agreed for finished goods that are taken back (SC-430), for safety boxes and for syringes, in the shop and in the depot.
 // Solidus, OpenLMIS, Kafka, and Axelor are real, with invented data. Can be repeated while the clinic has open periods.
 import { writeFileSync } from 'node:fs'
-import { BASE as AXELOR, Session, check, finish, setStock, sql as inAxelor } from '../axelor/api.ts'
-import { BASE as OPENLMIS, User, fill, reasonsForGoods, sql, stock as kept } from '../openlmis/api.ts'
+import { BASE as AXELOR, check, finish, setStock } from '../axelor/api.ts'
+import { BASE as OPENLMIS, stock as kept } from '../openlmis/api.ts'
 import { BASE as SHOP, buy, call, staff, stock } from '../solidus/api.ts'
+import { PRODUCTS, ask, depot, idOf, inFactory, make, manager, one, plannedFor, screen, seen, takeBack, vaccines } from './both.ts'
 import { aside, folder, fresh, quiet, retry, start, stopAll, until } from './world.ts'
 
-const PRODUCTS = [
-  { number: 'EQPT-0004', shop: 'BOX-1', clinics: { asked: 'safetybox', kept: 'ACM-SAFETYBOX-1234' } },
-  { number: 'EQPT-0002', shop: 'SYR-5', clinics: { asked: 'syringe5ml', kept: 'ACM-SYRINGE5ML-1234' } },
-]
 const since = fresh()
-const one = (query: string) => sql(query)[0]![0]!
-const idOf = (table: string, code: string) => one(`select id from referencedata.${table} where code = '${code}'`)
-const [vaccines, post, depot] = [idOf('programs', 'PRG004'), idOf('facilities', 'N007'), idOf('facilities', 'D001')]
-const [admin, nurse, manager] = [await User.signIn('admin'), await User.signIn('vnurse1'), await User.signIn('divo1')]
-await reasonsForGoods(admin)
-// Otherwise requests to this depot become orders at the moment of the approval.
-const place = await admin.must('GET', `facilities/${depot}`)
-for (const p of place.supportedPrograms) p.supportLocallyFulfilled = false
-await admin.must('PUT', `facilities/${depot}`, place)
-
-const screen = await Session.signIn()
-const press = (id: number, button: string, more = {}) => screen.press(`action-manuf-order-method-${button}`, { id, ...more })
-const make = async (id: number) => { for (const button of ['plan', 'start', 'finish']) await press(id, button) }
-const takeBack = (id: number) => press(id, 'cancel', { cancelReason: { id: Number(inAxelor('select min(id) from base_cancel_reason')[0]![0]) } })
-const inFactory = (code: string) => Number(inAxelor(`select id from base_product where code = '${code}'`)[0]![0])
-for (const [part] of inAxelor(`select distinct l.product from production_bill_of_material_line l join base_product p on p.default_bill_of_material = l.bill_of_material_parent where p.code in ('EQPT-0004', 'EQPT-0002')`)) await setStock(screen, Number(part), 1000)
-
-inAxelor(`update production_manuf_order set import_id = 'earlier/' || import_id where import_id like 'shop/%' or import_id like 'clinics/%'`)
 writeFileSync(`${folder}/products.json`, JSON.stringify(PRODUCTS))
 const group = `checks-${Date.now()}`
 for (const name of ['shop', 'clinics', 'production']) {
   start(name, { SHOP_URL: SHOP, OPENLMIS_URL: OPENLMIS, AXELOR_URL: AXELOR, ...since, CONNECT_PRODUCTS: `${folder}/products.json`, CONNECT_GROUP: `${group}-${name}` })
 }
-type Row = { id: number; product: string; state: number; quantity: number }
-const made = (from: string): Row[] => inAxelor(`
-  select o.id, p.code, o.status_select, o.qty::float from production_manuf_order o join base_product p on p.id = o.product where o.import_id like '${from}/%' order by o.id`)
-  .map(([id, product, state, quantity]) => ({ id: Number(id), product: product!, state: Number(state), quantity: Number(quantity) }))
-const plannedFor = (from: string, count: number) => until(() => made(from), (rows) => rows.filter((r) => r.state === 3).length === count)
-const seen = (look: () => number | Promise<number>, quantity: number) => until(look, (now) => now === quantity)
-
-const { id: request } = await nurse.must('POST', `requisitions/initiate?program=${vaccines}&facility=${post}&emergency=false`)
-await fill(nurse, request, {})
-await nurse.step(`requisitions/${request}/submit`)
+const request = await ask()
 await manager.step(`requisitions/${request}/approve`)
 const asked = await plannedFor(`clinics/${request}`, 2)
 
