@@ -1,5 +1,6 @@
 // Beside OpenLMIS: tells which of our products approved requests need, and books finished goods into the stock of the depot.
 import { tell, type Connector } from './connector.ts'
+import type { Decision, Delivery, Supply } from './less.ts'
 import type { Memory } from './memory.ts'
 import { isGoods, topics, type Need } from './messages.ts'
 import type { Product } from './products.ts'
@@ -83,12 +84,26 @@ export type Settings = {
   removed: string
 }
 
+const nameOf = (r: any) => `Request of ${r.facility.code} ${r.facility.name} for ${r.program.name}, ${r.processingPeriod.name}`
+
 /** A new state does not always change the date of the request, so the newest of both counts. */
 const changeOf = (r: any) => [r.modifiedDate, ...Object.values<any>(r.statusChanges ?? {}).map((c) => c.changeDate)].reduce((a: string, b: string) => (Date.parse(b) > Date.parse(a) ? b : a))
 
+/** Whoever approves starts with the quantity of the clinic, or else with the one worked out for it. A product that was moved to another request is marked as skipped. */
+export const askedAndApproved = (lines: any[]): Decision['lines'] => lines.filter((l) => !l.skipped && l.approvedQuantity !== null && l.approvedQuantity !== undefined).map((l) => ({
+  code: l.orderable.productCode, name: l.orderable.fullProductName, asked: l.requestedQuantity ?? l.calculatedOrderQuantityIsa ?? l.calculatedOrderQuantity ?? 0, approved: l.approvedQuantity,
+  ...(l.remarks && { remark: l.remarks }),
+}))
+
+/** Clinics ask for a kind of product, and the depot sends brands of it. OpenLMIS says which belong together. */
+export const orderedAndSent = (ordered: any[], sent: any[], fulfills: Record<string, { canFulfillForMe: string[] }>): Delivery['lines'] => ordered.map(({ orderable, orderedQuantity }) => {
+  const same = [orderable.id, ...(fulfills[orderable.id]?.canFulfillForMe ?? [])]
+  return { code: orderable.productCode, name: orderable.fullProductName, ordered: orderedQuantity, sent: sent.filter((l) => same.includes(l.orderable.id)).reduce((sum, l) => sum + l.quantityShipped, 0) }
+})
+
 type Item = { id: string; netContent: number }
 
-export class OpenLmis implements Clinics {
+export class OpenLmis implements Clinics, Supply {
   readonly #base: string
   readonly #settings: Settings
   #token?: string
@@ -137,9 +152,36 @@ export class OpenLmis implements Clinics {
   async request(id: string): Promise<Request> {
     const r = await this.#call(`requisitions/${encodeURIComponent(id)}`)
     return {
-      name: `Request of ${r.facility.code} ${r.facility.name} for ${r.program.name}, ${r.processingPeriod.name}`, program: r.program.id, changed: changeOf(r),
+      name: nameOf(r), program: r.program.id, changed: changeOf(r),
       approved: r.statusChanges.APPROVED?.changeDate, closedWithoutOrder: r.status === 'RELEASED_WITHOUT_ORDER', urgent: r.emergency === true,
       lines: r.requisitionLineItems.filter((l: any) => !l.skipped).map((l: any) => ({ code: l.orderable.productCode, quantity: l.packsToShip ?? 0 })),
+    }
+  }
+
+  async decision(id: string): Promise<Decision> {
+    const r = await this.#call(`requisitions/${encodeURIComponent(id)}`)
+    return { clinic: { code: r.facility.code, name: r.facility.name }, name: nameOf(r), approved: r.statusChanges.APPROVED?.changeDate, lines: askedAndApproved(r.requisitionLineItems) }
+  }
+
+  async* shipped() {
+    // Once the clinic confirmed it, an order counts as received.
+    const query = new URLSearchParams([['status', 'SHIPPED'], ['status', 'RECEIVED'], ['size', '100']])
+    for (let page = 0, last = false; !last; page++) {
+      query.set('page', String(page))
+      const list = await this.#call(`orders?${query}`)
+      last = list.last ?? true
+      for (const order of list.content) yield order.id as string
+    }
+  }
+
+  async delivery(id: string): Promise<Delivery> {
+    const order = await this.#call(`orders/${id}`)
+    const [shipment] = (await this.#call(`shipments?${new URLSearchParams({ orderId: id })}`)).content
+    if (!shipment) throw new NoAnswer(`OpenLMIS has no shipment for the order ${order.orderCode} yet.`)
+    const { lineItems } = await this.#call(`shipments/${shipment.id}`)
+    return {
+      clinic: { code: order.requestingFacility.code, name: order.requestingFacility.name }, name: `Order ${order.orderCode} for ${order.program.name}, ${order.processingPeriod.name}`,
+      shipped: shipment.shippedDate, lines: orderedAndSent(order.orderLineItems, lineItems, await this.#call('orderableFulfills')),
     }
   }
 

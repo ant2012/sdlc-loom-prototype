@@ -60,6 +60,7 @@ What the connection showed about Loom:
 - **Building still finds cases that nobody thought of.** There were two: a planner who puts several production orders together, and a system that fails again and again at one message. They became a second proposal.
 - **Building also shows what was agreed wrongly.** "Make urgent requests of clinics first" (PP-480) says that urgent production orders get the highest priority, and that the planner sees them at the top of the list. Everyone approved it, and nobody had looked at the list. The priority works, but Axelor sorts by number and only shows these orders in red. This was not settled in the code: a second proposal, PP-497, asked whether red is enough. It is, so the words were corrected.
 - **Agreed words can leave too much open.** "Order cool bags before they run out" (PP-483) was approved without saying how many to order, or how anyone knows that bags have arrived. The shop knows nothing of orders to a supplier. The program was built with one answer to each, and a second proposal, PP-499, got them agreed.
+- **Looking first helps.** After these two, the skill that writes proposals was changed: it looks at what the software really does before it promises anything. The next one, "Tell a clinic when it gets less than it asked for" (PP-501), was written that way. Running OpenLMIS showed that nobody is told when a depot sends less, and that a program needs the rights of an administrator to look up an email address. It was built as agreed, without a second proposal. One case is a good sign, and no proof.
 - **One fault in Loom was found.** After an agent cleared the last problem of a proposal that everyone had approved, nobody could finish it. The page now offers to [approve once more](../docs/rules.md).
 
 ## Why these systems
@@ -118,6 +119,7 @@ The programs need Node 24.6 or later. Run `npm ci` first.
 | `node connect/checks-shop.ts` | Connection of the online shop | Solidus, Axelor, Kafka |
 | `node connect/checks-clinics.ts` | Connection of the clinics | OpenLMIS, Axelor, Kafka |
 | `node connect/checks-stock.ts` | Message that cool bags are running low | Solidus, mail server |
+| `node connect/checks-less.ts` | Messages to clinics that get less than they asked for | OpenLMIS, freshly started, and mail server |
 | `npm test` | The connectors alone | Nothing |
 
 Each prints what it saw, and fails if a case is not as described. Only `npm test` runs in CI, because the systems are too large for it.
@@ -132,7 +134,7 @@ What Loom holds is only in its database, not in this repository.
 
 ## Examples
 
-So that every page of Loom has something to show, some of what it holds is made up, like the company. **Of this, only PP-480 and PP-483 were built and tried**, with their corrections PP-497 and PP-499:
+So that every page of Loom has something to show, some of what it holds is made up, like the company. **Of this, only PP-480 and PP-483 were built and tried**, with their corrections PP-497 and PP-499, and PP-501:
 
 | To see | Look at |
 | --- | --- |
