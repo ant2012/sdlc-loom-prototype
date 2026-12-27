@@ -482,7 +482,7 @@ export async function rolloutPoints(tx: Tx, graph: Graph, only?: string): Promis
   return points;
 }
 
-/** Answers of "not affected" that nothing has proven yet. */
+/** Answers of "not affected" that nothing has proven yet. If all of a change is in versions from before it was proposed, no software changed for it, and there is nothing to prove. */
 export async function unprovenAnswers(tx: Tx, only?: string[]) {
   const answers = await rows<{ proposal_id: string; scenario_id: string; reason: string; built: number | null }>(
     tx,
@@ -490,7 +490,9 @@ export async function unprovenAnswers(tx: Tx, only?: string[]) {
        select min(m.event_id) from proposal_change c join proposal_change_module x on x.proposal_change_id = c.id join module_version m on m.id = x.implemented_in_id where c.proposal_id = i.proposal_id) as built
      from (select distinct on (proposal_id, scenario_id) * from impact where scenario_id is not null order by proposal_id, scenario_id, id desc) i
      join proposal p on p.id = i.proposal_id
-     where i.result = 'not_affected' and p.state = 'agreed' and ($1::text[] is null or i.scenario_id = any($1)) order by i.id`, [only ?? null],
+     where i.result = 'not_affected' and p.state = 'agreed' and (not exists (select from proposal_change c where c.proposal_id = p.id) or exists (
+       select from proposal_change c left join proposal_change_module x on x.proposal_change_id = c.id left join module_version m on m.id = x.implemented_in_id
+       where c.proposal_id = p.id and (m.id is null or m.event_id > p.event_id))) and ($1::text[] is null or i.scenario_id = any($1)) order by i.id`, [only ?? null],
   );
   const now = await currentContents(tx, answers.map((a) => a.scenario_id));
   const judged = await judge(tx, now);

@@ -63,7 +63,11 @@ async function otherPoints(tx: Tx, graph: Graph): Promise<Point[]> {
     ...[...Map.groupBy(leftovers, (l) => l.scenario_id)].map(([id, list]) => ({
       kind: 'leftover_code', about: id, text: `It is retired, but its code is still in ${list.map((l) => graph.fullName(l.module_id)).join(', ')}. It could be switched on again.`, people: known.get(id) ?? [],
     })),
-    ...unproven.map((u) => ({ kind: 'not_proven', about: u.scenario_id, text: `It was said not to be affected by ${u.proposal_id}. No evidence shows that yet: ${u.reason}`, people: known.get(u.scenario_id) ?? [] })),
+    // One for each change, however many scenarios it could have affected. The page of each scenario has the reason.
+    ...[...Map.groupBy(unproven, (u) => u.proposal_id)].map(([id, list]) => ({
+      kind: 'not_proven', about: id, people: unique(list.flatMap((u) => known.get(u.scenario_id) ?? [])),
+      text: `${list.length === 1 ? 'A scenario was' : `${list.length} scenarios were`} said not to be affected by it, and no evidence shows that yet: ${list.map((u) => `${u.scenario_id} "${graph.item(u.scenario_id).name}"`).join(', ')}.`,
+    })),
     ...old.map((v) => ({ kind: 'old_contract', about: v.contract_id, text: `Nobody uses version ${v.number} any more, so it can be removed.`, people: unique(graph.to(v.contract_id, 'exposes').flatMap((m) => graph.leadsFor(m)).map((a) => a.approves)) })),
     ...needs.map((n) => ({ kind: 'need_unanswered', about: n.id, text: `${n.stakeholder?.name ?? 'A customer'} is waiting for an answer.`, people: n.owners.map((o) => o.id) })),
     ...needs.flatMap((n) => n.related.filter((r) => r.kind === 'contradicts').map((r) => ({ kind: 'need_contradicts', about: n.id, text: `It contradicts ${r.id} "${r.name}": ${r.why}`, people: n.owners.map((o) => o.id) }))),

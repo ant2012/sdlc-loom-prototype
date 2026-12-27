@@ -193,6 +193,9 @@ test('"not affected" stays marked until evidence shows it, and otherwise becomes
   for (const p of (await read(proposal)).impact.find((i: any) => i.scenario.id === near).waiting_for) await world.person(p.id)(`/proposals/${proposal}/not-affected`, { scenario: near });
   await approveAll(world, proposal);
   assert.deepEqual((await scenario(near)).not_affected_without_evidence.map((n: any) => n.change.id), [proposal]);
+  const unproven = async (about: string) => (await agent('list_points', { kind: 'not_proven' })).found.filter((p: any) => p.about.id === about);
+  const [point, ...more] = await unproven(proposal);
+  assert.ok(point.text.includes(near) && point.people.length > 0 && !more.length, 'one point for each change');
 
   await agent('record_module_version', { module: 'Payments', version: 'r6', implements: [refund], released: true });
   const see = (result: string, more = {}) => agent('record_evidence', { scenario: near, evidence: ['outcome', 'V1'].map((statement) => ({ statement, reference: 'spec', result, observed: result === 'differs' ? 'Something else happened' : undefined, seen_on: 'r6', ...everywhere, ...more })) });
@@ -205,6 +208,21 @@ test('"not affected" stays marked until evidence shows it, and otherwise becomes
   await see('matches');
   assert.deepEqual((await scenario(near)).not_affected_without_evidence, []);
   assert.deepEqual((await scenario(near)).conflicts, []);
+  assert.deepEqual(await unproven(proposal), []);
+});
+
+test('a change of words that the software already does has nothing to prove about others', async () => {
+  const near = await inEffect(world, agent, {
+    ...draft(), title: 'A gift card is granted', situation: 'Someone prefers a card.', refers_to: [refund],
+    outcome: { then: 'The card grows.', proofs: proofs('Look at the card'), sources: [{ reference: 'c.rb:1' }] }, variations: one,
+  });
+  const unproven = async () => (await scenario(near)).not_affected_without_evidence.map((n: any) => n.change.id);
+  await agent('record_module_version', { module: 'Payments', version: 'w1', released: true });
+  const proposal = await startChange('The customer gets the price, in better words.');
+  await agreed(proposal);
+  assert.deepEqual(await unproven(), [proposal], 'nobody knows yet what will be built');
+  await agent('record_module_version', { module: 'Payments', version: 'w1', implements: [refund] });
+  assert.deepEqual(await unproven(), []);
 });
 
 test('tickets are compared with the scenarios', async () => {
