@@ -27,7 +27,7 @@ export const stateIcons: Record<string, LucideIcon> = {
   // Needs and questions
   unanswered: CircleQuestionMark, declined: CircleX, asked: MessageCircle, answered: Check, resolved: Check, dismissed: Minus, left_open: CircleSlash,
   // Evidence
-  closed: Check, matches: Check, differs: EqualNot, full: BadgeCheck, from_source: BookOpen, none: CircleAlert, contradicted: EqualNot, outdated: RefreshCw, stand_in: Drama,
+  closed: Check, matches: Check, differs: EqualNot, full: BadgeCheck, due_later: Clock, from_source: BookOpen, none: CircleAlert, contradicted: EqualNot, outdated: RefreshCw, stand_in: Drama,
   // What a proposal does to a scenario
   add: Plus, change: PencilLine, retire: Archive, existing: BookOpen, join: CirclePlus, leave: CircleMinus, move: ArrowRightLeft, withdraw: CircleSlash,
   // The place of a person in a team

@@ -48,7 +48,7 @@ type Source = {
   id: number; statement_id: number; module_id: string | null; reference: string; observed: string; seen_on: string; outdated_by: string | null; event_id: number; agent: string | null; acts_for: string; at: Date;
 };
 
-export type EvidenceLevel = 'none' | 'from_source' | 'stand_in' | 'full' | 'outdated' | 'contradicted';
+export type EvidenceLevel = 'none' | 'from_source' | 'stand_in' | 'due_later' | 'full' | 'outdated' | 'contradicted';
 
 /** How people name an outcome of a version. */
 export const nameOf = (number: number) => (number ? `V${number}` : 'outcome');
@@ -234,8 +234,10 @@ export async function judge(tx: Tx, list: Content[]): Promise<Map<number, Judgem
     }
     const differs = all.filter((x) => !x.e.matches && isCurrent(x) && !(x.e.with_stand_in && x.real && isCurrent({ ...x, e: x.real })));
     const outdated = !current.full && (ever.full || current.unseen.length > ever.unseen.length || current.not_seen_in.length > ever.not_seen_in.length);
+    // All that can be seen right away was seen, and what is left has to be waited for.
+    const waits = expected.length + overdue.length > 0 && current.found.length > 0 && !missing.length && !without_proof.length && !current.not_seen_in.length;
     return [c.id, {
-      level: differs.length ? 'contradicted' : current.full ? 'full' : outdated ? 'outdated' : withStandIns.full ? 'stand_in' : c.statements.every((s) => sources.has(s.id)) ? 'from_source' : 'none',
+      level: differs.length ? 'contradicted' : current.full ? 'full' : outdated ? 'outdated' : waits ? 'due_later' : withStandIns.full ? 'stand_in' : c.statements.every((s) => sources.has(s.id)) ? 'from_source' : 'none',
       outdated, missing, expected, overdue, without_proof, not_seen_in: current.not_seen_in,
       stand_in: current.unseen.filter((s) => !withStandIns.unseen.includes(s)),
       verified: new Set(missing.length + overdue.length ? [] : c.modules.filter((m) => current.found.some((x) => x.e.module_id === m) && !differs.some((x) => !x.e.module_id || x.e.module_id === m))),
@@ -373,9 +375,9 @@ export async function showWithEvidence(tx: Tx, graph: Graph, c: Content) {
   const ids = c.statements.map((s) => s.id);
   const found = { evidence: await evidenceFor(tx, ids), sources: await sourcesFor(tx, ids) };
   const checked = await rows(tx, 'select looked_for, found from version_check where scenario_version_id = $1', [c.id]);
-  const { level, stand_in } = (await judge(tx, [c])).get(c.id)!;
+  const { level, stand_in, expected, overdue } = (await judge(tx, [c])).get(c.id)!;
   return {
-    behavior: c.behavior, ...showContent(graph, c, found), evidence_level: level, ...(stand_in.length && { seen_only_with_stand_ins: stand_in.map((s) => s.key) }),
+    behavior: c.behavior, ...showContent(graph, c, found), evidence_level: level, ...(level === 'due_later' && { still_due: [...expected, ...overdue].map((s) => s.key) }), ...(stand_in.length && { seen_only_with_stand_ins: stand_in.map((s) => s.key) }),
     ...(checked.length && { checked: Object.fromEntries(checked.map((k) => [k.looked_for, k.found])) }),
   };
 }

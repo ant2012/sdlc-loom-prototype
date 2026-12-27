@@ -304,7 +304,7 @@ Loom lists scenarios that are linked. Add any other you find: effects outside th
 
   // Prove and talk
   change('record_evidence', `Record what was seen in the running software, or in the work of people, for a proof of a statement. Record what differs as well.
-The level is "full" once every proof was seen on the real systems, and every process, product, and module of the scenario had a part in it. What was seen only with a stand-in is kept apart: a stand-in does what its author believes, and the real system may not. What was only read in the code is no evidence: that is record_source.`, {
+The level is "full" once every proof was seen on the real systems, and every process, product, and module of the scenario had a part in it. It is "due_later" if only proofs with due_after_start are left. What was seen only with a stand-in is kept apart: a stand-in does what its author believes, and the real system may not. What was only read in the code is no evidence: that is record_source.`, {
     scenario: ref('scenario'), proposal: ref('proposal, if the evidence is for the version proposed there').optional(),
     evidence: z.array(z.strictObject({
       statement: text('"outcome", "V1", "V2", and so on'), proof: z.int().min(1).optional().describe('Which of its proofs, from 1, if it has several'),

@@ -276,6 +276,7 @@ function Current({ s, choice, done }: { s: any; choice: ReactNode; done: () => v
       {s.open_proposals.length > 0 && <Note title={s.open_proposals.length > 1 ? 'Open proposals would touch this' : 'An open proposal would touch this'}>
         <ul className="grid gap-1">{s.open_proposals.map((p: any) => <li key={p.id} className="flex flex-wrap items-center gap-x-2"><span>{wants[p.action]}: <Ref plain to={p} /></span><Talk about={p} /></li>)}</ul></Note>}
       {s.not_affected_without_evidence.length > 0 && <Note tone="warn" title="Said not to be affected, but no evidence shows it yet"><Refs plain list={s.not_affected_without_evidence.map((n: any) => n.change)} /></Note>}
+      {s.still_due && <Note title="Proven so far"><p>Everything that can be seen right away was seen. Some evidence can only come some time after people have it: {s.still_due.join(', ')}.</p></Note>}
       {s.seen_only_with_stand_ins && <Note tone="warn" title="Seen only with a stand-in, and not on the real systems"><p>{s.seen_only_with_stand_ins.join(', ')}. A stand-in does what its author believes. The real system may do something else.</p></Note>}
       {s.conflicts.map((c: any) => (
         <Note key={c.id} tone="bad" title="In conflict with another scenario"><p><Ref to={c.between.find((b: any) => b.id !== s.id)} /></p><p>{c.why}</p>

@@ -130,6 +130,7 @@ What was agreed, seen, or said is only added, and the database refuses to change
 | None | A statement has no evidence |
 | From source | Every statement has a reference to the code or document it was taken from |
 | Seen with a stand-in | Every proof was seen, but some only with a stand-in. Loom lists these statements |
+| Proven so far | All that can be seen right away was seen on the real systems. What is left can only be seen some time after people have it, such as a monthly report. Loom lists these statements |
 | Full | Every proof was seen on the real systems, and every module, process, and product of the scenario had a part in it |
 | To be proven again | It was full, but a module has a newer version that may affect the scenario, or work done by people is due to be looked at again |
 | Contradicted | The latest evidence for a statement does not match |
