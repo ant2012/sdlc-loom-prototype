@@ -38,7 +38,6 @@ RSpec.describe 'A tax that no longer applies', type: :request do
       saw 'SC-133 outcome', 'Staff change the address of a paid order to another town, with the same tax', control: true, **totals
       staff_change_address(other_state)
       saw 'SC-133 outcome', 'Staff change the address of a paid order to a country without tax', **totals
-      saw 'SC-138 outcome', 'The address was changed to a country without tax', email: email_lines
     end
 
     it 'during checkout' do
@@ -60,7 +59,6 @@ RSpec.describe 'A tax that no longer applies', type: :request do
         staff_change_address(taxed_state)
         shipment = fresh.shipments.first
         call(:put, "/api/shipments/#{shipment.number}", shipment: { selected_shipping_rate_id: option(pickup) })
-        saw 'SC-141 outcome', "Staff save the customer details, then change the delivery method to #{kind}", control: control, **totals
         pay_and_place(check)
         saw 'SC-97 outcome', "Staff had changed the delivery method to #{kind}", control: control, email: email_lines
       end

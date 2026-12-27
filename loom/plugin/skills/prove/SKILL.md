@@ -20,7 +20,7 @@ Goal: evidence that anyone can repeat. Reading code shows what it says. Only run
 
 1. Look for checks from earlier changes: a folder with a `project.json` that lists them. Use those that fit, and add to them.
 2. Write the missing checks from the scenarios, not from the change. Include some statements that should stay the same.
-3. Then read the change, and add the cases it raises. Checks written without it [miss these most](../../../../docs/prove-test.md):
+3. Then read the change, and add the cases it raises. Checks written without it [miss these most](https://github.com/ant2012/sdlc-loom-prototype/blob/2e026184b770cf0a6d671085626d833a6d931091/docs/prove-test.md):
    - **Settings** that the change brings or reads: run the case with each value that matters, also if it is off by default.
    - **Rights:** the same steps by someone who may do less.
    - **What happened before:** the same steps after another scenario, such as moving pieces of a shipment that was cancelled.

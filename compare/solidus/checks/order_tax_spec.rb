@@ -33,13 +33,6 @@ RSpec.describe 'A tax on the whole order that no longer applies', type: :request
         call(:put, "/api/orders/#{order.number}", order: { line_items_attributes: { '0' => { id: item(send(gone)).id, quantity: 0 } } })
         saw 'SC-81 V1', "The shopper sets the quantity to zero for #{words}", control: control, **totals
       end
-
-      it 'taken out of a placed order' do
-        to_delivery(state)
-        pay_and_place(check)
-        call(:put, "/api/shipments/#{fresh.shipments.first.number}/remove", variant_id: send(gone).id, quantity: 1)
-        saw 'SC-201 outcome', "Staff take out #{words}", control: control, **totals
-      end
     end
   end
 

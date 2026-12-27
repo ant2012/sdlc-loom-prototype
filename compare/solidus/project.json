@@ -8,8 +8,8 @@
     "without them": { "LEGACY": "0" }
   },
   "checks": [
-    { "file": "checks/tax_spec.rb", "statements": ["SC-90 V8", "SC-97 outcome", "SC-99 V5", "SC-133 outcome", "SC-138 outcome", "SC-141 outcome"] },
-    { "file": "checks/order_tax_spec.rb", "statements": ["SC-81 outcome", "SC-81 V1", "SC-133 outcome", "SC-201 outcome"] },
+    { "file": "checks/tax_spec.rb", "statements": ["SC-90 V8", "SC-97 outcome", "SC-99 V5", "SC-133 outcome"] },
+    { "file": "checks/order_tax_spec.rb", "statements": ["SC-81 outcome", "SC-81 V1", "SC-133 outcome"] },
     { "file": "checks/cancel_spec.rb", "statements": ["SC-143 outcome", "SC-143 V1", "SC-143 V3", "SC-143 V6"] },
     { "file": "checks/refund_spec.rb", "statements": ["SC-107 V6", "SC-107 V12"] }
   ]

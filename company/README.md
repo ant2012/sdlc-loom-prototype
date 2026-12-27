@@ -1,8 +1,49 @@
-# An invented company with several systems
+# The company
 
-The first system tried with Loom was [Solidus](../README.md), one shop in one program. Here Loom describes a company whose work runs across three independent systems, two of them in Java. Then it is used to agree on something new: a connection between them.
+Loom describes a company whose work runs across three independent systems, two of them in Java. Then it is used to agree on something new: a connection between them.
 
 **The company is invented**, and so are its people, teams, and products. They are marked "(fictional)". So are all approvals. The systems are real open-source software, and what Loom says about them is taken from their code.
+
+## What it sells
+
+| Domain | Product | Where it comes from | Sold to |
+| --- | --- | --- | --- |
+| Injection supplies | Safety box, for used syringes and needles | Own factory | Clinics and online |
+| Injection supplies | Syringe 5 ml | Own factory | Clinics and online |
+| Cold chain | Cool bag, for vaccines | Bought from a supplier | Online |
+
+## How it works
+
+| Process | Parts | System | Scenarios |
+| --- | --- | --- | --- |
+| Supply clinics | | [OpenLMIS](https://github.com/OpenLMIS), release 3.18.0 | 16 |
+| Sell online | Shop with a cart, check out, take payments | [Solidus](https://github.com/solidusio/solidus) 3.2.0 | 14 |
+| Deliver online orders | Pack, ship, keep the stock of the shop | Solidus | 7 |
+| Look after online orders | Refund payments | Solidus | 8 |
+| Make products | | [Axelor Open Suite](https://github.com/axelor/axelor-open-suite) 9.0.27, only production | 8 |
+| Make what customers ordered | | [Our connectors](connect/README.md), with Kafka between them | 8 |
+
+A few scenarios of the shop belong to two processes, so the numbers add up to more than the 57 in Loom.
+
+**The online shop is kept simple**, and Loom describes only what the company uses of it:
+
+- One shop, one warehouse, one currency. Three products need no categories, and their pages are not described.
+- No discounts, coupons, or store credit.
+- **No returns.** Nobody else may use supplies that were sent back. For faulty goods, staff refund the money.
+- Customers pay by card or check.
+
+The systems stay unchanged. A small connector of our own stands beside each of them.
+
+```mermaid
+flowchart LR
+  shop["Solidus<br/>online shop"]
+  clinics["OpenLMIS<br/>supply of clinics"]
+  making["Axelor<br/>production"]
+  shop -- "Order placed, changed, or cancelled" --> making
+  clinics -- "Request approved or closed" --> making
+  making -- "Goods finished or taken back" --> shop
+  making -- "Goods finished or taken back" --> clinics
+```
 
 ## Results
 
@@ -19,30 +60,6 @@ What the connection showed about Loom:
 - **Building still finds cases that nobody thought of.** There were two: a planner who puts several production orders together, and a system that fails again and again at one message. They became a second proposal.
 - **One fault in Loom was found.** After an agent cleared the last problem of a proposal that everyone had approved, nobody could finish it. The page now offers to [approve once more](../docs/rules.md).
 
-## The company
-
-It makes medical supplies, and sells them in two ways: to health programs that supply clinics, and to anyone in an online shop.
-
-| Domain | What it sells or does | System | In Loom |
-| --- | --- | --- | --- |
-| Clinic supply | Clinics request products for each period, a depot delivers | [OpenLMIS](https://github.com/OpenLMIS), release 3.18.0 | One process, described from the code |
-| Shop software | The online shop | [Solidus](https://github.com/solidusio/solidus) 3.2.0 | [Taken over](../docs/ingestion.md) from the first Loom |
-| Internal services | Making the products | [Axelor Open Suite](https://github.com/axelor/axelor-open-suite) 9.0.27, only production | One process, described from the code |
-| Internal services | Making what customers ordered | [Our connectors](connect/README.md), with Kafka between them | One process, agreed first and then built |
-
-The systems stay unchanged. A small connector of our own stands beside each of them.
-
-```mermaid
-flowchart LR
-  shop["Solidus<br/>online shop"]
-  clinics["OpenLMIS<br/>supply of clinics"]
-  making["Axelor<br/>production"]
-  shop -- "Order placed, changed, or cancelled" --> making
-  clinics -- "Request approved or closed" --> making
-  making -- "Goods finished or taken back" --> shop
-  making -- "Goods finished or taken back" --> clinics
-```
-
 ## Why these systems
 
 - **OpenLMIS** is made of services that call each other, and is used by real health programs. One process crosses several services, so it shows what Loom does with that.
@@ -51,13 +68,13 @@ flowchart LR
 
 ## What is described
 
-| | Supply of clinics | Making products | Connection |
-| --- | --- | --- | --- |
-| Source | Code of requisition 8.3.9, fulfillment 9.0.6, stockmanagement 5.1.11, and referencedata 15.2.7 | Code of Axelor 9.0.27 | Two proposals |
-| Scenarios | 16 | 8 | 8 |
-| Outcomes and variations | 150 | 48 | 42 |
-| Marked "looks wrong" | 25 | 6 | 0 |
-| Tried on the running system | 18 marks, and what they are compared with | All 6 marks, and what they are compared with | Everything |
+| | Supply of clinics | Making products | Connection | Online shop |
+| --- | --- | --- | --- | --- |
+| Source | Code of requisition 8.3.9, fulfillment 9.0.6, stockmanagement 5.1.11, and referencedata 15.2.7 | Code of Axelor 9.0.27 | Two proposals | Code of Solidus 3.2.0 |
+| Scenarios | 16 | 8 | 8 | 25 |
+| Outcomes and variations | 150 | 48 | 42 | 190 |
+| Marked "looks wrong" | 25 | 6 | 0 | 44 |
+| Tried on the running system | 18 marks, and what they are compared with | All 6 marks, and what they are compared with | Everything | Some, before this company was invented |
 
 Many of the marks sit where one service hands over to another:
 
@@ -101,22 +118,10 @@ The programs need Node 24.6 or later. Run `npm ci` first.
 
 Each prints what it saw, and fails if a case is not as described. Only `npm test` runs in CI, because the systems are too large for it.
 
-## Its own Loom
+## What was seen, and with what
 
-The company has a second Loom, so the first stays as it is. It started as a copy.
+The systems do not sell these products. Something from their demo data stands in for them, such as a server from Axelor for the safety box. So in Loom, everything that was tried counts as seen for safety boxes. For syringes and cool bags, it is still open.
 
-```sh
-docker compose -f company/docker-compose.yml up -d --wait     # Postgres, port 5434
-cd loom
-export LOOM_DATABASE_URL=postgres://loom:loom@127.0.0.1:5434/loom
-export LOOM_API_PORT=4110 LOOM_MCP_PORT=4210
-npm run setup
-npm start                                                     # UI on port 4110, MCP on port 4210
-```
+The online shop was first described in full, for a prototype without this company. What the company does not use was taken out of the scenarios. The [reports](https://github.com/ant2012/sdlc-loom-prototype/blob/2e026184b770cf0a6d671085626d833a6d931091/docs/ingestion.md) are in the history.
 
-What the company's Loom holds is only in its database, not in this repository. To start again from a copy of the first Loom, stop both databases and copy the volume. **This replaces what the company's Loom holds:**
-
-```sh
-docker run --rm -v loom_data:/from:ro -v loom-company_data:/to postgres:17 \
-  sh -c 'find /to -mindepth 1 -delete && cp -a /from/. /to/'
-```
+What Loom holds is only in its database, not in this repository.

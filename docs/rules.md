@@ -62,18 +62,18 @@ More than 15 variations are no problem. Loom only suggests to look whether they 
 
 What was dismissed is not raised again, as long as the text stays. The proposal keeps who dismissed it, and why.
 
-For existing behavior, an agent cannot submit a proposal before it has said, for every scenario, what it found for each kind of case: refused, failed, repeated, too early, too late, in another order, partly, more or less than expected, replaced by something else, who, settings, and afterwards. The approvers see these answers. Scenarios from before Loom asked for all of them stay as they are, and say for which kinds nobody answered. Loom asks for this itself, because an agent forgets a skill when its conversation is summarized. That happened in the [second run](ingestion.md#how-the-second-run-went).
+For existing behavior, an agent cannot submit a proposal before it has said, for every scenario, what it found for each kind of case: refused, failed, repeated, too early, too late, in another order, partly, more or less than expected, replaced by something else, who, settings, and afterwards. The approvers see these answers. Scenarios from before Loom asked for all of them stay as they are, and say for which kinds nobody answered. Loom asks for this itself, because an agent forgets a skill when its conversation is summarized. That happened in the [second run](https://github.com/ant2012/sdlc-loom-prototype/blob/2e026184b770cf0a6d671085626d833a6d931091/docs/ingestion.md#how-the-second-run-went).
 
-Loom finds a possible overlap by comparing the wording. That catches near copies, but not the same behavior in other words. So Loom also names the three closest scenarios for every new draft, and the agent has to read them. The limit is set just above the most alike pair of the 15 [scenarios drafted first](ingestion.md#three-drafts), which do not overlap.
+Loom finds a possible overlap by comparing the wording. That catches near copies, but not the same behavior in other words. So Loom also names the three closest scenarios for every new draft, and the agent has to read them. The limit is set just above the most alike pair of 15 [scenarios drafted earlier](https://github.com/ant2012/sdlc-loom-prototype/blob/2e026184b770cf0a6d671085626d833a6d931091/docs/ingestion.md#three-drafts), which do not overlap.
 
 ## Impact
 
-Loom lists the scenarios to look at. The agent reads the change and assesses them. File links are not used, because the [impact test](impact-test.md) showed that they flag nearly everything and still miss changes.
+Loom lists the scenarios to look at. The agent reads the change and assesses them. File links are not used, because the [impact test](https://github.com/ant2012/sdlc-loom-prototype/blob/2e026184b770cf0a6d671085626d833a6d931091/docs/impact-test.md) showed that they flag nearly everything and still miss changes.
 
 | Found because | Until it is cleared |
 | --- | --- |
 | It refers to a scenario in the proposal | The proposal cannot be agreed |
-| It shares a module with one. This is a weak hint: in the [replay](replay.md) it named up to 14 of 23 scenarios | It is only shown |
+| It shares a module with one. This is a weak hint: in the [replay](https://github.com/ant2012/sdlc-loom-prototype/blob/2e026184b770cf0a6d671085626d833a6d931091/docs/replay.md) of real changes it named up to 14 of 23 scenarios | It is only shown |
 | The agent named it | It is only shown, unless the agent says it is affected |
 
 - **Affected** means the scenario has to join the proposal. The reason says how: a statement is no longer true, or there is a new case.
