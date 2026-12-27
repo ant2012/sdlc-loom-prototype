@@ -2,7 +2,7 @@
 
 What customers order in the [online shop](../README.md), or clinics request, is planned in production. What production finishes appears in the stock of the shop or the depot. The systems do not know of each other.
 
-A second, small program tells the warehouse when [cool bags are running low](#cool-bags-are-running-low).
+Two small programs send emails: to the warehouse when [cool bags are running low](#cool-bags-are-running-low), and to a clinic that [gets less than it asked for](#a-clinic-gets-less-than-it-asked-for).
 
 It does what was agreed in Loom, in proposals PP-423, PP-432, PP-480, and PP-497.
 
@@ -82,6 +82,27 @@ PP-483 left open how some things are known. PP-499 settled it:
 | How is it known that they arrived? | One entry in the stock adds at least half the number to order. A smaller one can be a cancelled order. If a delivery comes in small parts, enter it as one, or no further message comes |
 
 After bags were sold out for long, the last 30 days show few sales, and the number to order is too low.
+
+## A clinic gets less than it asked for
+
+The program `less` stands beside OpenLMIS and tells the clinic by email, as agreed in PP-501. It only reads OpenLMIS, and needs no Kafka:
+
+```sh
+docker compose -f mail/docker-compose.yml up -d --wait
+npm run connect -- less
+```
+
+| When | The email says |
+| --- | --- |
+| The last approval gives less than the clinic asked for | How many were asked for and approved, and the remark of the approver |
+| The depot ships less than was approved, or nothing of a product | How many were approved and are on their way, and that the rest does not follow |
+
+- **Only our own products count**, those with a code for clinics in [products.json](products.json). OpenLMIS itself says which brands belong to a product.
+- **[addresses.json](addresses.json) has an address for each clinic.** Clinic Support keeps it. For a clinic that is not on it, `MAIL_SUPPORT` gets the email. A program can read the addresses in OpenLMIS only with the rights of an administrator, so it does not.
+- **A depot with a warehouse system of its own is not covered.** OpenLMIS records everything as shipped there, so nobody can know.
+- **Approved quantities are in single pieces, shipped ones in packs**, as in OpenLMIS. For our products, a pack is one piece.
+
+Both email programs look once a minute. `CONNECT_EVERY_MS` changes that.
 
 ## How it is built
 
