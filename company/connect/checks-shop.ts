@@ -112,6 +112,17 @@ for (const button of ['plan', 'start', 'finish']) await press(own, button)
 await quiet()
 check('SC-428 V1', 'entered by hand', await stock('BOX-1') === have, { before: have, after: await stock('BOX-1') })
 
+// The planner puts two production orders together
+
+const [oneOrder, otherOrder] = [await buy({ 'BOX-1': 2 }), await buy({ 'BOX-1': 3 })]
+const together = [(await plannedFor(oneOrder, 2))[0]!.id, (await plannedFor(otherOrder, 3))[0]!.id]
+await screen.press('action-manuf-order-method-generate-merge-manuf-order', { _ids: together })
+const [[merged, sum]] = sql(`select o.id, o.qty::float from production_manuf_order o where o.id = (select manuf_order_merge_result from production_manuf_order where id = ${together[0]})`).map((r) => r.map(Number)) as [[number, number]]
+have = await stock('BOX-1')
+for (const button of ['plan', 'start', 'finish']) await press(merged, button)
+await quiet()
+check('SC-428 V6', 'two and three were put together', sum === 5 && Number(sql(`select status_select from production_manuf_order where id = ${merged}`)[0]![0]) === 6 && await stock('BOX-1') === have, { merged: sum, before: have, after: await stock('BOX-1') })
+
 // The factory has started when the order is cancelled
 
 const late = await buy({ 'BOX-1': 2 })

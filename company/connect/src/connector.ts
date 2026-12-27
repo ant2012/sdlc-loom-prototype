@@ -28,6 +28,7 @@ export async function tell(memory: Memory, publish: Publish, topic: string, key:
 export const log = (name: string, text: string) => console.log(`${new Date().toISOString()} ${name}: ${text}`)
 
 const wait = (ms: number, signal: AbortSignal) => new Promise<void>((done) => {
+  if (signal.aborted) return done()
   const timer = setTimeout(done, ms)
   signal.addEventListener('abort', () => { clearTimeout(timer); done() }, { once: true })
 })

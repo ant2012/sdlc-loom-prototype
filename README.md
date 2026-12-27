@@ -35,7 +35,7 @@ What was tried with it:
 - Three real changes were [replayed](docs/replay.md) as proposals.
 - Open-source [tools](docs/tools.md) were compared.
 - The scenarios were [run on two versions](compare/README.md) of Solidus, for five changes, to see which statements come out differently. In a [fair test](docs/prove-test.md), checks written beforehand noticed 6 of 10 changes. **Every company should [work out a way to do this](compare/README.md#why-every-system-needs-this) for each of its systems.**
-- An [invented company](company/README.md) with three independent systems is being described, to try Loom on more than one program.
+- An [invented company](company/README.md) with three independent systems was described, two of them in Java. A connection between them, with Kafka, was agreed in Loom, then built and checked on the running systems.
 
 ## Rules for a fair test
 
@@ -47,7 +47,7 @@ What was tried with it:
 
 This is a prototype. **It has no login:** anyone who can reach it can act as anyone, also approve. It answers only on the computer it runs on. Keep it that way, or put a login in front of it.
 
-It is under the [MIT license](LICENSE), and so is the [concept](https://github.com/ant2012/sdlc-loom). Solidus and all libraries keep their own licenses. None of them is copied here.
+It is under the [MIT license](LICENSE), and so is the [concept](https://github.com/ant2012/sdlc-loom). Solidus, OpenLMIS, Axelor, and all libraries keep their own licenses. None of them is copied here.
 
 ## Changes
 
