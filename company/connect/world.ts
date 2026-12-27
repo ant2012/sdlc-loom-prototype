@@ -2,6 +2,7 @@
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { appendFileSync, mkdtempSync } from 'node:fs'
 import { createServer, request, type IncomingMessage } from 'node:http'
+import { connect, createServer as createLine, type AddressInfo, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { Consumer, Producer, stringDeserializers, stringSerializers } from '@platformatic/kafka'
@@ -39,6 +40,23 @@ export async function gateway(target: string) {
   })
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   return Object.assign(state, { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, close: () => { server.close(); server.closeAllConnections() } })
+}
+
+/** A line to a server that can go down and come back. The server behind it keeps running. */
+export async function line(port: number) {
+  const open = new Set<Socket>()
+  const server = createLine((from) => {
+    const to = connect(port, '127.0.0.1')
+    for (const [one, other] of [[from, to], [to, from]] as const) {
+      open.add(one)
+      one.on('error', () => other.destroy()).on('close', () => { open.delete(one); other.destroy() })
+      one.pipe(other)
+    }
+  })
+  const up = (at = 0) => new Promise<void>((done) => server.listen(at, '127.0.0.1', done))
+  await up()
+  const at = (server.address() as AddressInfo).port
+  return { at, down: () => new Promise<void>((done) => { server.close(() => done()); for (const socket of open) socket.destroy() }), up: () => up(at) }
 }
 
 /** Starts from now, with topics of its own, so nothing is left from an earlier run. */
