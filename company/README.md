@@ -63,6 +63,7 @@ What the connection showed about Loom:
 - **Looking first helps.** After these two, the skill that writes proposals was changed: it looks at what the software really does before it promises anything. The next one, "Tell a clinic when it gets less than it asked for" (PP-501), was written that way. Running OpenLMIS showed that nobody is told when a depot sends less, and that a program needs the rights of an administrator to look up an email address. It was built as agreed, without a second proposal. One case is a good sign, and no proof.
 - **Looking before the approval finds more.** "Book finished goods for clinics by batch" (PP-490) was tried on the real systems while it was still open. It promised that the shop would keep the number, and the shop has no place for it. It was corrected before anyone approved it, and what was built then worked as agreed.
 - **A test with stand-ins proves less than it seems.** SC-431 says that a message is set aside when a system fails at it eight times. That was tested with a made-up system, and counted as seen for all connectors. Tried with the real Axelor and an error put in between, the production connector waited forever, and held up all other orders. It is corrected, and the checks now try this with each system. Loom now [keeps the two apart](../docs/model.md#evidence): a scenario is fully proven only when every statement was seen on the real systems. Another one was the other way round: SC-429 said that OpenLMIS refuses goods that the program does not supply to the depot. It takes them, so PP-505 corrected the words. Six statements about emails to clinics also rested on stand-ins. Tried on the real OpenLMIS, all six were right.
+- **Reading the code is not enough for figures.** How a clinic starts a request, and how the depot ships, was only read in the code. All of it was then tried on the real OpenLMIS. Shipping is as described. In a new request, two figures are not what Loom said: the lost quantity includes what was received and used, and boxes and syringes that arrived are missing, because the clinic asks for a kind and the depot sends a brand. One new case turned up as well: a report cannot be approved while the depot ships inside OpenLMIS. PP-508 proposes to correct the words, and `checks-starting.ts` checks what it says.
 - **One fault in Loom was found.** After an agent cleared the last problem of a proposal that everyone had approved, nobody could finish it. The page now offers to [approve once more](../docs/rules.md).
 
 ## Why these systems
@@ -118,7 +119,9 @@ The programs need Node 24.6 or later. Run `npm ci` first.
 | --- | --- | --- |
 | `node openlmis/checks.ts` | Marks in the supply of clinics | OpenLMIS, freshly started |
 | `node openlmis/checks-requests.ts` | Approving requests, and making orders of them | OpenLMIS |
-| `node openlmis/checks-empty.ts` | Email when the depot has none left. It fails: OpenLMIS does not tell the staff of the depot | OpenLMIS |
+| `node openlmis/checks-starting.ts` | Starting a request, and what its form takes from the request and the deliveries before | OpenLMIS |
+| `node openlmis/checks-shipping.ts` | Shipping an order from the depot | OpenLMIS |
+| `node openlmis/checks-empty.ts` | Email when the depot has none left | OpenLMIS |
 | `node axelor/checks.ts` | Making products | Axelor, mail server |
 | `node solidus/checks.ts` | Placing an online order | Solidus |
 | `node connect/checks-shop.ts` | Connection of the online shop | Solidus, Axelor, Kafka |
