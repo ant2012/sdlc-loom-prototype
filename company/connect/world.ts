@@ -10,12 +10,18 @@ export const folder = mkdtempSync(`${tmpdir()}/connect-`)
 
 /** Passes everything on, until it is told to be silent or to lose an answer. */
 export async function gateway(target: string) {
-  const state = { silent: false, lose: undefined as undefined | ((from: IncomingMessage, body: string) => boolean), lost: 0 }
+  const state = { silent: false, lose: undefined as undefined | ((from: IncomingMessage, body: string) => boolean), lost: 0,
+    /** Answers with an error for these, without asking the system. */
+    fail: undefined as undefined | ((from: IncomingMessage, body: string) => boolean), failed: 0 }
   const server = createServer(async (from, to) => {
     const parts: Buffer[] = []
     for await (const part of from) parts.push(part)
     const body = Buffer.concat(parts)
     if (state.silent) return from.socket.destroy()
+    if (state.fail?.(from, body.toString())) {
+      state.failed++
+      return to.writeHead(500, { 'content-type': 'application/json' }).end('{"error":"broken for this check"}')
+    }
     const { hostname, port } = new URL(target)
     const next = request({ hostname, port, path: from.url, method: from.method, headers: { ...from.headers, host: `${hostname}:${port}` } }, (answer) => {
       // The system has done it by now. Only its answer does not arrive.

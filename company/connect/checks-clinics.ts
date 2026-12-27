@@ -1,4 +1,5 @@
 // Runs what was agreed for clinics: OpenLMIS, Kafka, and Axelor are real, with invented data. 
+// Goods that are finished are safety boxes, or syringes with CHECK_PRODUCT=EQPT-0002. Requests ask for both.
 // Can be repeated while the clinic has open periods. Requests with two approvals are there once after a fresh start.
 import { writeFileSync } from 'node:fs'
 import { BASE as AXELOR, ORDER, Session, setStock, sql as inAxelor } from '../axelor/api.ts'
@@ -8,7 +9,12 @@ import { aside, folder, fresh, gateway, quiet, read, send, start, stop, stopAll,
 
 const since = fresh()
 const { topics } = await import('./src/messages.ts')
-const BOX = 'ACM-SAFETYBOX-1234'
+const PRODUCTS = [
+  { number: 'EQPT-0004', clinics: { asked: 'safetybox', kept: 'ACM-SAFETYBOX-1234' } }, { number: 'EQPT-0002', clinics: { asked: 'syringe5ml', kept: 'ACM-SYRINGE5ML-1234' } },
+]
+const ours = PRODUCTS.find((p) => p.number === (process.env.CHECK_PRODUCT ?? 'EQPT-0004'))!
+const other = PRODUCTS.find((p) => p !== ours)!
+const [ASKED, KEPT] = [ours.clinics.asked, ours.clinics.kept]
 const one = (query: string) => sql(query)[0]![0]!
 const idOf = (table: string, code: string) => one(`select id from referencedata.${table} where code = '${code}'`)
 const [vaccines, hiv, post, depot] = [idOf('programs', 'PRG004'), idOf('programs', 'PRG005'), idOf('facilities', 'N007'), idOf('facilities', 'D001')]
@@ -39,9 +45,7 @@ const clinics = await gateway(OPENLMIS)
 inAxelor(`update production_manuf_order set import_id = 'earlier/' || import_id where import_id like 'clinics/%'`)
 const group = `checks-${Date.now()}`
 const products = `${folder}/products.json`
-writeFileSync(products, JSON.stringify([
-  { number: 'EQPT-0004', clinics: { asked: 'safetybox', kept: BOX } }, { number: 'EQPT-0002', clinics: { asked: 'syringe5ml', kept: 'ACM-SYRINGE5ML-1234' } },
-]))
+writeFileSync(products, JSON.stringify(PRODUCTS))
 const settings = { OPENLMIS_URL: clinics.url, AXELOR_URL: AXELOR, ...since, CONNECT_PRODUCTS: products }
 const begin = (name: string, more = {}) => start(name, { ...settings, CONNECT_GROUP: `${group}-${name}`, ...more })
 begin('clinics')
@@ -56,8 +60,8 @@ const messages = async (request: string) => (await read(topics.clinics)).filter(
 const packs = (request: string) => Object.fromEntries(sql(`
   select o.code, l.packstoship from requisition.requisition_line_items l join referencedata.orderables o on o.id = l.orderableid and o.versionnumber = l.orderableversionnumber
   where l.requisitionid = '${request}' and o.code in ('safetybox', 'syringe5ml')`).map(([code, n]) => [code, Number(n)]))
-const boxes = () => stock('D001')[BOX]!
-const inDepot = (quantity: number) => until(boxes, (seen) => seen === quantity)
+const pieces = () => stock('D001')[KEPT]!
+const inDepot = (quantity: number) => until(pieces, (seen) => seen === quantity)
 
 async function ask(figures: (code: string) => object = () => ({})) {
   const { id } = await nurse.must('POST', `requisitions/initiate?program=${vaccines}&facility=${post}&emergency=false`)
@@ -99,10 +103,10 @@ const hurried = await plannedFor(pressing, 2)
 check('SC-426 V6', 'an urgent request', hurried.length === 2 && hurried.every((r) => r.priority === 4), hurried)
 check('SC-426 V6', 'a regular request', orders.every((r) => r.priority === 2), orders, true)
 
-const second = await ask((code) => (code === 'safetybox' ? { requestedQuantity: 0 } : {}))
+const second = await ask((code) => (code === ASKED ? { requestedQuantity: 0 } : {}))
 await manager.step(`requisitions/${second}/approve`)
 const without = await plannedFor(second, 1)
-check('SC-426 V3', 'no boxes', packs(second).safetybox === 0 && without.length === 1 && without[0]!.product === 'EQPT-0002', { packs: packs(second), without })
+check('SC-426 V3', `no ${ASKED}`, packs(second)[ASKED] === 0 && without.length === 1 && without[0]!.product === other.number, { packs: packs(second), without })
 
 // What the planner sees: the list as Axelor defines it, with a regular order that came after the urgent ones.
 const list = (await screen.call('GET', `meta/view?${new URLSearchParams({ model: ORDER, type: 'grid', name: 'manuf-order-grid' })}`)).body.data.view
@@ -135,42 +139,54 @@ if (level) {
 
 // Goods are finished, and taken back
 
-const box = orders.find((r) => r.product === 'EQPT-0004')!
-const before = boxes()
-await press(box.id, 'start')
-await press(box.id, 'finish')
-const after = await inDepot(before + box.quantity)
+const batch = orders.find((r) => r.product === ours.number)!
+const before = pieces()
+await press(batch.id, 'start')
+await press(batch.id, 'finish')
+const after = await inDepot(before + batch.quantity)
 const entries = () => sql(`
   select l.documentnumber, l.quantity, r.name from stockmanagement.stock_card_line_items l join stockmanagement.stock_card_line_item_reasons r on r.id = l.reasonid
-  where l.documentnumber like (select '${inAxelor(`select manuf_order_seq from production_manuf_order where id = ${box.id}`)[0]![0]}' || '/%') order by l.processeddate`)
-check('SC-429 outcome', 'boxes', after === before + box.quantity && entries().length === 1, { before, after, entries: entries() })
-await press(box.id, 'cancel', reason)
-check('SC-430 outcome', 'boxes in the depot', await inDepot(before) === before && entries().length === 2, { after: boxes(), entries: entries() })
+  where l.documentnumber like (select '${inAxelor(`select manuf_order_seq from production_manuf_order where id = ${batch.id}`)[0]![0]}' || '/%') order by l.processeddate`)
+check('SC-429 outcome', ASKED, after === before + batch.quantity && entries().length === 1, { before, after, entries: entries() })
+await press(batch.id, 'cancel', reason)
+check('SC-430 outcome', `${ASKED} in the depot`, await inDepot(before) === before && entries().length === 2, { after: pieces(), entries: entries() })
 
 // The factory finishes again, and the answer of OpenLMIS gets lost.
-await press(box.id, 'plan')
-await press(box.id, 'start')
+await press(batch.id, 'plan')
+await press(batch.id, 'start')
 clinics.lose = (from) => from.method === 'POST' && from.url!.endsWith('/stockEvents')
-await press(box.id, 'finish')
-await inDepot(before + box.quantity)
+await press(batch.id, 'finish')
+await inDepot(before + batch.quantity)
 await quiet()
-check('SC-431 V6', 'the depot booked it, and the answer got lost', clinics.lost === 1 && boxes() === before + box.quantity, { lost: clinics.lost, before, after: boxes() })
+check('SC-431 V6', 'the depot booked it, and the answer got lost', clinics.lost === 1 && pieces() === before + batch.quantity, { lost: clinics.lost, before, after: pieces() })
 
 // Taking back more than the depot has left. The message is written here, as if the factory had taken back what it once finished.
-const goods: Goods = { id: `check-${Date.now()}`, for: { from: 'clinics', number: first }, product: 'EQPT-0004', quantity: 5, made_in: 'CHECK', at: new Date().toISOString() }
-let have = boxes()
+const goods: Goods = { id: `check-${Date.now()}`, for: { from: 'clinics', number: first }, product: ours.number, quantity: 5, made_in: 'CHECK', at: new Date().toISOString() }
+let have = pieces()
 await send(topics.goods, goods.id, goods)
 await inDepot(have + 5)
 const event = (quantity: number, name: string) => manager.must('POST', 'stockEvents', {
-  facilityId: depot, programId: vaccines, lineItems: [{ orderableId: idOf('orderables', BOX), quantity, occurredDate: new Date().toISOString().slice(0, 10), reasonId: one(`select id from stockmanagement.stock_card_line_item_reasons where name = '${name}'`) }],
+  facilityId: depot, programId: vaccines, lineItems: [{ orderableId: idOf('orderables', KEPT), quantity, occurredDate: new Date().toISOString().slice(0, 10), reasonId: one(`select id from stockmanagement.stock_card_line_item_reasons where name = '${name}'`) }],
 })
 await event(have + 5 - 2, 'Lost')
 await send(topics.goods, goods.id, { ...goods, quantity: 0, at: new Date().toISOString() })
 const stuck = await until(() => aside('clinics'), (list) => list.length > 0)
-check('SC-430 V4', 'two left of five', stuck.length === 1 && boxes() === 2, { stuck, left: boxes() })
+check('SC-430 V4', 'two left of five', stuck.length === 1 && pieces() === 2, { stuck, left: pieces() })
 await event(have, 'Facility return')
 
-have = boxes()
+// OpenLMIS fails each time, at one message
+
+const failing = (quantity: number): Goods => ({ ...goods, id: `check-${quantity}-${Date.now()}`, quantity, at: new Date().toISOString() })
+have = pieces()
+const [bad, good] = [failing(7), failing(3)]
+clinics.fail = (from, body) => from.method === 'POST' && from.url!.endsWith('/stockEvents') && body.includes(bad.id)
+await send(topics.goods, bad.id, bad)
+await send(topics.goods, good.id, good)
+const given = await until(() => aside('clinics'), (list) => list.some((a) => a.key === bad.id), 150)
+check('SC-431 V7', 'OpenLMIS fails at seven, and the next three come in', clinics.failed === 8 && given.some((a) => a.key === bad.id) && await inDepot(have + 3) === have + 3, { tries: clinics.failed, aside: given, before: have, after: pieces() })
+clinics.fail = undefined
+
+have = pieces()
 const all = () => JSON.stringify(inAxelor(`select id, status_select, qty from production_manuf_order where import_id like 'clinics/%' order by id`))
 const same = all()
 await stopAll()
@@ -178,7 +194,7 @@ begin('clinics', { CONNECT_GROUP: `${group}-clinics-again` })
 begin('production', { CONNECT_GROUP: `${group}-production-again` })
 await quiet(15_000)
 // What was set aside is tried again too, and there is enough now.
-check('SC-431 V3', 'every message a second time', all() === same && [have, have - 5].includes(boxes()), { before: have, after: boxes(), aside: aside('clinics') })
+check('SC-431 V3', 'every message a second time', all() === same && [have + 7, have + 7 - 5].includes(pieces()), { before: have, after: pieces(), aside: aside('clinics') })
 
 await stopAll()
 clinics.close()

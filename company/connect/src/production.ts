@@ -2,7 +2,7 @@
 import { tell, type Connector } from './connector.ts'
 import type { Memory } from './memory.ts'
 import { isNeed, topics, type Customer, type Goods, type Need } from './messages.ts'
-import { NoAnswer, Refused, ask, short } from './trouble.ts'
+import { NoAnswer, Refused, StillFailing, ask, short } from './trouble.ts'
 
 export type ProductionOrder = {
   id: number
@@ -117,6 +117,7 @@ export class Axelor implements Factory {
       this.#session ??= await this.#signIn()
       const answer = await ask(`${this.#base}/ws/${path}`, { method: 'POST', headers: this.#session, body: JSON.stringify(body) })
       if (answer.status === 200 && typeof answer.body?.status === 'number') return answer.body
+      if (answer.status >= 500) throw new StillFailing(`Axelor failed at ${path}: ${answer.status} ${short(answer.body)}`)
       // Signed out in the meantime.
       this.#session = undefined
       if (again) throw new NoAnswer(`Axelor answers ${answer.status} to ${path}: ${short(answer.body)}`)
@@ -127,7 +128,7 @@ export class Axelor implements Factory {
     const found = []
     for (let offset = 0; ; offset += 100) {
       const { status, data, total } = await this.#post(`rest/${model}/search`, { data: { _domain: where }, fields, sortBy, limit: 100, offset })
-      if (status !== 0) throw new NoAnswer(`Axelor cannot search: ${short(data)}`)
+      if (status !== 0) throw new StillFailing(`Axelor cannot search: ${short(data)}`)
       found.push(...(data ?? []))
       if (found.length >= (total ?? 0) || !data?.length) return found
     }
