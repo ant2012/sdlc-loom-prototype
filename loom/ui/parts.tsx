@@ -121,7 +121,7 @@ const tones: Record<string, 'good' | 'warn' | 'bad'> = {
   cannot_tell: 'warn', not_assessed: 'warn', missing: 'warn', open: 'warn', proposed: 'warn', none: 'warn',
 };
 const levels: Record<string, string> = {
-  full: 'proven', stand_in: 'partly only with stand-ins', from_source: 'read from source', none: 'no evidence', contradicted: 'contradicted', outdated: 'to be proven again',
+  full: 'proven', stand_in: 'partly with stand-ins', from_source: 'read from source', none: 'no evidence', contradicted: 'contradicted', outdated: 'to be proven again',
 };
 export const State = ({ value, evidence }: { value: string; evidence?: boolean }) => <Badge variant={tones[value] ?? 'quiet'}><Glyph is={stateIcons[value]} className="text-current" />{evidence ? levels[value] : words(value)}</Badge>;
 /** How many statements look wrong. In an item with others inside, one is counted too. */
