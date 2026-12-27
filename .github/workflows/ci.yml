@@ -66,6 +66,10 @@ jobs:
       - run: npm run ui
       - run: npm run db
       - run: npm test
+      - run: npm run check
+        working-directory: compare
+      - run: npm test
+        working-directory: compare
 
   docs:
     needs: plan

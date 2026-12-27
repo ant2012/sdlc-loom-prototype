@@ -34,6 +34,7 @@ What was tried with it:
 - 34 needs and 17 tickets were [read in](docs/ingestion.md#needs-and-tickets) from the public issues of Solidus.
 - Three real changes were [replayed](docs/replay.md) as proposals.
 - Open-source [tools](docs/tools.md) were compared.
+- The scenarios were [run on two versions](compare/README.md) of Solidus, for five changes, to see which statements come out differently. **Every company should [work out a way to do this](compare/README.md#why-every-system-needs-this) for each of its systems.**
 
 ## Rules for a fair test
 

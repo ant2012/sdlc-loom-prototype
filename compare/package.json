@@ -1,0 +1,13 @@
+{
+  "name": "compare-statements",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "check": "../loom/node_modules/.bin/tsc",
+    "test": "node --test 'test/*.test.ts'"
+  }
+}

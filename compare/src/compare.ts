@@ -1,0 +1,116 @@
+// What the checks saw, compared. No model, and nothing here knows which software was run.
+
+/** One line that a check prints: `CHECK {"statement": "SC-12 V3", "case": "...", "saw": {...}}`. */
+export type Seen = { statement: string; case: string; saw: Record<string, unknown>; control?: boolean };
+/** Everything one check printed in one setting: on the old version twice, and on the new one. */
+export type Run = { check: string; setting: string; old: Seen[]; again: Seen[]; new: Seen[] };
+
+export type Answer = 'different' | 'same' | 'cannot_tell';
+export type Case = {
+  check: string; setting: string; case: string; control: boolean; answer: Answer;
+  /** Only what differs. */
+  old?: Record<string, unknown>; new?: Record<string, unknown>;
+  /** Differs already between two runs of the old version, so it was left out. */
+  noise?: string[]; why?: string;
+};
+export type Result = { statement: string; answer: Answer; cases: Case[] };
+
+const MARK = 'CHECK ';
+
+/** Reads the lines of the checks from everything that was printed. A test runner can print something before them on the same line. */
+export function readSeen(output: string): Seen[] {
+  return output.split('\n').flatMap((line) => {
+    const start = line.indexOf(`${MARK}{`);
+    if (start < 0) return [];
+    let found: Partial<Seen>;
+    try {
+      found = JSON.parse(line.slice(start + MARK.length));
+    } catch {
+      throw new Error(`A check printed a line that is not valid JSON: ${line.slice(start, start + 200)}`);
+    }
+    const { statement, case: name, saw, control } = found;
+    if (typeof statement !== 'string' || typeof name !== 'string' || !saw || typeof saw !== 'object' || Array.isArray(saw)) {
+      throw new Error(`A check has to print "statement", "case", and "saw" with names and values: ${line.slice(start, start + 200)}`);
+    }
+    return [{ statement, case: name, saw, ...(control && { control }) }];
+  });
+}
+
+const text = (value: unknown): string => JSON.stringify(value, (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v)) ?? 'nothing';
+const pick = (from: Record<string, unknown>, names: string[]) => Object.fromEntries(names.map((n) => [n, n in from ? from[n] : null]));
+
+function compareCase(run: Run, statement: string, name: string): Case {
+  const find = (list: Seen[]) => list.filter((s) => s.statement === statement && s.case === name);
+  const [old, again, now] = [find(run.old), find(run.again), find(run.new)];
+  const about = { check: run.check, setting: run.setting, case: name, control: [...old, ...again, ...now].some((s) => s.control) };
+  const twice = [old, again, now].some((l) => l.length > 1);
+  if (twice) return { ...about, answer: 'cannot_tell', why: 'The check used the same name for two cases.' };
+  const missing = [!old.length && 'the first run of the old version', !again.length && 'the second run of the old version', !now.length && 'the new version'].filter((x) => x !== false);
+  if (missing.length) return { ...about, answer: 'cannot_tell', why: `It did not run in ${missing.join(', ')}.` };
+  const [a, b, c] = [old[0]!.saw, again[0]!.saw, now[0]!.saw];
+  const names = [...new Set([a, b, c].flatMap(Object.keys))];
+  const differ = (x: Record<string, unknown>, y: Record<string, unknown>) => names.filter((n) => text(x[n]) !== text(y[n]));
+  const noise = differ(a, b);
+  const changed = differ(a, c).filter((n) => !noise.includes(n));
+  const more = noise.length ? { noise } : {};
+  if (changed.length) return { ...about, answer: 'different', old: pick(a, changed), new: pick(c, changed), ...more };
+  if (noise.length === names.length) return { ...about, answer: 'cannot_tell', ...more, why: names.length ? 'Everything it saw changes by itself.' : 'It saw nothing.' };
+  return { ...about, answer: 'same', ...more };
+}
+
+/** The answer for each statement. `expected` are those that each check says it is about, so one that breaks off is noticed. */
+export function compare(runs: Run[], expected: Record<string, string[]>): Result[] {
+  const cases = new Map<string, Case[]>();
+  const add = (statement: string, c: Case) => cases.set(statement, [...(cases.get(statement) ?? []), c]);
+  for (const run of runs) {
+    const all = [...run.old, ...run.again, ...run.new];
+    for (const statement of new Set([...(expected[run.check] ?? []), ...all.map((s) => s.statement)])) {
+      const names = new Set(all.filter((s) => s.statement === statement).map((s) => s.case));
+      for (const name of names) add(statement, compareCase(run, statement, name));
+      if (!names.size) add(statement, { check: run.check, setting: run.setting, case: 'all', control: false, answer: 'cannot_tell', why: 'It ran in no version.' });
+    }
+  }
+  const order = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
+  return [...cases].sort(([a], [b]) => order(a, b)).map(([statement, list]) => ({
+    statement, cases: list,
+    // One difference is enough. Without one, a case that did not run is never counted as the same.
+    answer: list.some((c) => c.answer === 'different') ? 'different' : list.some((c) => c.answer === 'cannot_tell') ? 'cannot_tell' : 'same',
+  }));
+}
+
+/** What a statement says, by its name. */
+export type Words = Map<string, string>;
+
+const names: Record<Answer, string> = { different: 'Different', same: 'Same', cannot_tell: 'Cannot tell' };
+const cell = (s: string) => s.replaceAll('|', '\\|').replace(/\s+/g, ' ');
+const show = (saw: Record<string, unknown>) => Object.entries(saw).map(([k, v]) => `${k}: ${typeof v === 'string' ? v : text(v)}`).join('<br>');
+
+export type Report = {
+  old: string; new: string; results: Result[];
+  /** Runs that did not end well. A case after that point can be missing everywhere, so nothing else would show it. */
+  broken: string[];
+  without_a_check?: string[];
+};
+
+/** For people, as Markdown, so that it can be put into a pull request. */
+export function render({ old, new: now, results, broken, without_a_check }: Report, words: Words = new Map()): string {
+  const out = [`# Statements, before and after`, '', `Old: \`${old}\`. New: \`${now}\`.`, '', '| Statement | Answer | What it says |', '| --- | --- | --- |'];
+  for (const r of results) out.push(`| ${r.statement} | ${r.answer === 'same' ? '' : '**'}${names[r.answer]}${r.answer === 'same' ? '' : '**'} | ${cell(words.get(r.statement) ?? '')} |`);
+  const several = new Set(results.flatMap((r) => r.cases.map((c) => c.setting))).size > 1;
+  const where = (c: Case) => `${c.case}${c.control ? ' (control)' : ''}${several ? `, ${c.setting}` : ''}`;
+  const list = (answer: Answer) => results.flatMap((r) => r.cases.filter((c) => c.answer === answer).map((c) => ({ statement: r.statement, c })));
+  const different = list('different');
+  if (different.length) {
+    out.push('', '## Different', '', '| Statement | Case | Old | New | Check |', '| --- | --- | --- | --- | --- |');
+    for (const { statement, c } of different) out.push(`| ${statement} | ${cell(where(c))} | ${cell(show(c.old!))} | ${cell(show(c.new!))} | ${c.check} |`);
+    if (different.some(({ c }) => c.control)) out.push('', 'A control came out differently. Look at the check first: a control should stay the same.');
+  }
+  const unclear = list('cannot_tell');
+  if (unclear.length) out.push('', '## Cannot tell', '', ...unclear.map(({ statement, c }) => `- ${statement}, ${where(c)}: ${c.why}`));
+  if (broken.length) out.push('', '## Broke off', '', 'Cases can be missing here.', '', ...broken.map((b) => `- ${b}`));
+  const noise = results.flatMap((r) => r.cases.filter((c) => c.noise).map((c) => `- ${r.statement}, ${where(c)}: ${c.noise!.join(', ')}`));
+  if (noise.length) out.push('', '## Left out, because it changes by itself', '', ...noise);
+  if (without_a_check?.length) out.push('', '## Without a check', '', `Nothing is known about these statements of the same scenarios: ${without_a_check.join(', ')}.`);
+  out.push('', '"Same" means the same in the cases that were run. It does not prove that nothing changed anywhere.', '');
+  return out.join('\n');
+}
