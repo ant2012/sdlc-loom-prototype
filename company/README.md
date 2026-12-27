@@ -61,6 +61,7 @@ What the connection showed about Loom:
 - **Building also shows what was agreed wrongly.** "Make urgent requests of clinics first" (PP-480) says that urgent production orders get the highest priority, and that the planner sees them at the top of the list. Everyone approved it, and nobody had looked at the list. The priority works, but Axelor sorts by number and only shows these orders in red. This was not settled in the code: a second proposal, PP-497, asked whether red is enough. It is, so the words were corrected.
 - **Agreed words can leave too much open.** "Order cool bags before they run out" (PP-483) was approved without saying how many to order, or how anyone knows that bags have arrived. The shop knows nothing of orders to a supplier. The program was built with one answer to each, and a second proposal, PP-499, got them agreed.
 - **Looking first helps.** After these two, the skill that writes proposals was changed: it looks at what the software really does before it promises anything. The next one, "Tell a clinic when it gets less than it asked for" (PP-501), was written that way. Running OpenLMIS showed that nobody is told when a depot sends less, and that a program needs the rights of an administrator to look up an email address. It was built as agreed, without a second proposal. One case is a good sign, and no proof.
+- **A test with stand-ins proves less than it seems.** SC-431 says that a message is set aside when a system fails at it eight times. That was tested with a made-up system, and counted as seen for all connectors. Tried with the real Axelor and an error put in between, the production connector waited forever, and held up all other orders. It is corrected, and the checks now try this with each system.
 - **One fault in Loom was found.** After an agent cleared the last problem of a proposal that everyone had approved, nobody could finish it. The page now offers to [approve once more](../docs/rules.md).
 
 ## Why these systems
@@ -128,7 +129,7 @@ The programs need Node 24.6 or later. Run `npm ci` first.
 | `node connect/checks-beside.ts supplying` | Requests and orders are the same beside the connection | OpenLMIS, Kafka |
 | `npm test` | The connectors alone | Nothing |
 
-Each prints what it saw, and fails if a case is not as described. `checks-beside.ts` runs the other checks twice, with the connectors stopped and running, and compares what they saw. For syringes, set `CHECK_PRODUCT=EQPT-0002` for the checks of Axelor. Only `npm test` runs in CI, because the systems are too large for it.
+Each prints what it saw, and fails if a case is not as described. `checks-beside.ts` runs the other checks twice, with the connectors stopped and running, and compares what they saw. For syringes, set `CHECK_PRODUCT=EQPT-0002` for the checks of Axelor, `checks-shop.ts` and `checks-clinics.ts`. Run checks that use Axelor one after the other: together they change the same parts, and Axelor refuses one of them. Only `npm test` runs in CI, because the systems are too large for it.
 
 ## What was seen, and with what
 
