@@ -1,8 +1,10 @@
 // What the checks need around the connectors: start and stop them, and get between them and a system.
-import { spawn, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { appendFileSync, mkdtempSync } from 'node:fs'
 import { createServer, request, type IncomingMessage } from 'node:http'
 import { tmpdir } from 'node:os'
+import { DatabaseSync } from 'node:sqlite'
+import { Consumer, Producer, stringDeserializers, stringSerializers } from '@platformatic/kafka'
 
 export const folder = mkdtempSync(`${tmpdir()}/connect-`)
 
@@ -33,6 +35,12 @@ export async function gateway(target: string) {
   return Object.assign(state, { url: `http://127.0.0.1:${(server.address() as { port: number }).port}`, close: () => { server.close(); server.closeAllConnections() } })
 }
 
+/** Starts from now, with topics of its own, so nothing is left from an earlier run. */
+export const fresh = () => {
+  process.env.CONNECT_PREFIX = `checks-${Date.now()}-`
+  return { CONNECT_SINCE: new Date().toISOString() }
+}
+
 const running = new Map<string, ChildProcess>()
 
 export function start(name: string, settings: Record<string, string>) {
@@ -53,6 +61,40 @@ export async function stop(name: string) {
 
 export const stopAll = () => Promise.all([...running.keys()].map(stop))
 process.on('exit', () => { for (const child of running.values()) child.kill('SIGKILL') })
+
+/** All that a topic holds now, oldest first. */
+export async function read(topic: string): Promise<{ key: string; message: any }[]> {
+  const options = { clientId: 'checks', bootstrapBrokers: ['127.0.0.1:9092'] }
+  const consumer = new Consumer({ ...options, groupId: `reads-${Date.now()}`, deserializers: stringDeserializers })
+  const ends = (await consumer.listOffsets({ topics: [topic] })).get(topic)!
+  let left = ends.filter((end) => end > 0n).length
+  const found: { key: string; message: any; timestamp: bigint }[] = []
+  if (left) {
+    const stream = await consumer.consume({ topics: [topic], mode: 'earliest', autocommit: false })
+    for await (const { key, value, partition, offset, timestamp } of stream) {
+      found.push({ key, message: JSON.parse(value), timestamp })
+      if (offset === ends[partition]! - 1n && --left === 0) break
+    }
+  }
+  await consumer.close(true)
+  return found.sort((a, b) => Number(a.timestamp - b.timestamp))
+}
+
+export async function send(topic: string, key: string, message: object) {
+  const producer = new Producer({ clientId: 'checks', bootstrapBrokers: ['127.0.0.1:9092'], serializers: stringSerializers })
+  await producer.send({ messages: [{ topic, key, value: JSON.stringify(message) }] })
+  await producer.close()
+}
+
+/** What a connector set aside. */
+export function aside(name: string): { key: string; reason: string }[] {
+  const file = new DatabaseSync(`${folder}/${name}.sqlite`, { readOnly: true })
+  const list = file.prepare('select key, reason from aside').all() as { key: string; reason: string }[]
+  file.close()
+  return list
+}
+
+export const retry = (name: string) => execFileSync(process.execPath, [`${import.meta.dirname}/src/main.ts`, name, 'retry'], { env: { ...process.env, CONNECT_DATA: folder, CONNECT_SINCE: '2026-01-01' } })
 
 /** Waits for something to come true, and gives what was seen last either way. */
 export async function until<T>(look: () => T | Promise<T>, right: (seen: T) => boolean, seconds = 60): Promise<T> {

@@ -51,6 +51,17 @@ export class User {
     }
     return answer.body
   }
+
+  /** Submits or approves. While OpenLMIS is busy after a start, two of its own threads can collide. The same step works a moment later. */
+  async step(path: string): Promise<any> {
+    for (let left = 3; left > 0; left--) {
+      const answer = await this.call('POST', path)
+      if (answer.status < 300) return answer.body
+      if (answer.status < 500 && !JSON.stringify(answer.body).includes('HibernateException')) break
+      await pause(2000)
+    }
+    return this.must('POST', path)
+  }
 }
 
 /** Rows of a query, for what the API does not show. The checks change nothing here unless they say so. */
@@ -91,6 +102,20 @@ export function emails(since: string): string[] {
 export const now = () => sql('select now()')[0][0]
 
 export const pause = (ms: number) => new Promise((done) => setTimeout(done, ms))
+
+/** Fills in every line of a request, the way its form does. */
+export async function fill(user: User, id: string, figures: object | ((code: string) => object)) {
+  const request = await user.must('GET', `requisitions/${id}`)
+  for (const item of request.requisitionLineItems) {
+    Object.assign(item, { requestedQuantity: 20, requestedQuantityExplanation: 'check', totalStockoutDays: 0 }, typeof figures === 'function' ? figures(item.orderable.productCode) : figures)
+    // Columns that this form does not show have to stay empty.
+    for (const [name, column] of Object.entries<any>(request.template.columnsMap)) if (!column.isDisplayed && name in item && name !== 'skipped') delete item[name]
+    item.orderable = { id: item.orderable.id, meta: item.orderable.meta }
+  }
+  // Long lists that are not needed: the gateway takes 1 MB.
+  Object.assign(request, { availableFullSupplyProducts: [], availableNonFullSupplyProducts: [], datePhysicalStockCountCompleted: request.processingPeriod.endDate })
+  await user.must('PUT', `requisitions/${id}`, request)
+}
 
 let differing = 0
 

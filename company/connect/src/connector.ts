@@ -1,6 +1,6 @@
 // What every connector does: tell others what changed in its system, and do what messages of others ask for.
 import type { Memory } from './memory.ts'
-import { NoAnswer, Refused } from './trouble.ts'
+import { NoAnswer, Refused, StillFailing } from './trouble.ts'
 
 export type Publish = (topic: string, key: string, message: object) => Promise<void>
 export type Incoming = { topic: string; key: string; message: unknown }
@@ -32,6 +32,8 @@ const wait = (ms: number, signal: AbortSignal) => new Promise<void>((done) => {
   signal.addEventListener('abort', () => { clearTimeout(timer); done() }, { once: true })
 })
 
+const TRIES = 8
+
 /** A system that does not answer holds up its own messages until it does. One that refuses gets the next message. */
 export async function receive(connector: Connector, memory: Memory, { topic, key, message }: Incoming, signal: AbortSignal, pause = 2000): Promise<boolean> {
   for (let tries = 1; !signal.aborted; tries++) {
@@ -40,7 +42,7 @@ export async function receive(connector: Connector, memory: Memory, { topic, key
       memory.settle(topic, key)
       return true
     } catch (error) {
-      if (error instanceof Refused) {
+      if (error instanceof Refused || (error instanceof StillFailing && tries >= TRIES)) {
         memory.putAside(topic, key, message, error.message)
         log(connector.name, `set aside ${topic} ${key}: ${error.message}`)
         return true

@@ -26,7 +26,9 @@ export type Goods = {
   at: string
 }
 
-export const topics = { shop: 'online-orders', clinics: 'clinic-requests', goods: 'finished-goods' } as const
+/** A prefix keeps trials apart from each other. */
+const prefix = process.env.CONNECT_PREFIX ?? ''
+export const topics = { shop: `${prefix}online-orders`, clinics: `${prefix}clinic-requests`, goods: `${prefix}finished-goods` }
 
 const isText = (value: unknown) => typeof value === 'string' && value !== ''
 const isTime = (value: unknown) => isText(value) && !Number.isNaN(Date.parse(value as string))

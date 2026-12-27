@@ -1,7 +1,7 @@
 // Runs what Loom marks as wrong in the supply of clinics, on OpenLMIS with its demo data.
 // Every check changes the data, so they run once, on a fresh start: ./start.sh stop && ./start.sh
 import { execFileSync } from 'node:child_process'
-import { User, check, container, emails, files, finish, now, pause, sql, stock } from './api.ts'
+import { User, check, container, emails, files, fill, finish, now, pause, sql, stock } from './api.ts'
 
 const one = (query: string) => sql(query)[0]?.[0]
 const idOf = (table: string, code: string) => one(`select id from referencedata.${table} where code = '${code}'`)
@@ -225,18 +225,6 @@ check('SC-387 V5', 'after the file', one(`select status from fulfillment.orders 
 
 // Clinics make requests
 
-async function fill(user: User, id: string, figures: object) {
-  const request = await user.must('GET', `requisitions/${id}`)
-  for (const item of request.requisitionLineItems) {
-    Object.assign(item, { requestedQuantity: 20, requestedQuantityExplanation: 'check', totalStockoutDays: 0 }, figures)
-    // Columns that this form does not show have to stay empty.
-    for (const [name, column] of Object.entries<any>(request.template.columnsMap)) if (!column.isDisplayed && name in item && name !== 'skipped') delete item[name]
-    item.orderable = { id: item.orderable.id, meta: item.orderable.meta }
-  }
-  // Long lists that are not needed: the gateway takes 1 MB.
-  Object.assign(request, { availableFullSupplyProducts: [], availableNonFullSupplyProducts: [], datePhysicalStockCountCompleted: request.processingPeriod.endDate })
-  await user.must('PUT', `requisitions/${id}`, request)
-}
 const byHand = { beginningBalance: 100, totalReceivedQuantity: 0, totalConsumedQuantity: 40, totalLossesAndAdjustments: 0, stockAdjustments: [], stockOnHand: 60 }
 
 const clerkOfClinic = await User.signIn('srmanager2')

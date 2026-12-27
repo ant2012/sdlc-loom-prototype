@@ -3,6 +3,9 @@
 /** The system did not answer, or not in a useful way. What was asked may have happened or not. Try again later. */
 export class NoAnswer extends Error {}
 
+/** The system answers, but breaks each time. After some tries this counts as refused, so one message cannot hold up all others for good. */
+export class StillFailing extends NoAnswer {}
+
 /** The system understood and said no. Trying again does not help until somebody changes something. */
 export class Refused extends Error {}
 

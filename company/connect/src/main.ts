@@ -2,7 +2,7 @@
 // What was set aside:   npm run connect -- shop aside
 // Try it again:         npm run connect -- shop retry [key]
 import { mkdirSync } from 'node:fs'
-import { ClinicSupply, clinicConnector } from './clinics.ts'
+import { OpenLmis, clinicConnector } from './clinics.ts'
 import { log, run, type Connector } from './connector.ts'
 import { makeTopics, open } from './kafka.ts'
 import { Memory } from './memory.ts'
@@ -28,9 +28,9 @@ const products = () => readProducts(env('CONNECT_PRODUCTS', `${import.meta.dirna
 const connectors: Record<string, (memory: Memory) => Connector> = {
   shop: (memory) => shopConnector(new Solidus(env('SHOP_URL', 'http://127.0.0.1:8090'), env('SHOP_KEY', 'connector')), memory, products(), since()),
   production: (memory) => productionConnector(new Axelor(env('AXELOR_URL', 'http://127.0.0.1:8089'), env('AXELOR_USER', 'admin'), env('AXELOR_PASSWORD', 'admin'), env('AXELOR_CANCEL_REASON', 'Sale order modified')), memory),
-  clinics: (memory) => clinicConnector(new ClinicSupply(env('OPENLMIS_URL', 'http://127.0.0.1:8088'), {
-    reader: env('OPENLMIS_READER', 'administrator'), keeper: env('OPENLMIS_KEEPER', 'administrator'), password: env('OPENLMIS_PASSWORD', 'password'),
-    depot: env('OPENLMIS_DEPOT', 'WH01'), added: env('OPENLMIS_REASON_ADDED', 'Transfer In'), removed: env('OPENLMIS_REASON_REMOVED', 'Transfer Out'),
+  clinics: (memory) => clinicConnector(new OpenLmis(env('OPENLMIS_URL', 'http://127.0.0.1:8088'), {
+    user: env('OPENLMIS_USER', 'divo1'), password: env('OPENLMIS_PASSWORD', 'password'), depot: env('OPENLMIS_DEPOT', 'D001'),
+    added: env('OPENLMIS_REASON_ADDED', 'Finished goods'), removed: env('OPENLMIS_REASON_REMOVED', 'Finished goods taken back'),
   }), memory, products(), since()),
 }
 

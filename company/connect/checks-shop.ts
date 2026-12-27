@@ -1,9 +1,8 @@
 // Runs what was agreed for the online shop: Solidus, Kafka, and Axelor are real, with invented data. Can be repeated.
-import { DatabaseSync } from 'node:sqlite'
 import { writeFileSync } from 'node:fs'
 import { BASE as AXELOR, ORDER, Session, check, finish, setStock, sql } from '../axelor/api.ts'
 import { BASE as SHOP, buy, call, cancel, changeQuantity, staff, stock } from '../solidus/api.ts'
-import { folder, gateway, quiet, start, stop, stopAll, until } from './world.ts'
+import { aside, folder, fresh, gateway, quiet, retry, start, stop, stopAll, until } from './world.ts'
 
 const screen = await Session.signIn()
 const press = (id: number, button: string, more = {}) => screen.press(`action-manuf-order-method-${button}`, { id, ...more })
@@ -13,17 +12,19 @@ const reason = { cancelReason: { id: id('select min(id) from base_cancel_reason'
 
 // Enough parts in the factory, and enough goods in the shop.
 for (const [part] of sql(`select l.product from production_bill_of_material_line l join base_product p on p.default_bill_of_material = l.bill_of_material_parent where p.code = 'EQPT-0004'`)) await setStock(screen, Number(part), 1000)
-const { id: item } = (await call('GET', 'variants?q[sku_eq]=KIT-1')).variants[0].stock_items[0]
-const setShopStock = async (wanted: number) => call('POST', 'stock_locations/1/stock_movements', { stock_movement: { stock_item_id: item, quantity: wanted - await stock('KIT-1') } })
+const { id: item } = (await call('GET', 'variants?q[sku_eq]=BOX-1')).variants[0].stock_items[0]
+const setShopStock = async (wanted: number) => call('POST', 'stock_locations/1/stock_movements', { stock_movement: { stock_item_id: item, quantity: wanted - await stock('BOX-1') } })
 await setShopStock(100)
 
 const factory = await gateway(AXELOR)
 const shop = await gateway(SHOP)
-// KIT-2 has a recipe that is not released at first.
-writeFileSync(`${folder}/products.json`, JSON.stringify([{ number: 'EQPT-0004', shop: 'KIT-1' }, { number: 'EQPT-0002', shop: 'KIT-2' }]))
+// SYR-5 has a recipe that is not released at first.
+writeFileSync(`${folder}/products.json`, JSON.stringify([{ number: 'EQPT-0004', shop: 'BOX-1' }, { number: 'EQPT-0002', shop: 'SYR-5' }]))
+const since = fresh()
+sql(`update production_manuf_order set import_id = 'earlier/' || import_id where import_id like 'shop/%'`)
 const group = `checks-${Date.now()}`
 const settings = (name: string, more = {}) => ({
-  SHOP_URL: shop.url, AXELOR_URL: factory.url, CONNECT_SINCE: new Date().toISOString().slice(0, 10), CONNECT_PRODUCTS: `${folder}/products.json`, CONNECT_GROUP: `${group}-${name}`, ...more,
+  SHOP_URL: shop.url, AXELOR_URL: factory.url, ...since, CONNECT_PRODUCTS: `${folder}/products.json`, CONNECT_GROUP: `${group}-${name}`, ...more,
 })
 const begin = (name: string, more = {}) => start(name, settings(name, more))
 begin('shop')
@@ -35,30 +36,28 @@ const made = (order: string): Row[] => sql(`
   where o.import_id like 'shop/${order}/%' order by o.id`).map(([id, product, state, quantity]) => ({ id: Number(id), product: product!, state: Number(state), quantity: Number(quantity) }))
 const planned = (rows: Row[]) => rows.filter((r) => r.state === 3).reduce((sum, r) => sum + r.quantity, 0)
 const plannedFor = (order: string, quantity: number) => until(() => made(order), (rows) => planned(rows) === quantity)
-const aside = () => new DatabaseSync(`${folder}/shop.sqlite`, { readOnly: true }).prepare('select key, reason from aside').all() as { key: string; reason: string }[]
-const asideInProduction = () => new DatabaseSync(`${folder}/production.sqlite`, { readOnly: true }).prepare('select key, reason from aside').all() as { key: string; reason: string }[]
-const inShop = (quantity: number) => until(() => stock('KIT-1'), (seen) => seen === quantity)
+const inShop = (quantity: number) => until(() => stock('BOX-1'), (seen) => seen === quantity)
 
 // An order is placed
 
-const first = await buy({ 'KIT-1': 5, 'BAG-1': 1 })
+const first = await buy({ 'BOX-1': 5, 'BAG-1': 1 })
 const firstMade = await plannedFor(first, 5)
 const placed = await call('GET', `orders/${first}`)
 const comment = sql(`select mo_comment_from_sale_order from production_manuf_order where import_id like 'shop/${first}/%'`).flat().join()
-check('SC-424 outcome', 'five kits', firstMade.length === 1 && planned(firstMade) === 5 && comment.includes(first), { firstMade, comment })
+check('SC-424 outcome', 'five boxes', firstMade.length === 1 && planned(firstMade) === 5 && comment.includes(first), { firstMade, comment })
 check('SC-424 V2', 'a bag that is bought', firstMade.every((r) => r.product === 'EQPT-0004'), firstMade)
-check('SC-424 V3', 'enough in stock', await stock('KIT-1') > 5 && planned(firstMade) === 5, { stock: await stock('KIT-1') })
+check('SC-424 V3', 'enough in stock', await stock('BOX-1') > 5 && planned(firstMade) === 5, { stock: await stock('BOX-1') })
 check('SC-424 V4', 'not paid', placed.payment_state === 'balance_due' && planned(firstMade) === 5, { payment: placed.payment_state })
 
 // It changes
 
-await changeQuantity(first, 'KIT-1', 7)
+await changeQuantity(first, 'BOX-1', 7)
 const more = await plannedFor(first, 7)
 check('SC-425 outcome', 'seven instead of five', planned(more) === 7 && more.length === 2 && more[1]!.quantity === 2, more)
-await changeQuantity(first, 'KIT-1', 4)
+await changeQuantity(first, 'BOX-1', 4)
 const less = await plannedFor(first, 4)
 check('SC-425 outcome', 'four instead of seven', planned(less) === 4, less)
-staff(`o = Spree::Order.find_by(number: '${first}'); Spree::OrderCancellations.new(o).cancel_unit(o.inventory_units.joins(:variant).where(spree_variants: { sku: 'KIT-1' }).first)`)
+staff(`o = Spree::Order.find_by(number: '${first}'); Spree::OrderCancellations.new(o).cancel_unit(o.inventory_units.joins(:variant).where(spree_variants: { sku: 'BOX-1' }).first)`)
 await quiet()
 check('SC-425 V2', 'one piece of four', JSON.stringify(made(first)) === JSON.stringify(less), made(first))
 await cancel(first)
@@ -70,78 +69,78 @@ check('SC-425 V3', 'resumed', planned(back) === 4, back)
 
 const byHand = back.find((r) => r.state === 3)!
 await press(byHand.id, 'cancel')
-await changeQuantity(first, 'KIT-1', 6)
+await changeQuantity(first, 'BOX-1', 6)
 const decided = await plannedFor(first, 2)
 check('SC-425 V5', 'four were cancelled by hand, then six instead of four', planned(decided) === 2, decided)
 
 // Goods are finished
 
-let have = await stock('KIT-1')
+let have = await stock('BOX-1')
 await press(decided.at(-1)!.id, 'start')
 await press(decided.at(-1)!.id, 'finish')
-check('SC-428 outcome', 'two', await inShop(have + 2) === have + 2, { before: have, after: await stock('KIT-1') })
+check('SC-428 outcome', 'two', await inShop(have + 2) === have + 2, { before: have, after: await stock('BOX-1') })
 
-const ten = await buy({ 'KIT-1': 10 })
+const ten = await buy({ 'BOX-1': 10 })
 const [big] = await plannedFor(ten, 10)
-have = await stock('KIT-1')
+have = await stock('BOX-1')
 await press(big!.id, 'start')
 await press(big!.id, 'update-real-qty', { qtyToUpdate: 4 })
 await press(big!.id, 'part-finish')
 const part = await inShop(have + 4)
 await press(big!.id, 'finish')
-check('SC-428 V2', 'four of ten, then the rest', part === have + 4 && await inShop(have + 10) === have + 10, { before: have, part, after: await stock('KIT-1') })
+check('SC-428 V2', 'four of ten, then the rest', part === have + 4 && await inShop(have + 10) === have + 10, { before: have, part, after: await stock('BOX-1') })
 
 const [[line, version]] = sql(`select l.id, l.version from stock_stock_move_line l join stock_stock_move m on m.id = l.stock_move where m.manuf_order = ${big!.id} and l.product = ${product} order by l.id desc limit 1`) as [[string, string]]
-have = await stock('KIT-1')
+have = await stock('BOX-1')
 const changed = await screen.call('PUT', 'aos/manuf-order/update-product-qty', { stockMoveLineId: Number(line), version: Number(version), prodProductQty: 50 })
 await quiet()
-check('SC-428 V5', 'fifty instead of six, too late', changed.body.codeStatus === 200 && await stock('KIT-1') === have, { answer: changed.body.messageStatus, before: have, after: await stock('KIT-1') })
+check('SC-428 V5', 'fifty instead of six, too late', changed.body.codeStatus === 200 && await stock('BOX-1') === have, { answer: changed.body.messageStatus, before: have, after: await stock('BOX-1') })
 
-const single = await buy({ 'KIT-1': 1 })
+const single = await buy({ 'BOX-1': 1 })
 const [extra] = await plannedFor(single, 1)
 await press(extra!.id, 'start')
 await press(extra!.id, 'update-real-qty', { qtyToUpdate: 3 })
-have = await stock('KIT-1')
+have = await stock('BOX-1')
 await press(extra!.id, 'finish')
-check('SC-428 V3', 'three made of one ordered', await inShop(have + 3) === have + 3, { before: have, after: await stock('KIT-1') })
+check('SC-428 V3', 'three made of one ordered', await inShop(have + 3) === have + 3, { before: have, after: await stock('BOX-1') })
 
 const recipe = id(`select default_bill_of_material from base_product where code = 'EQPT-0004'`)
 const [[way, unit, company]] = sql(`select prod_process, unit, company from production_bill_of_material where id = ${recipe}`).map((r) => r.map(Number)) as [[number, number, number]]
 const own = (await screen.save(ORDER, { company: { id: company }, billOfMaterial: { id: recipe }, prodProcess: { id: way }, product: { id: product }, unit: { id: unit }, qty: 2, statusSelect: 1, typeSelect: 1, prioritySelect: 2 })).id
-have = await stock('KIT-1')
+have = await stock('BOX-1')
 for (const button of ['plan', 'start', 'finish']) await press(own, button)
 await quiet()
-check('SC-428 V1', 'entered by hand', await stock('KIT-1') === have, { before: have, after: await stock('KIT-1') })
+check('SC-428 V1', 'entered by hand', await stock('BOX-1') === have, { before: have, after: await stock('BOX-1') })
 
 // The factory has started when the order is cancelled
 
-const late = await buy({ 'KIT-1': 2 })
+const late = await buy({ 'BOX-1': 2 })
 const [started] = await plannedFor(late, 2)
 await press(started!.id, 'start')
 await cancel(late)
 await quiet()
 const goesOn = made(late)
-have = await stock('KIT-1')
+have = await stock('BOX-1')
 await press(started!.id, 'finish')
-check('SC-425 V4', 'started before the order was cancelled', goesOn[0]!.state === 4 && await inShop(have + 2) === have + 2, { goesOn, before: have, after: await stock('KIT-1') })
+check('SC-425 V4', 'started before the order was cancelled', goesOn[0]!.state === 4 && await inShop(have + 2) === have + 2, { goesOn, before: have, after: await stock('BOX-1') })
 
 // Goods are taken back
 
 await setStock(screen, product, 1)
 const refused = await press(started!.id, 'cancel', reason)
 await quiet()
-check('SC-430 V1', 'the factory has one of two', refused.includes('negative') && await stock('KIT-1') === have + 2, { refused, shop: await stock('KIT-1') })
+check('SC-430 V1', 'the factory has one of two', refused.includes('negative') && await stock('BOX-1') === have + 2, { refused, shop: await stock('BOX-1') })
 await setStock(screen, product, 100)
 await press(started!.id, 'cancel', reason)
-check('SC-430 outcome', 'two', await inShop(have) === have, { before: have + 2, after: await stock('KIT-1') })
+check('SC-430 outcome', 'two', await inShop(have) === have, { before: have + 2, after: await stock('BOX-1') })
 
 await setShopStock(1)
 await press(extra!.id, 'cancel', reason)
-const stuck = await until(aside, (list) => list.length > 0)
-check('SC-430 V2', 'one left of three', stuck.length === 1 && await stock('KIT-1') === 1, { stuck, shop: await stock('KIT-1') })
+const stuck = await until(() => aside('shop'), (list) => list.length > 0)
+check('SC-430 V2', 'one left of three', stuck.length === 1 && await stock('BOX-1') === 1, { stuck, shop: await stock('BOX-1') })
 staff(`Spree::StockItem.find(${item}).update!(backorderable: true)`)
-new DatabaseSync(`${folder}/shop.sqlite`).exec('pragma busy_timeout = 5000; update aside set again = 1')
-check('SC-430 V3', 'the shop may sell more than it has, tried again', await inShop(-2) === -2 && (await until(aside, (l) => l.length === 0)).length === 0, { shop: await stock('KIT-1'), aside: aside() })
+retry('shop')
+check('SC-430 V3', 'the shop may sell more than it has, tried again', await inShop(-2) === -2 && (await until(() => aside('shop'), (l) => l.length === 0)).length === 0, { shop: await stock('BOX-1'), aside: aside('shop') })
 await setShopStock(100)
 staff(`Spree::StockItem.find(${item}).update!(backorderable: false)`)
 
@@ -149,7 +148,7 @@ staff(`Spree::StockItem.find(${item}).update!(backorderable: false)`)
 
 await stop('shop')
 await stop('production')
-const meanwhile = await buy({ 'KIT-1': 3 })
+const meanwhile = await buy({ 'BOX-1': 3 })
 await quiet(3000)
 const nobody = made(meanwhile).length
 begin('shop')
@@ -158,7 +157,7 @@ const caught = await plannedFor(meanwhile, 3)
 check('SC-431 V1', 'ordered while both connectors were stopped', nobody === 0 && planned(caught) === 3, caught)
 
 factory.silent = true
-const waiting = await buy({ 'KIT-1': 2 })
+const waiting = await buy({ 'BOX-1': 2 })
 await quiet()
 const still = made(waiting).length
 factory.silent = false
@@ -166,41 +165,41 @@ const awake = await plannedFor(waiting, 2)
 check('SC-431 V2', 'Axelor was silent', still === 0 && planned(awake) === 2, awake)
 
 factory.lose = (from, body) => from.method === 'POST' && from.url!.endsWith(`/rest/${ORDER}`) && body.includes('importId')
-const once = await buy({ 'KIT-1': 2 })
+const once = await buy({ 'BOX-1': 2 })
 const onlyOne = await plannedFor(once, 2)
 await quiet()
 check('SC-431 V6', 'Axelor created it, and the answer got lost', factory.lost === 1 && made(once).length === 1 && planned(made(once)) === 2, { lost: factory.lost, made: made(once) })
 
 shop.lose = (from) => from.method === 'POST' && from.url!.includes('stock_movements')
-have = await stock('KIT-1')
+have = await stock('BOX-1')
 await press(onlyOne[0]!.id, 'start')
 await press(onlyOne[0]!.id, 'finish')
 await inShop(have + 2)
 await quiet()
-check('SC-431 V6', 'the shop booked it, and the answer got lost', shop.lost === 1 && await stock('KIT-1') === have + 2, { lost: shop.lost, before: have, after: await stock('KIT-1') })
+check('SC-431 V6', 'the shop booked it, and the answer got lost', shop.lost === 1 && await stock('BOX-1') === have + 2, { lost: shop.lost, before: have, after: await stock('BOX-1') })
 
 const RECIPE = 'com.axelor.apps.production.db.BillOfMaterial'
 const kit2 = id(`select default_bill_of_material from base_product where code = 'EQPT-0002'`)
 const release = async (statusSelect: number) => screen.save(RECIPE, { id: kit2, version: id(`select version from production_bill_of_material where id = ${kit2}`), statusSelect })
 await release(1)
-const both = await buy({ 'KIT-2': 1, 'KIT-1': 1 })
-const after = await buy({ 'KIT-1': 1 })
+const both = await buy({ 'SYR-5': 1, 'BOX-1': 1 })
+const after = await buy({ 'BOX-1': 1 })
 const next = await plannedFor(after, 1)
-const waits = await until(asideInProduction, (list) => list.some((a) => a.key === both))
+const waits = await until(() => aside('production'), (list) => list.some((a) => a.key === both))
 check('SC-431 V5', 'no released recipe', waits.some((a) => a.key === both && a.reason.includes('recipe')) && planned(next) === 1 && made(both).every((r) => r.product === 'EQPT-0004'), { waits, next, both: made(both) })
 await release(3)
-new DatabaseSync(`${folder}/production.sqlite`).exec('pragma busy_timeout = 5000; update aside set again = 1')
+retry('production')
 const worked = await plannedFor(both, 2)
-check('SC-431 V5', 'released, and tried again', planned(worked) === 2 && (await until(asideInProduction, (l) => l.length === 0)).length === 0, worked)
+check('SC-431 V5', 'released, and tried again', planned(worked) === 2 && (await until(() => aside('production'), (l) => l.length === 0)).length === 0, worked)
 
 const all = () => JSON.stringify(sql(`select id, status_select, qty from production_manuf_order where import_id like 'shop/%' order by id`))
-const [orders, pieces] = [all(), await stock('KIT-1')]
+const [orders, pieces] = [all(), await stock('BOX-1')]
 await stopAll()
 begin('shop', { CONNECT_GROUP: `${group}-shop-again` })
 begin('production', { CONNECT_GROUP: `${group}-production-again` })
 await quiet(15_000)
-check('SC-431 V3', 'every message a second time', all() === orders && await stock('KIT-1') === pieces, { orders: JSON.parse(orders).length, stock: await stock('KIT-1') })
-check('SC-431 outcome', 'after all of this', all() === orders && aside().length === 0 && asideInProduction().length === 0, { aside: [...aside(), ...asideInProduction()] })
+check('SC-431 V3', 'every message a second time', all() === orders && await stock('BOX-1') === pieces, { orders: JSON.parse(orders).length, stock: await stock('BOX-1') })
+check('SC-431 outcome', 'after all of this', all() === orders && aside('shop').length === 0 && aside('production').length === 0, { aside: [...aside('shop'), ...aside('production')] })
 
 await stopAll()
 factory.close()

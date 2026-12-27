@@ -3,7 +3,7 @@ import { tell, type Connector } from './connector.ts'
 import type { Memory } from './memory.ts'
 import { isGoods, topics, type Need } from './messages.ts'
 import type { Product } from './products.ts'
-import { NoAnswer, Refused, ask, short } from './trouble.ts'
+import { NoAnswer, Refused, StillFailing, ask, short } from './trouble.ts'
 
 export type ShopOrder = { number: string; updated: string }
 export type ShopStock = { item: number; place: number }
@@ -88,6 +88,7 @@ export class Solidus implements Shop {
       method: body ? 'POST' : 'GET', headers: { authorization: `Bearer ${this.#key}`, 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined,
     })
     if (answer.status === 422 || answer.status === 404) throw new Refused(`Solidus refused ${path.split('?')[0]}: ${short(answer.body)}`)
+    if (answer.status >= 500) throw new StillFailing(`Solidus failed at ${path.split('?')[0]}: ${answer.status}`)
     if (answer.status >= 300) throw new NoAnswer(`Solidus answers ${answer.status} to ${path.split('?')[0]}: ${short(answer.body)}`)
     return answer.body
   }

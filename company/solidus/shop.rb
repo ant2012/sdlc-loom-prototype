@@ -23,7 +23,7 @@ if ActiveRecord::Base.connection.tables.exclude?('spree_orders')
   staff = create(:admin_user, email: 'connector@example.com')
   staff.update_columns(spree_api_key: 'connector')
   # The first two are made by the company. The third is bought.
-  { 'KIT-1' => 'First aid kit', 'KIT-2' => 'Large first aid kit', 'BAG-1' => 'Bag' }.each do |sku, name|
+  { 'BOX-1' => 'Safety box', 'SYR-5' => 'Syringe 5 ml', 'BAG-1' => 'Bag' }.each do |sku, name|
     create(:product, name: name, price: 20, sku: sku).master.stock_items.first.update_columns(count_on_hand: 50)
   end
 end
