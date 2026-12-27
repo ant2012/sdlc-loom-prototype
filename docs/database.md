@@ -591,6 +591,7 @@ erDiagram
         int8 outdated_by_id FK "optional"
         text conflicts_with_scenario_id FK "optional"
         text observed
+        bool with_stand_in
         int8 event_id FK
     }
 ```

@@ -31,7 +31,7 @@
   --color-good: var(--good); --color-good-foreground: var(--good-foreground);
   --color-warn: var(--warn); --color-warn-foreground: var(--warn-foreground);
   --color-bad: var(--bad); --color-bad-foreground: var(--bad-foreground);
-  --color-mark-seen: var(--mark-seen); --color-mark-bad: var(--mark-bad); --color-mark-rest: var(--mark-rest); --color-mark-none: var(--mark-none);
+  --color-mark-seen: var(--mark-seen); --color-mark-stand-in: var(--mark-stand-in); --color-mark-bad: var(--mark-bad); --color-mark-rest: var(--mark-rest); --color-mark-none: var(--mark-none);
 }
 
 :root {
@@ -44,7 +44,7 @@
   --sidebar-accent: #fff; --sidebar-accent-foreground: #111827; --sidebar-border: #e5e7eb; --sidebar-ring: #d87943;
   --link: #a84e0e;
   --good: #e0eded; --good-foreground: #2f5c5c; --warn: #f6f0d2; --warn-foreground: #665500; --bad: #fce6d8; --bad-foreground: #a0460c;
-  --mark-seen: #4d7f7f; --mark-bad: #d87943; --mark-rest: #c9ced6; --mark-none: #e5e7eb;
+  --mark-seen: #4d7f7f; --mark-stand-in: #8f86b8; --mark-bad: #d87943; --mark-rest: #c9ced6; --mark-none: #e5e7eb;
 }
 
 .dark {
@@ -56,7 +56,7 @@
   --sidebar-accent: #222123; --sidebar-accent-foreground: #d6d6d6; --sidebar-border: #2a292b; --sidebar-ring: #e78a53;
   --link: #e78a53;
   --good: #1b2d2d; --good-foreground: #8fc1c1; --warn: #2b2813; --warn-foreground: #d9cd86; --bad: #3a2214; --bad-foreground: #f2a477;
-  --mark-seen: #5f8787; --mark-bad: #e78a53; --mark-rest: #48474a; --mark-none: #2a292b;
+  --mark-seen: #5f8787; --mark-stand-in: #8a80b5; --mark-bad: #e78a53; --mark-rest: #48474a; --mark-none: #2a292b;
 }
 
 @layer base {

@@ -882,8 +882,8 @@ export async function reviseStatements(tx: Tx, event: number, actor: Actor, inpu
     // Saying which products it is about does not make it less proven. In another situation, or if it now ends there, it has to be seen again.
     if (words && after!.situation === now.situation && to.ends_here === s.ends_here) {
       await tx.query(
-        `insert into evidence (proof_id, business_process_id, audience_id, module_version_id, matches, where_observed, observed_at, outdated_by_id, conflicts_with_scenario_id, observed, event_id)
-         select n.id, e.business_process_id, e.audience_id, e.module_version_id, e.matches, e.where_observed, e.observed_at, e.outdated_by_id, e.conflicts_with_scenario_id, e.observed, e.event_id
+        `insert into evidence (proof_id, business_process_id, audience_id, module_version_id, matches, where_observed, observed_at, outdated_by_id, conflicts_with_scenario_id, observed, with_stand_in, event_id)
+         select n.id, e.business_process_id, e.audience_id, e.module_version_id, e.matches, e.where_observed, e.observed_at, e.outdated_by_id, e.conflicts_with_scenario_id, e.observed, e.with_stand_in, e.event_id
          from evidence e join proof f on f.id = e.proof_id join proof n on n.outcome_id = $2 and n.what_proves_it = f.what_proves_it and n.how_obtained = f.how_obtained where f.outcome_id = $1 order by e.id`, [s.id, to.id],
       );
     }

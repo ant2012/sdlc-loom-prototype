@@ -72,7 +72,7 @@ test('a case can be about one product, and so can the whole scenario', async () 
   const process = (await agent('find_items', { kind: 'process' })).found[0].id;
   const flow = async () => (await world.person('PE-1')(`/items/${process}`)).flow;
   assert.equal((await flow()).products, undefined, 'nothing to choose while all are the same');
-  await agent('record_evidence', { scenario: refund, evidence: [{ statement: 'V2', reference: 'a_test.rb:1', result: 'matches', seen_on: '3.2.0', products: ['Shop tills'] }] });
+  await agent('record_evidence', { scenario: refund, evidence: [{ statement: 'V2', reference: 'a_test.rb:1', seen_with: 'real', result: 'matches', seen_on: '3.2.0', products: ['Shop tills'] }] });
   const found = async () => (await read()).statements[2].evidence.map((e: any) => [e.reference, e.by, e.at]);
   const before = await found();
   await agent('revise_statements', { proposal, scenario: refund, change: [{ statement: 'V2', only_for_products: ['Shop tills'] }] });
@@ -225,7 +225,7 @@ test('in another situation, or if it ends there now, an outcome has to be seen a
   const text = { title: 'A bell rings', situation: 'Somebody pulls the rope.', outcome: { then: 'The village hears it.', proofs: proofs('The sound of the bell'), sources: [{ reference: 'bell.rb:1' }] },
     variations: [{ when: 'The rope is wet', then: 'It rings softly.', position: 1, ends_here: false, proofs: proofs('A soft sound'), sources: [{ reference: 'bell.rb:2' }] }] };
   const bell = await inEffect(world, agent, draft(text));
-  await agent('record_evidence', { scenario: bell, evidence: ['outcome', 'V1'].map((statement) => ({ statement, reference: 'bell_test.rb:1', result: 'matches', seen_on: '3.2.0', products: ['Web shop'] })) });
+  await agent('record_evidence', { scenario: bell, evidence: ['outcome', 'V1'].map((statement) => ({ statement, reference: 'bell_test.rb:1', seen_with: 'real', result: 'matches', seen_on: '3.2.0', products: ['Web shop'] })) });
   const { proposal: fix } = await agent('start_proposal', { title: 'Say it exactly', kind: 'existing', why: 'It was not exact.' });
   const seen = async () => (await agent('read_proposal', { proposal: fix, scenario: bell })).scenarios[0].proposed.statements.map((s: any) => [s.evidence?.length ?? 0, s.sources?.length ?? 0]);
   await agent('revise_statements', { proposal: fix, scenario: bell, change: [{ statement: 'V1', position: 2 }] });

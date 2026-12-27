@@ -61,6 +61,12 @@ Every part of the concept is built. These points work in a simpler way, or in ad
 
 It also adds what is new, such as the drawbacks of a proposal and more kinds of cases. That needs no answers, and changes nothing that is there.
 
+Evidence from before Loom knew stand-ins has to be sorted once. Setup stops and says how many entries there are. The answers name those that were [seen with a stand-in](model.md#evidence), or none with an empty list:
+
+```json
+{ "stand_ins": [886, 887] }
+```
+
 The last larger move replaced steps by the points where variations leave the normal way:
 
 | Before | Now |

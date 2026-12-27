@@ -47,6 +47,7 @@ If the program cannot be used, for example because the system needs other servic
 - Use containers if the project has them. Ask before installing anything.
 - If a check disagrees with the scenario, look for a mistake in the check first. Then record what was seen. Do not bend the check until it agrees.
 - What the test environment decides, such as another database or a fake payment provider, may differ in production. Do not record that part as seen: say in `observed` what the test environment decided, or ask a question.
+- Run it on the real systems. Something made for the test that answers in place of a system or module of the company is a stand-in, such as a made-up shop or an answer written by hand. It shows what you think that system does, so it does not prove the statement. To see a rare failure, put the error in between two real systems. If only a stand-in is possible, record it as one: Loom lists what still has to be seen.
 - A check that prints is a run. It becomes a test once it says what must come out and fails otherwise. Do that for those worth repeating with every version.
 - Keep the checks in the repository, so the evidence has something to link to. Ask the user where.
 
@@ -54,7 +55,7 @@ If the program cannot be used, for example because the system needs other servic
 
 If running shows that a scenario is wrong or incomplete, correct it first with `revise_statements`: on its open proposal, or on a new one. Then record the evidence for the corrected version, because evidence belongs to one version.
 
-First `record_module_version`, if Loom does not know the version you ran. Then `record_evidence`, with the statement, which of its proofs it is, the reference, the version, and what was seen. If the scenario has several processes, products, or modules, name those you ran it in: the others are still to be proved. Record what differs as well, and say in `observed` what happened instead. If the software does something it probably should not, use `mark_as_wrong`. For a version that is only proposed, name the proposal.
+First `record_module_version`, if Loom does not know the version you ran. Then `record_evidence`, with the statement, which of its proofs it is, the reference, the version, what was seen, and in `seen_with` whether it was `real` or a `stand_in`. With a stand-in, say in `observed` what stood in for what. If the scenario has several processes, products, or modules, name those you ran it in: the others are still to be proved. Record what differs as well, and say in `observed` what happened instead. If the software does something it probably should not, use `mark_as_wrong`. For a version that is only proposed, name the proposal.
 
 If the software differs because it does what another scenario says, the two cannot both be true. Name the other one in `conflicts_with`.
 

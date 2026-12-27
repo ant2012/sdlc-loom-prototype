@@ -40,7 +40,7 @@ const agreed = async (proposal: string) => {
   assert.equal(await approveAll(world, proposal), 'agreed', (await stops(proposal)).join());
 };
 const prove = (id: string, proposal: string | undefined, seen_on: string, result = 'matches') => agent('record_evidence', {
-  scenario: id, ...(proposal && { proposal }), evidence: ['outcome', 'V1'].map((statement) => ({ statement, reference: 'refund_spec', result, observed: result === 'differs' ? 'Something else happened' : undefined, seen_on, ...everywhere })),
+  scenario: id, ...(proposal && { proposal }), evidence: ['outcome', 'V1'].map((statement) => ({ statement, reference: 'refund_spec', seen_with: 'real', result, observed: result === 'differs' ? 'Something else happened' : undefined, seen_on, ...everywhere })),
 });
 const switched = (proposal: string, on: boolean, audience?: string, more = {}) => agent('record_switch', { proposal, on, ...(audience && { audience }), ...more });
 
@@ -175,7 +175,7 @@ test('manual steps: the team adopts them, and evidence can come later', async ()
   await as('Wanda')(`/proposals/${proposal}/adopt`, { team: 'Warehouse' });
   assert.equal((await read(proposal)).delivery[0].teams[0].adopted, true);
   await switched(proposal, true);
-  await agent('record_evidence', { scenario: parcels, evidence: ['outcome', 'V1'].map((statement) => ({ statement, module: 'Stock', reference: 'scan log', result: 'matches', seen_on: 's1', ...everywhere })) });
+  await agent('record_evidence', { scenario: parcels, evidence: ['outcome', 'V1'].map((statement) => ({ statement, module: 'Stock', reference: 'scan log', seen_with: 'real', result: 'matches', seen_on: 's1', ...everywhere })) });
   assert.equal((await scenario(parcels)).evidence_level, 'full');
   // Two months later, the traces are due again.
   await world.pool.query("alter table evidence disable trigger history; update evidence set observed_at = observed_at - interval '60 days'; alter table evidence enable trigger history");
@@ -198,7 +198,7 @@ test('"not affected" stays marked until evidence shows it, and otherwise becomes
   assert.ok(point.text.includes(near) && point.people.length > 0 && !more.length, 'one point for each change');
 
   await agent('record_module_version', { module: 'Payments', version: 'r6', implements: [refund], released: true });
-  const see = (result: string, more = {}) => agent('record_evidence', { scenario: near, evidence: ['outcome', 'V1'].map((statement) => ({ statement, reference: 'spec', result, observed: result === 'differs' ? 'Something else happened' : undefined, seen_on: 'r6', ...everywhere, ...more })) });
+  const see = (result: string, more = {}) => agent('record_evidence', { scenario: near, evidence: ['outcome', 'V1'].map((statement) => ({ statement, reference: 'spec', seen_with: 'real', result, observed: result === 'differs' ? 'Something else happened' : undefined, seen_on: 'r6', ...everywhere, ...more })) });
   await assert.rejects(see('matches', { conflicts_with: refund }), refused(/Only what differs/));
   await see('differs', { conflicts_with: refund });
   const { conflicts } = await scenario(near);

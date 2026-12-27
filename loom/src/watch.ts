@@ -4,7 +4,7 @@ import { rolloutPoints, unprovenAnswers, type Point } from './delivery.ts';
 import { Graph, PAGE, unique, type Page } from './graph.ts';
 import { readNeeds } from './needs.ts';
 import { day } from './proposals.ts';
-import { activeConflicts, contents, currentContents, inEffect, judge, peopleBehind, type Content } from './scenarios.ts';
+import { activeConflicts, contents, counting, currentContents, inEffect, judge, peopleBehind, type Content } from './scenarios.ts';
 import { ticketPoints } from './work.ts';
 
 export type Shown = { kind: string; about?: { id: string; name: string }; text: string; people: { id: string; name: string }[]; ticket?: string };
@@ -27,6 +27,19 @@ async function evidencePoints(tx: Tx, graph: Graph): Promise<Point[]> {
       ...(j.level === 'outdated' ? [add('renew_evidence', 'Its evidence has to be renewed: the software changed, or it is due to be checked again.')] : []),
       ...(j.overdue.length ? [add('evidence_overdue', `Evidence was promised and has not arrived: ${j.overdue.map((s) => `${s.key} by ${day(s.by)}`).join(', ')}.`)] : []),
     ];
+  });
+}
+
+/** Statements that no real system has shown yet, although it looks as if somebody had seen them. */
+async function standInPoints(tx: Tx, graph: Graph): Promise<Point[]> {
+  const list = await contents(
+    tx, `select * from version_now n where state = any($1) and exists (
+           select from version_outcome o join proof f on f.outcome_id = o.outcome_id join evidence e on e.proof_id = f.id where o.scenario_version_id = n.id and e.with_stand_in) order by id`, [counting],
+  );
+  const judged = await judge(tx, list);
+  return list.flatMap((c: Content) => {
+    const { stand_in } = judged.get(c.id)!;
+    return stand_in.length ? [{ kind: 'only_stand_in', about: c.scenario_id, text: `Seen only with a stand-in, and not on the real systems: ${stand_in.map((s) => s.key).join(', ')}.`, people: peopleBehind(graph, c) }] : [];
   });
 }
 
@@ -76,7 +89,7 @@ async function otherPoints(tx: Tx, graph: Graph): Promise<Point[]> {
 
 export async function allPoints(tx: Tx, graph: Graph): Promise<(Point & { ticket?: string })[]> {
   return [
-    ...await evidencePoints(tx, graph), ...await rolloutPoints(tx, graph), ...await otherPoints(tx, graph), ...await ticketPoints(tx, graph), ...await manualGaps(tx, graph),
+    ...await evidencePoints(tx, graph), ...await standInPoints(tx, graph), ...await rolloutPoints(tx, graph), ...await otherPoints(tx, graph), ...await ticketPoints(tx, graph), ...await manualGaps(tx, graph),
     ...graph.gaps().map((g) => ({ kind: 'nobody_responsible', about: g.item.id, text: `${g.missing}.`, people: graph.whoCanName(g.item.id) })),
   ];
 }

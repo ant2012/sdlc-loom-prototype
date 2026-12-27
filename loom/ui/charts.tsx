@@ -18,6 +18,7 @@ const share = (n: number, of: number) => `${n && Math.round((n / of) * 100) < 1 
 
 const known = {
   seen: { label: 'seen running', color: 'var(--mark-seen)' }, read: { label: 'only read from source', color: 'var(--mark-rest)' },
+  stand_in: { label: 'seen only with a stand-in', color: 'var(--mark-stand-in)' },
   differs: { label: 'evidence against it', color: 'var(--mark-bad)' }, nothing: { label: 'no evidence', color: 'var(--mark-none)' },
 } satisfies ChartConfig;
 

@@ -599,9 +599,11 @@ create table evidence (
   outdated_by_id             bigint references module_version,
   conflicts_with_scenario_id text references scenario,
   observed                   text not null default '',   -- what happened
+  with_stand_in              boolean not null default false,   -- something made for the test answered in place of a system or module
   event_id                   bigint not null default this_event() references event,
   check (conflicts_with_scenario_id is null or not matches),
-  check (matches or observed <> '')
+  check (matches or observed <> ''),
+  check (not with_stand_in or observed <> '')
 );
 create index on evidence (proof_id);
 

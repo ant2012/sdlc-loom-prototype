@@ -46,7 +46,7 @@ export function Overview() {
           <Stat n={s.open_questions} icon={CircleQuestionMark} label="Open questions" to="#/company/questions" note={`${many(s.conversations.all, 'conversation')} about open proposals`} />
           <Stat n={s.not_covered} icon={SearchX} label="Known gaps" to="#/company/known-gaps" note="found, but not described" />
         </div>
-        {s.statements > 0 && <Panel title={`How the ${s.statements.toLocaleString()} statements are known`} lead="“Seen running” means at least once. Reading the source shows what it says, not what happens."><Known s={s} /></Panel>}
+        {s.statements > 0 && <Panel title={`How the ${s.statements.toLocaleString()} statements are known`} lead="“Seen running” means at least once, on the real system. Reading the source shows what it says, not what happens."><Known s={s} /></Panel>}
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {needs?.total > 0 && <Panel title="What became of the needs" lead="What people asked for" to="#/needs" all="All needs"><Bars list={most(needs.states).map(([k, n]) => ({ key: k, icon: stateIcons[k], label: words(k), n }))} /></Panel>}
           {points?.total > 0 && <Panel title="What Loom points out" lead="Where things do not fit together" to="#/points" all="See all"><Bars n={5} list={most(points.kinds).map(([k, n]) => ({ key: k, icon: pointIcon(k), label: kinds[k] ?? words(k), n, to: `#/points/${k}` }))} /></Panel>}
