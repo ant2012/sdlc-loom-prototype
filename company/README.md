@@ -59,6 +59,7 @@ What the connection showed about Loom:
 - **Questions come up before anything is built.** Loom asks about every case that leaves the normal way. So it was settled in the proposal what happens when an order is resumed, when the planner cancelled the production order before, or when a system refuses.
 - **Building still finds cases that nobody thought of.** There were two: a planner who puts several production orders together, and a system that fails again and again at one message. They became a second proposal.
 - **Building also shows what was agreed wrongly.** "Make urgent requests of clinics first" (PP-480) says that urgent production orders get the highest priority, and that the planner sees them at the top of the list. Everyone approved it, and nobody had looked at the list. The priority works, but Axelor sorts by number and only shows these orders in red. This was not settled in the code: a second proposal, PP-497, asked whether red is enough. It is, so the words were corrected.
+- **Agreed words can leave too much open.** "Order cool bags before they run out" (PP-483) was approved without saying how many to order, or how anyone knows that bags have arrived. The shop knows nothing of orders to a supplier. The program was built with one answer to each, and PP-499 puts them up for a decision.
 - **One fault in Loom was found.** After an agent cleared the last problem of a proposal that everyone had approved, nobody could finish it. The page now offers to [approve once more](../docs/rules.md).
 
 ## Why these systems
@@ -100,6 +101,7 @@ All of them run in Docker, with their demo data or a few invented products, and 
 | OpenLMIS | `openlmis/start.sh` | http://127.0.0.1:8088 | `openlmis/start.sh stop` |
 | Axelor | `docker compose -f axelor/docker-compose.yml up -d` | http://127.0.0.1:8089 | `docker compose -f axelor/docker-compose.yml down -v` |
 | Solidus | `docker compose -f solidus/docker-compose.yml up -d --build --wait` | http://127.0.0.1:8090 | `docker compose -f solidus/docker-compose.yml down -v` |
+| Mail server, keeps every message | `docker compose -f mail/docker-compose.yml up -d --wait` | http://127.0.0.1:8025 | `docker compose -f mail/docker-compose.yml down -v` |
 | Kafka | `docker compose -f connect/docker-compose.yml up -d --wait` | 127.0.0.1:9092 | `docker compose -f connect/docker-compose.yml down -v` |
 
 - Axelor takes 3 GB for itself. Next to OpenLMIS, start it with `AXELOR_MEMORY=1400m`. The first start needs the most, because it adds the demo data. If Axelor stops afterwards, start it again: the data is there already.
@@ -115,6 +117,7 @@ The programs need Node 24.6 or later. Run `npm ci` first.
 | `node axelor/checks.ts` | Marks in making products | Axelor |
 | `node connect/checks-shop.ts` | Connection of the online shop | Solidus, Axelor, Kafka |
 | `node connect/checks-clinics.ts` | Connection of the clinics | OpenLMIS, Axelor, Kafka |
+| `node connect/checks-stock.ts` | Message that cool bags are running low | Solidus, mail server |
 | `npm test` | The connectors alone | Nothing |
 
 Each prints what it saw, and fails if a case is not as described. Only `npm test` runs in CI, because the systems are too large for it.
@@ -129,7 +132,7 @@ What Loom holds is only in its database, not in this repository.
 
 ## Examples
 
-So that every page of Loom has something to show, some of what it holds is made up, like the company. **Of this, only PP-480 and its correction PP-497 were built and tried:**
+So that every page of Loom has something to show, some of what it holds is made up, like the company. **Of this, only PP-480 and PP-483 were built and tried**, with their corrections PP-497 and PP-499:
 
 | To see | Look at |
 | --- | --- |
@@ -140,7 +143,7 @@ So that every page of Loom has something to show, some of what it holds is made 
 | Scenarios that another product joins | PP-493 "Supply clinics with cool bags too" |
 | An agreed change that only some people have | PP-480 "Make urgent requests of clinics first", for the pilot clinics. The change is real, but nobody runs it: that the pilot clinics have it is made up |
 | A proposal that corrects an agreed one | PP-497 "Show urgent requests in red instead of at the top" |
-| An agreed change that nobody has built yet | PP-483 "Order cool bags before they run out" |
+| An agreed change that was built and left too much open | PP-483 "Order cool bags before they run out". PP-499 says what was missing, and asks how many to order |
 | A draft and a withdrawn proposal | PP-496 and PP-495 |
 | Tickets that fit, that say something else, and that have no scenario | Pointed out |
 | Someone who approves for someone else | Ines Okoye let Nora Feld and Lena Vogt do so |

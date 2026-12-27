@@ -2,6 +2,8 @@
 
 What customers order in the [online shop](../README.md), or clinics request, is planned in production. What production finishes appears in the stock of the shop or the depot. The systems do not know of each other.
 
+A second, small program tells the warehouse when [cool bags are running low](#cool-bags-are-running-low).
+
 It does what was agreed in Loom, in proposals PP-423, PP-432, PP-480, and PP-497.
 
 ```mermaid
@@ -58,6 +60,28 @@ npm run connect -- production retry R123456789  # Only this one
 ```
 
 Addresses and accounts are set by variables, and fit the demo data if left out. They are at the start of [main.ts](src/main.ts).
+
+## Cool bags are running low
+
+The company buys them, so production does not help. The program `stock` stands beside the shop and sends the warehouse an email, as agreed in PP-483. It only reads the shop, and needs no Kafka:
+
+```sh
+docker compose -f mail/docker-compose.yml up -d --wait
+npm run connect -- stock
+```
+
+Read the messages on http://127.0.0.1:8025. For another mail server, set `MAIL_URL`, `MAIL_FROM`, and `MAIL_TO`. [bought.json](bought.json) names what is watched, and how many days the supplier needs.
+
+PP-483 left open how some things are known. The program does this, and PP-499 proposes it:
+
+| Question | Answer |
+| --- | --- |
+| How many are usually sold in ten days? | A third of what was sold in the last 30 days, rounded up. Cancelled orders do not count |
+| How many to order? | Enough until they arrive, and for a month after that |
+| How is it known that bags were ordered? | The message was sent. Then no other one follows |
+| How is it known that they arrived? | One entry in the stock adds at least half the number to order. A smaller one can be a cancelled order. If a delivery comes in small parts, enter it as one, or no further message comes |
+
+After bags were sold out for long, the last 30 days show few sales, and the number to order is too low.
 
 ## How it is built
 

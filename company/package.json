@@ -12,10 +12,12 @@
     "test": "node --test 'connect/test/*.test.ts'"
   },
   "dependencies": {
-    "@platformatic/kafka": "^2.24.0"
+    "@platformatic/kafka": "^2.24.0",
+    "nodemailer": "^11.4.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/nodemailer": "^8.0.2",
     "typescript": "^7.1.2"
   }
 }
