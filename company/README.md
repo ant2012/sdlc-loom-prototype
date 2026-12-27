@@ -125,3 +125,24 @@ The systems do not sell these products. Something from their demo data stands in
 The online shop was first described in full, for a prototype without this company. What the company does not use was taken out of the scenarios. The [reports](https://github.com/ant2012/sdlc-loom-prototype/blob/2e026184b770cf0a6d671085626d833a6d931091/docs/ingestion.md) are in the history.
 
 What Loom holds is only in its database, not in this repository.
+
+## Examples
+
+So that every page of Loom has something to show, some of what it holds is made up, like the company. **None of this was built or tried:**
+
+| To see | Look at |
+| --- | --- |
+| User needs: open, answered, declined, alike, and contradicting | Needs. "Keep the shelf full" contradicts "Do not make what is lying on the shelf" |
+| A proposal with an objection, questions, answers, and opinions | PP-486 "Use up the stock before making more" |
+| A proposal that forgot what it affects | PP-494 "A cancelled order stays cancelled" |
+| A contract that changes | PP-490 "Tell the batch number with finished goods" |
+| Scenarios that another product joins | PP-493 "Supply clinics with cool bags too" |
+| An agreed change that only some people have | PP-480 "Make urgent requests of clinics first", for the pilot clinics. Version "2 (example)" of two connectors is made up |
+| An agreed change that nobody has built yet | PP-483 "Order cool bags before they run out" |
+| A draft and a withdrawn proposal | PP-496 and PP-495 |
+| Tickets that fit, that say something else, and that have no scenario | Pointed out |
+| Someone who approves for someone else | Ines Okoye let Nora Feld and Lena Vogt do so |
+
+To see what waits for someone, choose who you are at the bottom left. Nora Feld has the most to do.
+
+The numbers above are from before these examples.
