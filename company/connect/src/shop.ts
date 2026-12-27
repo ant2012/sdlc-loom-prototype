@@ -116,6 +116,26 @@ export class Solidus implements Shop {
     return { item: item.id, place: item.stock_location_id }
   }
 
+  async stockLeft(code: string) {
+    const { variants } = await this.#call(`variants?${new URLSearchParams({ 'q[sku_eq]': code })}`)
+    if (!variants[0]) throw new Refused(`The shop has no product ${code}.`)
+    return variants[0].total_on_hand as number
+  }
+
+  async #entries(code: string, more: Record<string, string>) {
+    const { place } = await this.stockOf(code)
+    return (await this.#call(`stock_locations/${place}/stock_movements?${new URLSearchParams({ 'q[variant_sku_eq]': code, 'q[s]': 'id desc', per_page: '1', ...more })}`)).stock_movements
+  }
+
+  async newestEntry(code: string): Promise<number> {
+    return (await this.#entries(code, {}))[0]?.id ?? 0
+  }
+
+  async added(code: string, after: number, atLeast: number) {
+    // The shop cannot be asked for entries after another one, so it gives the newest large one.
+    return ((await this.#entries(code, { 'q[quantity_gteq]': String(Math.ceil(atLeast)) }))[0]?.id ?? 0) > after
+  }
+
   async countEntries({ place }: ShopStock, code: string, quantity: number) {
     return (await this.#call(`stock_locations/${place}/stock_movements?${new URLSearchParams({ 'q[variant_sku_eq]': code, 'q[quantity_eq]': String(quantity), per_page: '1' })}`)).total_count
   }

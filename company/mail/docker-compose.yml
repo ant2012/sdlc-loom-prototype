@@ -1,0 +1,7 @@
+# A mail server for trying things out. It keeps every message and sends none on. Read them on http://127.0.0.1:8025
+name: loom-mail
+services:
+  mail:
+    image: axllent/mailpit:v1.35.1
+    ports: ["127.0.0.1:1025:1025", "127.0.0.1:8025:8025"]
+    healthcheck: { test: [CMD, /mailpit, readyz], interval: 2s, retries: 20 }

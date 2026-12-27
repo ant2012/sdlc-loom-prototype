@@ -1,7 +1,8 @@
-// Runs one connector:   npm run connect -- shop | clinics | production
+// Runs one connector:   npm run connect -- shop | clinics | production | stock
 // What was set aside:   npm run connect -- shop aside
 // Try it again:         npm run connect -- shop retry [key]
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
+import { createTransport } from 'nodemailer'
 import { OpenLmis, clinicConnector } from './clinics.ts'
 import { log, run, type Connector } from './connector.ts'
 import { makeTopics, open } from './kafka.ts'
@@ -9,6 +10,8 @@ import { Memory } from './memory.ts'
 import { Axelor, productionConnector } from './production.ts'
 import { readProducts } from './products.ts'
 import { Solidus, shopConnector } from './shop.ts'
+import { stockWatch, type Send } from './stock.ts'
+import { NoAnswer } from './trouble.ts'
 
 const env = (name: string, otherwise?: string): string => {
   const value = process.env[name] ?? otherwise
@@ -24,14 +27,31 @@ const since = () => {
 }
 const products = () => readProducts(env('CONNECT_PRODUCTS', `${import.meta.dirname}/../products.json`))
 
+/** By default, to the mail server for trying things out. It keeps every message, and sends none on. */
+const mail = (): Send => {
+  const server = createTransport(env('MAIL_URL', 'smtp://127.0.0.1:1025'))
+  const [from, to] = [env('MAIL_FROM', 'shop@example.com'), env('MAIL_TO', 'warehouse@example.com')]
+  return async (subject, text) => {
+    try {
+      await server.sendMail({ from, to, subject, text })
+    } catch (error) {
+      throw new NoAnswer(`The mail server did not take the message: ${(error as Error).message}`)
+    }
+  }
+}
+async function* nothing() {}
+
+const shop = () => new Solidus(env('SHOP_URL', 'http://127.0.0.1:8090'), env('SHOP_KEY', 'connector'))
+
 // The accounts are those of the demo data.
 const connectors: Record<string, (memory: Memory) => Connector> = {
-  shop: (memory) => shopConnector(new Solidus(env('SHOP_URL', 'http://127.0.0.1:8090'), env('SHOP_KEY', 'connector')), memory, products(), since()),
+  shop: (memory) => shopConnector(shop(), memory, products(), since()),
   production: (memory) => productionConnector(new Axelor(env('AXELOR_URL', 'http://127.0.0.1:8089'), env('AXELOR_USER', 'admin'), env('AXELOR_PASSWORD', 'admin'), env('AXELOR_CANCEL_REASON', 'Sale order modified')), memory),
   clinics: (memory) => clinicConnector(new OpenLmis(env('OPENLMIS_URL', 'http://127.0.0.1:8088'), {
     user: env('OPENLMIS_USER', 'divo1'), password: env('OPENLMIS_PASSWORD', 'password'), depot: env('OPENLMIS_DEPOT', 'D001'),
     added: env('OPENLMIS_REASON_ADDED', 'Finished goods'), removed: env('OPENLMIS_REASON_REMOVED', 'Finished goods taken back'),
   }), memory, products(), since()),
+  stock: (memory) => stockWatch(shop(), memory, JSON.parse(readFileSync(env('CONNECT_BOUGHT', `${import.meta.dirname}/../bought.json`), 'utf8')), mail()),
 }
 
 const [name = '', command, key] = process.argv.slice(2)
@@ -53,8 +73,9 @@ if (command === 'aside') {
 } else {
   const connector = make(memory)
   const stop = new AbortController()
-  await makeTopics()
-  const kafka = await open(env('CONNECT_GROUP', `connect-${name}`), connector.listens)
+  // One that listens to nobody works without Kafka.
+  if (connector.listens.length) await makeTopics()
+  const kafka = connector.listens.length ? await open(env('CONNECT_GROUP', `connect-${name}`), connector.listens) : { publish: async () => {}, incoming: nothing, close: async () => {} }
   let closing: Promise<void> | undefined
   const end = () => {
     stop.abort()
