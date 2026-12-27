@@ -149,3 +149,22 @@ export function finish() {
 export function files(...command: string[]): string {
   return execFileSync('docker', ['exec', '-i', container('ftp'), 'sh', '-c', command.join('; ')], { encoding: 'utf8' })
 }
+
+/** Gives an account other roles. OpenLMIS works out the rights after its answer, and refuses a second change until then. The same change works a moment later. */
+export async function changeRoles(admin: User, name: string, change: (roles: any[]) => any[]) {
+  const path = `users/${sql(`select id from referencedata.users where username = '${name}'`)[0]![0]}`
+  for (let left = 5; ; left--) {
+    const user = await admin.must('GET', path)
+    const answer = await admin.call('PUT', 'users', { ...user, roleAssignments: change(user.roleAssignments) })
+    if (answer.status < 300) return
+    if (answer.status < 500 || left === 0) throw new Error(`the roles of ${name} did not change: ${answer.status} ${JSON.stringify(answer.body)?.slice(0, 300)}`)
+    await pause(2000)
+  }
+}
+
+/** Lets an account enter batches, or no longer. An administrator does it once, with a role that has only this right. */
+export async function mayEnterBatches(admin: User, name: string, may: boolean) {
+  const role = (await admin.must('GET', 'roles')).find((r: any) => r.name === 'Enter batches')
+    ?? await admin.must('POST', 'roles', { name: 'Enter batches', rights: await admin.must('GET', 'rights/search?name=LOTS_MANAGE') })
+  await changeRoles(admin, name, (roles) => [...roles.filter((r) => r.roleId !== role.id), ...(may ? [{ roleId: role.id }] : [])])
+}

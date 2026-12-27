@@ -72,16 +72,16 @@ class FakeFactory implements Factory {
 
 class FakeClinics implements Clinics {
   requests = new Map<string, Request>()
-  entries: { document: string; packs: number }[] = []
+  entries: { document: string; packs: number; batch?: string }[] = []
   next?: 'refuse' | 'lose'
   async* approvedSince(moment: Date) { for (const [id, r] of this.requests) if (Date.parse(r.changed) >= moment.getTime()) yield { id, changed: r.changed } }
   async request(id: string) { return this.requests.get(id)! }
   async booked(_: string, __: string, document: string) { return this.entries.filter((e) => e.document === document).reduce((sum, e) => sum + e.packs, 0) }
-  async book(_: string, __: string, document: string, packs: number) {
+  async book(_: string, __: string, document: string, packs: number, batch: string | undefined) {
     const next = this.next
     this.next = undefined
     if (next === 'refuse') throw new Refused('this program does not supply it')
-    this.entries.push({ document, packs })
+    this.entries.push({ document, packs, ...(batch && { batch }) })
     if (next) throw new NoAnswer('gone')
   }
 }
@@ -317,4 +317,20 @@ test('goods are booked in the depot once, and refused ones are set aside', async
   clinics.next = 'refuse'   // SC-429 V1
   await pass(connector, memory, topics.goods, message(2, 3, '8'))
   assert.deepEqual(memory.asides().map((a) => a.key), ['8'])
+})
+
+test('goods are booked by batch, and those without a number as before', async () => {
+  const factory = new FakeFactory(), clinics = new FakeClinics(), memory = new Memory(), { sent, publish } = outbox()
+  clinics.requests.set('a', request(1))
+  const made = (id: string, quantity: number, batch: string | undefined, when: number) => ({ id, mark: 'clinics/a/P-BOX/1', product: 'P-BOX', quantity, order: 'MO1', batch, changed: at(when) })
+  factory.finished = [made('1', 3, 'B1', 1), made('2', 2, 'B2', 1), made('3', 4, undefined, 1)]
+  await productionConnector(factory, new Memory()).look(publish)
+  assert.deepEqual(sent.map((s: any) => s.message.batch), ['B1', 'B2', undefined])
+  assert.ok(!('batch' in sent[2]!.message))
+  const connector = clinicConnector(clinics, memory, products, day(1))
+  for (const { key, message } of sent) await pass(connector, memory, topics.goods, { ...message, id: key })
+  await pass(connector, memory, topics.goods, { ...sent[0]!.message, quantity: 0, at: at(2) })
+  assert.deepEqual(clinics.entries, [{ document: 'MO1/1', packs: 3, batch: 'B1' }, { document: 'MO1/2', packs: 2, batch: 'B2' }, { document: 'MO1/3', packs: 4 }, { document: 'MO1/1', packs: -3, batch: 'B1' }])
+  await pass(connector, memory, topics.goods, { ...sent[0]!.message, batch: '', at: at(3) })
+  assert.equal(memory.asides().length, 1, 'an empty number is a mistake')
 })

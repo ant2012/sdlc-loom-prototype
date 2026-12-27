@@ -42,7 +42,7 @@ const reason = { cancelReason: { id: Number(inAxelor('select min(id) from base_c
 for (const [part] of inAxelor(`select l.product from production_bill_of_material_line l join base_product p on p.default_bill_of_material = l.bill_of_material_parent where p.code in ('EQPT-0004', 'EQPT-0002')`)) await setStock(screen, Number(part), 1000)
 
 const clinics = await gateway(OPENLMIS)
-inAxelor(`update production_manuf_order set import_id = 'earlier/' || import_id where import_id like 'clinics/%'`)
+inAxelor(`update production_manuf_order set import_id = 'earlier-${Date.now()}/' || import_id where import_id like 'clinics/%'`)
 const group = `checks-${Date.now()}`
 const products = `${folder}/products.json`
 writeFileSync(products, JSON.stringify(PRODUCTS))

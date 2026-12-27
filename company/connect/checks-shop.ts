@@ -27,7 +27,7 @@ const shop = await gateway(SHOP)
 writeFileSync(`${folder}/products.json`, JSON.stringify(PRODUCTS))
 const since = fresh()
 const { topics } = await import('./src/messages.ts')
-sql(`update production_manuf_order set import_id = 'earlier/' || import_id where import_id like 'shop/%'`)
+sql(`update production_manuf_order set import_id = 'earlier-${Date.now()}/' || import_id where import_id like 'shop/%'`)
 const group = `checks-${Date.now()}`
 const settings = (name: string, more = {}) => ({
   SHOP_URL: shop.url, AXELOR_URL: factory.url, ...since, CONNECT_PRODUCTS: `${folder}/products.json`, CONNECT_GROUP: `${group}-${name}`, ...more,

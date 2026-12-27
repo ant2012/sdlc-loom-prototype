@@ -22,9 +22,10 @@ export interface Clinics {
   /** Requests with their last approval, changed since a moment. */
   approvedSince(moment: Date): AsyncIterable<{ id: string; changed: string }>
   request(id: string): Promise<Request>
-  /** Packs that entries with this document number added to the stock of the depot, less those they took out. */
+  /** Packs that entries with this document number added to the stock of the depot, less those they took out, all batches together. */
   booked(program: string, code: string, document: string): Promise<number>
-  book(program: string, code: string, document: string, packs: number): Promise<void>
+  /** Under the number of a batch, if there is one. */
+  book(program: string, code: string, document: string, packs: number, batch: string | undefined): Promise<void>
 }
 
 export function clinicConnector(clinics: Clinics, memory: Memory, products: Product[], since: Date): Connector {
@@ -68,7 +69,7 @@ export function clinicConnector(clinics: Clinics, memory: Memory, products: Prod
       // The stock record says what was booked for these goods, so nothing is booked twice.
       const document = `${message.made_in}/${message.id}`
       const difference = message.quantity - await clinics.booked(program, code, document)
-      if (difference !== 0) await clinics.book(program, code, document, difference)
+      if (difference !== 0) await clinics.book(program, code, document, difference, message.batch)
       memory.set('handled', message.id, message.at)
     },
   }
@@ -101,7 +102,7 @@ export const orderedAndSent = (ordered: any[], sent: any[], fulfills: Record<str
   return { code: orderable.productCode, name: orderable.fullProductName, ordered: orderedQuantity, sent: sent.filter((l) => same.includes(l.orderable.id)).reduce((sum, l) => sum + l.quantityShipped, 0) }
 })
 
-type Item = { id: string; netContent: number }
+type Item = { id: string; netContent: number; identifiers?: { tradeItem?: string } }
 
 export class OpenLmis implements Clinics, Supply {
   readonly #base: string
@@ -200,6 +201,18 @@ export class OpenLmis implements Clinics, Supply {
     return item
   }
 
+  /** OpenLMIS keeps a list of batches for each brand, and one has to be on it before anything is booked under its number. */
+  async #batch(item: Item, code: string, number: string, enter: boolean): Promise<string> {
+    const tradeItemId = item.identifiers?.tradeItem
+    if (!tradeItemId) throw new Refused(`OpenLMIS keeps no batches of ${code}, because it is not a brand.`)
+    // It also gives numbers that only contain this one.
+    const { content } = await this.#call(`lots?${new URLSearchParams({ lotCode: number, tradeItemId })}`)
+    const known = content.find((l: any) => l.lotCode === number)
+    if (known) return known.id
+    if (!enter) throw new Refused(`OpenLMIS has no batch ${number} of ${code}.`)
+    return (await this.#call('lots', { lotCode: number, tradeItemId, active: true })).id
+  }
+
   async booked(program: string, code: string, document: string) {
     const [{ id: facility }, item] = [await this.#place(), await this.#item(code)]
     let pieces = 0
@@ -213,15 +226,16 @@ export class OpenLmis implements Clinics, Supply {
     return pieces / item.netContent
   }
 
-  async book(program: string, code: string, document: string, packs: number) {
+  async book(program: string, code: string, document: string, packs: number, batch: string | undefined) {
     const [depot, item] = [await this.#place(), await this.#item(code)]
     const name = packs > 0 ? this.#settings.added : this.#settings.removed
     const reasons: any[] = await this.#call(`validReasons?${new URLSearchParams({ program, facilityType: depot.type })}`)
     const reason = reasons.find((r) => r.reason.name === name)
     if (!reason) throw new Refused(`OpenLMIS does not offer the reason "${name}" for this program and depot.`)
+    const lotId = batch && await this.#batch(item, code, batch, packs > 0)
     await this.#call('stockEvents', {
       facilityId: depot.id, programId: program, documentNumber: document, signature: 'Connection',
-      lineItems: [{ orderableId: item.id, quantity: Math.abs(packs) * item.netContent, occurredDate: new Date().toISOString().slice(0, 10), reasonId: reason.reason.id }],
+      lineItems: [{ orderableId: item.id, ...(lotId && { lotId }), quantity: Math.abs(packs) * item.netContent, occurredDate: new Date().toISOString().slice(0, 10), reasonId: reason.reason.id }],
     })
   }
 }

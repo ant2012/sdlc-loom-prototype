@@ -24,7 +24,7 @@ export const takeBack = (id: number) => press(id, 'cancel', { cancelReason: { id
 export const inFactory = (code: string) => Number(inAxelor(`select id from base_product where code = '${code}'`)[0]![0])
 for (const [part] of inAxelor(`select distinct l.product from production_bill_of_material_line l join base_product p on p.default_bill_of_material = l.bill_of_material_parent where p.code in ('EQPT-0004', 'EQPT-0002')`)) await setStock(screen, Number(part), 1000)
 
-inAxelor(`update production_manuf_order set import_id = 'earlier/' || import_id where import_id like 'shop/%' or import_id like 'clinics/%'`)
+inAxelor(`update production_manuf_order set import_id = 'earlier-${Date.now()}/' || import_id where import_id like 'shop/%' or import_id like 'clinics/%'`)
 
 export type Row = { id: number; product: string; state: number; quantity: number }
 export const made = (from: string): Row[] => inAxelor(`
