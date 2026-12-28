@@ -58,7 +58,7 @@ test('an agent must act for someone', async () => {
 
 test('agents have no tool for what only people may do', async () => {
   const { tools } = await (await world.connect('PE-1')).listTools();
-  assert.equal(tools.length, 46);
+  assert.equal(tools.length, 47);
   assert.deepEqual(tools.filter((t) => /approve|object|confirm|close|effect/.test(t.name)), []);
 });
 
@@ -160,24 +160,59 @@ test('a change is held up by scenarios that refer to it, until each is cleared',
   assert.deepEqual(now.history.map((v: any) => [v.version, v.state]), [[1, 'superseded']]);
 });
 
-test('scenarios of other processes with the same module are named together, and listed once somebody answers for them', async () => {
+test('loosely linked scenarios are named together for each process, and listed once somebody answers for them', async () => {
   await agent('describe_process', { fictional: false, name: 'Bookkeeping', owners: ['Returns owners'], carried_out_by: ['Warehouse'], serves: ['Web shop'] });
   const books = await inEffect(world, agent, draft({ title: 'The month is closed', situation: 'It is the last day of the month.', processes: [{ process: 'Bookkeeping' }] }));
   const { found: [refund] } = await agent('find_scenarios', { words: 'refund customer price', process: 'Returns' });
   const proposal = await startChange('Refund in cash');
-  const { to_assess, same_modules_in_other_processes: count } = await agent('draft_scenario', { proposal, scenario: refund.id, ...draft({ situation: 'Staff took an item back in the shop.' }) });
+  const { to_assess, loosely_linked: count, not_searched } = await agent('draft_scenario', { proposal, scenario: refund.id, ...draft({ situation: 'Staff took an item back in the shop.' }) });
   assert.ok(to_assess.length > 0 && to_assess.every((s: any) => s.id !== books));
-  assert.equal(count, 1);
-  const { impact, same_modules_in_other_processes: [group, ...more] } = await read(proposal);
+  assert.equal(count, 2);
+  assert.match(not_searched, /search_impact/);
+  const { impact, loosely_linked: groups } = await read(proposal);
+  const group = groups.find((g: any) => g.process.name === 'Bookkeeping');
   assert.ok(impact.every((i: any) => i.scenario.id !== books));
-  assert.deepEqual([group.process.name, group.same_modules.map((m: any) => m.name), group.scenarios.map((s: any) => s.id), more], ['Bookkeeping', ['Shop / Payments'], [books], []]);
+  assert.deepEqual([group.process.name, group.share_modules.map((m: any) => m.name), group.scenarios.map((s: any) => s.id)], ['Bookkeeping', ['Shop / Payments'], [books]]);
+  // The stock needs the payments, so its scenario is named as well, also in the same process.
+  assert.deepEqual(groups.filter((g: any) => g !== group).map((g: any) => [g.process.name, g.use_modules_that_need_it.map((m: any) => m.name), g.scenarios.length]), [['Returns', ['Shop / Stock'], 1]]);
 
   await agent('assess_impact', { proposal, assessments: [{ scenario: books, answer: 'affected', reason: 'Cash is counted at the end of the month.' }] });
   const after = await read(proposal);
   assert.equal(after.impact.find((i: any) => i.scenario.id === books).answer, 'affected');
-  assert.equal(after.same_modules_in_other_processes, undefined);
+  assert.ok(after.loosely_linked.every((g: any) => g.process.name !== 'Bookkeeping'));
   assert.match((await stops(proposal)).join(), /Cash is counted/);
   await agent('withdraw_proposal', { proposal, reason: 'Only a test' });
+});
+
+test('scenarios are named that use what a changed module offers, or come right after, in any process', async () => {
+  await agent('describe_systems', { systems: [
+    { name: 'Desk', version: '1', in_production: true, team: 'Stock team', modules: [{ name: 'Front', exposes: [{ name: 'Item accepted', kind: 'event', description: 'A parcel lies at the desk' }] }] },
+    { name: 'Van', version: '1', in_production: true, team: 'Stock team', modules: [{ name: 'Route', uses: ['Item accepted'] }, { name: 'Radio' }] },
+  ] });
+  await agent('describe_process', { fictional: false, name: 'Driving', owners: ['Returns owners'], carried_out_by: ['Warehouse'], serves: ['Shop tills'] });
+  const far = { processes: [{ process: 'Driving' }], seen_on: '1' };
+  const pickup = await inEffect(world, agent, draft({ ...far, title: 'A van fetches parcels', situation: 'The driver starts the day.', modules: ['Route'] }));
+  const call = await inEffect(world, agent, draft({ ...far, title: 'The driver is called', situation: 'The desk has news.', modules: ['Radio'] }));
+  const unlinked = await inEffect(world, agent, draft({ ...far, title: 'Petrol is refilled', situation: 'The tank of the van is nearly empty.', modules: ['Radio'] }));
+  const accept = await inEffect(world, agent, draft({ title: 'The desk accepts a parcel', situation: 'A person brings a parcel.', modules: ['Front'], seen_on: '1', outcome: { ...draft().outcome as object, leads_to: [call] } }));
+
+  const proposal = await startChange('Accept parcels at night');
+  await agent('draft_scenario', { proposal, scenario: accept, ...draft({ title: 'The desk accepts a parcel', situation: 'A person brings a parcel at night.', modules: ['Front'], seen_on: '1', outcome: { ...draft().outcome as object, leads_to: [call] } }) });
+  const { impact, loosely_linked: [group, ...more], searched } = await read(proposal);
+  assert.deepEqual([group.process.name, group.use_modules_that_need_it.map((m: any) => m.name), group.right_before_or_after.map((s: any) => s.id), group.scenarios.map((s: any) => s.id).sort(), more], ['Driving', ['Van / Route'], [accept], [pickup, call].sort(), []]);
+  assert.ok(!impact.some((i: any) => [pickup, call, unlinked].includes(i.scenario.id)));
+  assert.deepEqual(searched, []);
+
+  // Nothing links the third one. Only a search finds it, and approvers see the search.
+  const { found: [{ closest }] } = await agent('search_impact', { proposal, effects: ['The tank of the van is empty earlier'] });
+  assert.equal(closest[0].id, unlinked);
+  assert.ok(!closest.some((s: any) => s.id === accept));
+  const [search] = (await read(proposal)).searched;
+  assert.deepEqual([search.effect, search.closest[0].id, search.outdated], ['The tank of the van is empty earlier', unlinked, undefined]);
+  await agent('revise_proposal', { proposal, why: 'Parcels come at night.' });
+  assert.equal((await read(proposal)).searched[0].outdated, true);
+  await agent('withdraw_proposal', { proposal, reason: 'Only a test' });
+  await assert.rejects(agent('search_impact', { proposal, effects: ['x'] }), refused(/withdrawn/));
 });
 
 test('an affected scenario has to join the proposal, also if nothing links it', async () => {
@@ -616,7 +651,7 @@ test('an earlier Loom gets the new field and kinds of cases, and keeps what it h
     const { agent } = await describeShop(old);
     const { proposal } = await agent('start_proposal', { title: 'Lamps', kind: 'existing', why: 'x' });
     const { scenario } = await agent('draft_scenario', { proposal, ...draft() });
-    await old.pool.query(`alter table proposal drop column accepted_drawbacks; delete from version_check where looked_for in ('early', 'order', 'amount', 'replaced');
+    await old.pool.query(`alter table proposal drop column accepted_drawbacks; drop table impact_search; delete from version_check where looked_for in ('early', 'order', 'amount', 'replaced');
       alter table version_check drop constraint version_check_looked_for_check, add constraint version_check_looked_for_check check (looked_for in ('refused', 'failed', 'repeated', 'late', 'partly', 'who', 'settings', 'afterwards'))`);
     for (let i = 0; i < 2; i += 1) await upgrade(old.pool);
     assert.equal(Object.keys((await agent('read_scenario', { scenario, in_full: true })).checked).length, 8);
@@ -624,6 +659,7 @@ test('an earlier Loom gets the new field and kinds of cases, and keeps what it h
     await agent('draft_scenario', { proposal, scenario, ...draft() });
     assert.deepEqual((await agent('read_scenario', { scenario, in_full: true })).checked, checked);
     await agent('revise_proposal', { proposal, accepted_drawbacks: 'None that we know.' });
+    assert.equal((await old.pool.query('select from impact_search')).rowCount, 0);
   } finally {
     await old.close();
   }

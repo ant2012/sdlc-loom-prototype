@@ -79,10 +79,13 @@ Loom lists the scenarios to look at. The agent reads the change and assesses the
 | --- | --- |
 | It refers to a scenario in the proposal | The proposal cannot be agreed |
 | It shares a module and a process with one | It is only shown |
-| It shares only a module. This is a weak hint: in the [replay](https://github.com/ant2012/sdlc-loom-prototype/blob/2e026184b770cf0a6d671085626d833a6d931091/docs/replay.md) of real changes it named up to 14 of 23 scenarios | Nobody has to answer for it. Loom only names it, grouped by process |
+| It is linked loosely: it shares only a module, its module needs a changed one or uses its contracts, or it comes right before or after a changed scenario | Nobody has to answer for it. Loom only names it, grouped by process |
 | The agent named it | It is only shown, unless the agent says it is affected |
 
-- **Nothing is left out.** Of the four scenarios that were really affected so far, three were found only through a shared module. So the agent reads the names in other processes too, and answers for those that the change could concern. An answered one is listed like the others. Over the 12 changes proposed for the company, this leaves 66 answers to give instead of 105, and for PP-491 it is 13 instead of 27. Both scenarios that PP-494 really affects are among its 5.
+- **An affected scenario can be in any process, product, or module.** Links do not find them all. So the agent also searches for the effects in the words of the business. Loom does the search itself and keeps what it gave. Approvers see it, and also if nobody searched. That holds nothing up.
+- **The list can miss effects, and the page says so.** The approvers can name what is missing. If something is missed all the same, evidence from production shows that the scenario differs.
+- **Shared modules are a weak hint, but not a useless one.** In the [replay](https://github.com/ant2012/sdlc-loom-prototype/blob/2e026184b770cf0a6d671085626d833a6d931091/docs/replay.md) of real changes they named up to 14 of 23 scenarios. Of the four affected scenarios that were found with Loom so far, three were found only through one. Nobody knows how many were missed.
+- **Tried on the 12 changes proposed for the company:** 66 scenarios need an answer, where sharing a module alone used to ask for 105. Another 85 are only named, 17 at most for one change. For PP-494, two searches in business words gave both scenarios that it really affects, without using any link.
 - **Affected** means the scenario has to join the proposal. The reason says how: a statement is no longer true, or there is a new case.
 - **Not affected** is a suggestion until everyone who would approve that scenario confirms it. It stays marked as having no evidence, until people have the change and the scenario is seen as described after that. If the evidence then shows that the software does what the other scenario says, the two are in conflict.
 - **Cannot tell** is stored and shown like the other answers. So is "not assessed yet". Neither can be mistaken for "not affected".

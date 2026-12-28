@@ -385,6 +385,7 @@ erDiagram
     module |o--o{ impact : module_id
     impact ||--o{ impact_confirmation : impact_id
     person ||--o{ impact_confirmation : person_id
+    proposal ||--o{ impact_search : proposal_id
     person ||--o{ proposal : author_id
     agent |o--o{ proposal : drafted_by_agent_id
     proposal ||--o{ proposal_change : proposal_id
@@ -469,6 +470,14 @@ erDiagram
     impact_confirmation {
         int8 impact_id PK, FK
         text person_id PK, FK
+        int8 event_id FK
+    }
+    impact_search {
+        int8 id PK
+        text proposal_id FK
+        int4 proposal_revision
+        text effect
+        _text closest
         int8 event_id FK
     }
     finding {

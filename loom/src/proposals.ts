@@ -240,8 +240,8 @@ export type ImpactRow = {
   scenario: Brief; because: string[]; answer: 'affected' | 'not_affected' | 'cannot_tell' | 'not_assessed';
   reason?: string; by?: string; outdated?: boolean;
   holds_up_the_proposal: boolean; confirmed_by?: Brief[]; waiting_for?: Brief[]; without_evidence?: true;
-  /** It only shares modules, and no process, with what changes. Then nobody has to answer for it one by one. */
-  elsewhere?: { process?: string; modules: string[] };
+  /** Its link to what changes is weak, so nobody has to answer for it one by one. */
+  loosely?: { process?: string; same: string[]; needing: string[]; beside: string[] };
 };
 
 async function impactOf(tx: Tx, graph: Graph, proposal: Proposal, parts: Part[]): Promise<ImpactRow[]> {
@@ -263,19 +263,30 @@ async function impactOf(tx: Tx, graph: Graph, proposal: Proposal, parts: Part[])
   const confirmed = await rowsOf(
     tx, 'proposal_id', [proposal.id], 'select c.*, i.proposal_id from impact_confirmation c join impact i on i.id = c.impact_id where i.proposal_id = any($1)',
   );
-  const candidates = await currentContents(tx, [
-    ...await scenariosLinkedTo(tx, changed, ['refers_to']), ...await scenariosLinkedTo(tx, modules, ['module']), ...given.map((g) => g.scenario_id),
-  ]);
+  // What a module does can reach those that need it or use its contracts, in any process and for any product.
+  const needing = unique(modules.flatMap((m) => [...graph.to(m, 'depends_on'), ...graph.from(m, 'exposes').flatMap((c) => graph.to(c, 'uses'))])).filter((m) => !modules.includes(m));
+  const after = new Map(changing.map((p) => [p.scenario_id, [p.draft, p.base].flatMap((c) => c?.statements.flatMap((s) => s.next) ?? [])]));
+  const before = await rows<{ scenario_id: string }>(
+    tx, 'select distinct v.scenario_id from outcome_next n join scenario_version v on v.id = n.scenario_version_id where n.next_scenario_id = any($1)', [changed],
+  );
+  const candidates = await currentContents(tx, unique([
+    ...await scenariosLinkedTo(tx, changed, ['refers_to']), ...await scenariosLinkedTo(tx, [...modules, ...needing], ['module']), ...given.map((g) => g.scenario_id),
+    ...[...after.values()].flat(), ...before.map((b) => b.scenario_id),
+  ]));
   const result: ImpactRow[] = [];
   for (const other of candidates) {
     if (inside.includes(other.scenario_id) || ![...counting, 'proposed'].includes(other.state)) continue;
     const refers = other.refers_to.filter((id) => changed.includes(id));
     const shared = other.modules.filter((m) => modules.includes(m));
+    const needs = other.modules.filter((m) => needing.includes(m));
+    const beside = changed.filter((id) => after.get(id)!.includes(other.scenario_id) || other.statements.some((s) => s.next.includes(id)));
     const answer = given.find((g) => g.scenario_id === other.scenario_id);
     const because = [
       ...refers.map((id) => `refers to ${id}`),
       ...(shared.length ? [`shares ${shared.map((m) => graph.fullName(m)).join(', ')}`] : []),
-      ...(answer && !refers.length && !shared.length ? ['named in the assessment'] : []),
+      ...(beside.length ? [`comes right before or after ${beside.join(', ')}`] : []),
+      ...(!shared.length && needs.length ? [`uses ${needs.map((m) => graph.fullName(m)).join(', ')}, which needs what changes`] : []),
+      ...(answer && !refers.length && !shared.length && !beside.length && !needs.length ? ['named in the assessment'] : []),
     ];
     if (!because.length) continue;
     const near = places.some((p) => p.modules.some((m) => other.modules.includes(m)) && p.processes.some((x) => other.processes.includes(x)));
@@ -286,7 +297,7 @@ async function impactOf(tx: Tx, graph: Graph, proposal: Proposal, parts: Part[])
       ...(answer && { reason: answer.reason, by: who(graph, answer) }),
       ...(outdated && { outdated }),
       holds_up_the_proposal: mustClear || answer?.result === 'affected',
-      ...(!answer && !refers.length && !near && { elsewhere: { process: other.processes[0], modules: shared } }),
+      ...(!answer && !refers.length && !near && { loosely: { process: other.processes[0], same: shared, needing: shared.length ? [] : needs, beside } }),
     };
     if (answer?.result === 'not_affected') {
       line.without_evidence = true;
@@ -497,6 +508,7 @@ export async function readProposal(tx: Tx, ref: string, view: { only?: string; b
     approvals: seen.approvals,
     notified: seen.notified,
     ...impactShown(graph, seen.impact, view.brief),
+    ...(proposal.kind === 'change' && { searched: await searchesOf(tx, graph, proposal) }),
     scenarios: view.brief ? seen.parts.map((p) => ({
       ...about(p), title: (p.draft ?? p.base)?.title, statements: p.draft?.statements.length,
     })) : await each(seen.parts.filter((p) => !only || p.scenario_id === only), async (p) => ({
@@ -508,20 +520,26 @@ export async function readProposal(tx: Tx, ref: string, view: { only?: string; b
   };
 }
 
-/** Scenarios of other processes that only share a module are told in one line for each process. There can be very many, so an agent gets the first of each. */
+/** Loosely linked scenarios are told in one line for each process. There can be very many, so an agent gets the first of each. */
 function impactShown(graph: Graph, impact: ImpactRow[], brief?: boolean) {
-  const listed = impact.filter((i) => !i.elsewhere);
+  const listed = impact.filter((i) => !i.loosely);
   const cut = new Set(brief ? listed.filter((i) => i.answer === 'not_assessed' && !i.holds_up_the_proposal).slice(PAGE) : []);
-  const elsewhere = [...Map.groupBy(impact.filter((i) => i.elsewhere), (i) => i.elsewhere!.process)].map(([process, list]) => ({
-    ...(process && { process: graph.brief(process) }),
-    same_modules: unique(list.flatMap((i) => i.elsewhere!.modules)).map((m) => ({ ...graph.brief(m), name: graph.fullName(m) })),
-    scenarios: list.slice(0, brief ? PAGE : undefined).map((i) => i.scenario),
-    ...(brief && list.length > PAGE && { more: list.length - PAGE, how_to_see_them: 'find_scenarios with the process and the module' }),
-  }));
+  const module = (m: string) => ({ ...graph.brief(m), name: graph.fullName(m) });
+  const loosely = [...Map.groupBy(impact.filter((i) => i.loosely), (i) => i.loosely!.process)].map(([process, list]) => {
+    const all = (key: 'same' | 'needing' | 'beside') => unique(list.flatMap((i) => i.loosely![key]));
+    return {
+      ...(process && { process: graph.brief(process) }),
+      ...(all('same').length && { share_modules: all('same').map(module) }),
+      ...(all('needing').length && { use_modules_that_need_it: all('needing').map(module) }),
+      ...(all('beside').length && { right_before_or_after: all('beside').map((s) => graph.brief(s)) }),
+      scenarios: list.slice(0, brief ? PAGE : undefined).map((i) => i.scenario),
+      ...(brief && list.length > PAGE && { more: list.length - PAGE, how_to_see_them: 'find_scenarios with the process and the module' }),
+    };
+  });
   return {
     impact: listed.filter((i) => !cut.has(i)),
     ...(cut.size && { more_that_share_a_module: cut.size, how_to_see_them: 'find_scenarios with the module' }),
-    ...(elsewhere.length && { same_modules_in_other_processes: elsewhere }),
+    ...(loosely.length && { loosely_linked: loosely }),
   };
 }
 
@@ -965,8 +983,9 @@ export async function summary(tx: Tx, id: string, scenario?: string) {
   // Open questions are only counted: repeating them after every edit would bury the rest.
   const questions = seen.problems.filter((p) => p.question);
   const others = seen.problems.filter((p) => !p.question);
-  const toAssess = seen.impact.filter((i) => !i.elsewhere && (i.answer === 'not_assessed' || i.outdated));
-  const elsewhere = seen.impact.filter((i) => i.elsewhere).length;
+  const toAssess = seen.impact.filter((i) => !i.loosely && (i.answer === 'not_assessed' || i.outdated));
+  const loosely = seen.impact.filter((i) => i.loosely).length;
+  const searched = proposal.kind === 'change' && (await searchesOf(tx, graph, proposal)).length;
   const mine = scenario ? others.filter((p) => p.about === scenario || p.other === scenario || p.about === id) : others;
   return {
     proposal: id, state: proposal.state, revision: proposal.revision, open_questions: questions.length, problems: mine,
@@ -975,7 +994,8 @@ export async function summary(tx: Tx, id: string, scenario?: string) {
     ...(proposal.kind === 'change' && {
       to_assess: toAssess.slice(0, PAGE).map((i) => ({ ...i.scenario, because: i.because })),
       ...(toAssess.length > PAGE && { more_to_assess: toAssess.length - PAGE }),
-      ...(elsewhere && { same_modules_in_other_processes: elsewhere, how_to_see_them: 'read_proposal' }),
+      ...(loosely && { loosely_linked: loosely, how_to_see_them: 'read_proposal' }),
+      ...(!searched && { not_searched: 'Nobody has searched for effects beyond the links. Do it with search_impact when the drafts are finished.' }),
     }),
   };
 }
@@ -1157,6 +1177,36 @@ export async function withdrawProposal(tx: Tx, event: number, actor: Actor, inpu
 }
 
 export type Assessment = { scenario: string; answer: 'affected' | 'not_affected' | 'cannot_tell'; reason: string };
+
+/** How many scenarios Loom gives for each effect. */
+const CLOSEST = 8;
+
+/** What was searched for beyond the links. For the same words, the last search counts. */
+async function searchesOf(tx: Tx, graph: Graph, proposal: Proposal) {
+  const list = await rowsOf(tx, 'proposal_id', [proposal.id], `select * from (select distinct on (s.proposal_id, s.effect) s.*, e.agent, e.acts_for from impact_search s join event_by e on e.id = s.event_id
+    where s.proposal_id = any($1) order by s.proposal_id, s.effect, s.id desc) s order by s.id`);
+  return list.map((s) => ({
+    effect: s.effect as string, closest: (s.closest as string[]).map((id) => graph.brief(id)), by: who(graph, s), ...(s.proposal_revision !== proposal.revision && { outdated: true }),
+  }));
+}
+
+/** An effect can reach a scenario that nothing links. Loom searches by itself and keeps what it gave, so nobody has to believe that somebody looked. */
+export async function searchImpact(tx: Tx, input: { proposal: string; effects: string[] }) {
+  const graph = await Graph.load(tx);
+  const proposal = await loadProposal(tx, graph, input.proposal);
+  if (proposal.kind !== 'change') throw new LoomError('Only a change of scenarios has an impact to search for.');
+  if (!['draft', 'open'].includes(proposal.state)) throw new LoomError(`${proposal.id} is ${proposal.state}.`);
+  const seen = await examine(tx, graph, proposal);
+  const inside = seen.parts.map((p) => p.scenario_id);
+  const answers = new Map(seen.impact.map((i) => [i.scenario.id, i.answer]));
+  const found = await each(unique(input.effects), async (effect) => {
+    const closest = (await findScenarios(tx, { words: effect, limit: CLOSEST + inside.length })).found
+      .filter((s) => !inside.includes(s.id) && [...counting, 'proposed'].includes(s.state)).slice(0, CLOSEST);
+    await tx.query('insert into impact_search (proposal_id, proposal_revision, effect, closest) values ($1, $2, $3, $4)', [proposal.id, proposal.revision, effect, closest.map((s) => s.id)]);
+    return { effect, closest: closest.map((s) => ({ id: s.id, title: s.title, processes: s.processes.map((p) => p.name).join(', '), answer: answers.get(s.id) ?? 'not_assessed' })) };
+  });
+  return { proposal: proposal.id, revision: proposal.revision, found, next: 'Read those that the change could concern, and answer for them with assess_impact. The words may not match: try others too.' };
+}
 
 export async function assessImpact(tx: Tx, input: { proposal: string; assessments: Assessment[] }) {
   const graph = await Graph.load(tx);

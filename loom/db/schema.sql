@@ -481,6 +481,17 @@ create table impact_confirmation (
   primary key (impact_id, person_id)
 );
 
+-- Added: what an agent searched for beyond the links, and what Loom gave it. So approvers see whether anyone looked.
+create table impact_search (
+  id                bigint generated always as identity primary key,
+  proposal_id       text not null references proposal on delete cascade,
+  proposal_revision int not null,
+  effect            text not null check (effect <> ''),   -- what people will notice, in a sentence
+  closest           text[] not null,                      -- IDs of the scenarios that came first
+  event_id          bigint not null default this_event() references event
+);
+create index on impact_search (proposal_id);
+
 create table finding (
   id                 bigint generated always as identity primary key,
   proposal_id        text not null references proposal on delete cascade,

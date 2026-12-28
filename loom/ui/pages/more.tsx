@@ -85,7 +85,7 @@ const NeedRows = ({ path }: { path: string }) => (
 const deeds: Record<string, string> = {
   answer: 'answered', approve: 'approved', object: 'objected', questions: 'asked a question', ask_question: 'asked a question', opinions: 'gave an opinion', give_opinion: 'gave an opinion',
   start_proposal: 'started it', submit_proposal: 'submitted it', draft_scenario: 'drafted a scenario', revise_statements: 'changed statements', describe_steps: 'described the order',
-  assess_impact: 'assessed the impact', record_evidence: 'recorded evidence', record_source: 'added sources', record_user_need: 'recorded a need', record_module_version: 'recorded a version',
+  assess_impact: 'assessed the impact', search_impact: 'searched for more impact', record_evidence: 'recorded evidence', record_source: 'added sources', record_user_need: 'recorded a need', record_module_version: 'recorded a version',
   remind: 'sent a reminder', correct_item: 'corrected it', withdraw: 'withdrew it', withdraw_proposal: 'withdrew it', revise_proposal: 'revised it', link_items: 'connected it',
 };
 const deed = (e: any) => (e.answer && deeds[e.answer]) ?? deeds[e.action] ?? (e.action.startsWith('describe_') ? 'described it' : words(e.action));

@@ -294,10 +294,14 @@ The leads behind affected modules approve. A module counts as affected until its
   }, (tx, event, i) => proposals.splitProposal(tx, event, actor, i));
   change('drop_from_proposal', 'Take a scenario or a contract change out of a proposal.', { proposal: ref('proposal'), scenario: ref('scenario').optional(), contract: ref('contract').optional() },
     (tx, event, i) => proposals.dropFromProposal(tx, event, actor, i));
+  change('search_impact', `Search for scenarios that a proposed change could affect without any link to it, in every process, product, and module. Loom keeps the search, and approvers see it.
+Say what people will notice, and what the change takes from others: things they share, such as stock, machines, money, or rights; the order and time of things; what is read later; messages; defaults.`, {
+    proposal: ref('proposal'), effects: z.array(text('One effect in a sentence, in the words of the business, such as "A machine is taken longer by one order"')).min(1).max(20),
+  }, (tx, _event, i) => proposals.searchImpact(tx, i));
   change('assess_impact', `Say how a proposed change affects other scenarios. Do it when the drafts are finished: a revision makes the answers outdated.
 Read the change itself, not only names and links. For each scenario ask two things: is every statement still true, and is there a new case in its situation?
-Loom lists scenarios that are linked, and wants an answer for each. For other processes with the same modules it gives only the names: read them, and answer for those that the change could concern.
-Add any other you find: effects outside the links are easy to miss.`, {
+Loom lists scenarios that are closely linked, and wants an answer for each. Of loosely linked ones it gives only the names: read them, and answer for those that the change could concern.
+An affected scenario can also have no link at all, in another process, product, or module. Look for it with search_impact, and answer for it here.`, {
     proposal: ref('proposal'),
     assessments: z.array(z.strictObject({
       scenario: ref('scenario'),
