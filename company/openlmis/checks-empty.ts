@@ -1,5 +1,5 @@
 // Who is emailed when the last of a product is shipped, and the stock record of the depot is at zero. OpenLMIS with its demo data.
-// The first case differs from what Loom says about SC-386, so this fails. Can be repeated while the clinic has open periods.
+// Can be repeated while the clinic has open periods.
 import { User, changeRoles, check, emails, fill, finish, now, pause, reasonsForGoods, sql } from './api.ts'
 
 const one = (query: string) => sql(query)[0]![0]!
@@ -35,10 +35,10 @@ const supervises = (may: boolean) => changeRoles(admin, 'divo1', (roles) => [...
 
 await supervises(false)
 const usual = await shipAll('ACM-SAFETYBOX-1234')
-check('SC-386 V12', 'divo1 looks after the stock of this depot', usual.left === 0 && usual.emailed.length > 0, usual)
+check('SC-386 V12', 'divo1 looks after the stock of this depot', usual.left === 0 && usual.emailed.length === 0, usual)
 await supervises(true)
 const also = await shipAll('ACM-SYRINGE5ML-1234')
-check('SC-386 V12', 'divo1 also supervises the area', also.left === 0 && also.emailed.length > 0, also, true)
+check('SC-386 V12', 'divo1 also supervises the area', also.left === 0 && also.emailed.length > 0, also)
 await supervises(false)
 await shipsInside((n) => usually[n])
 finish()

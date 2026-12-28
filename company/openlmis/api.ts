@@ -26,10 +26,10 @@ export class User {
     return new User(name, (await response.json()).access_token)
   }
 
-  async call(method: string, path: string, body?: unknown): Promise<Answer> {
+  async call(method: string, path: string, body?: unknown, more: Record<string, string> = {}): Promise<Answer> {
     const response = await fetch(`${BASE}/api/${path}`, {
       method,
-      headers: { authorization: `Bearer ${this.#token}`, 'content-type': 'application/json' },
+      headers: { authorization: `Bearer ${this.#token}`, 'content-type': 'application/json', ...more },
       body: body === undefined ? undefined : JSON.stringify(body),
     })
     const text = await response.text()
