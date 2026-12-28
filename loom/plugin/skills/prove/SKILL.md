@@ -9,7 +9,7 @@ Goal: evidence that anyone can repeat. Reading code shows what it says. Only run
 
 ## One version
 
-1. `read_scenario`. Choose the statements to prove: doubtful ones first, then those about money or that cannot be undone.
+1. Choose the statements to prove. `list_untried` names all that were never seen on the real systems, with quantities at the top: reading the code gets those wrong most easily. Take doubtful ones first, then those about money or that cannot be undone. Then `read_scenario`.
 2. Write one small check for each statement. It sets up the situation, does what the person does, and prints what they would get, as one line for each case:
    `CHECK {"statement": "SC-12 V3", "case": "paid order", "holds": true, "saw": {"total": "110.0"}}`. `holds` says whether the statement is true. A case that should stay the same also has `"control": true`.
 3. Enter the way people do: through the screen's or API's own path, not an inner method. An inner method can skip a check or a rollback, and then gives a wrong answer.

@@ -4,7 +4,7 @@ import { rolloutPoints, unprovenAnswers, type Point } from './delivery.ts';
 import { Graph, PAGE, unique, type Page } from './graph.ts';
 import { readNeeds } from './needs.ts';
 import { day } from './proposals.ts';
-import { activeConflicts, contents, counting, currentContents, inEffect, judge, peopleBehind, type Content } from './scenarios.ts';
+import { activeConflicts, contents, counting, currentContents, findScenarios, inEffect, judge, peopleBehind, type Content } from './scenarios.ts';
 import { ticketPoints } from './work.ts';
 
 export type Shown = { kind: string; about?: { id: string; name: string }; text: string; people: { id: string; name: string }[]; ticket?: string };
@@ -112,6 +112,26 @@ export async function listPoints(tx: Tx, filter: { concerns?: string; kind?: str
   if (filter.kind) list = list.filter((p) => p.kind === filter.kind);
   const skip = filter.skip ?? 0;
   return { total: list.length, kinds, found: showPoints(graph, list.slice(skip, skip + PAGE)) };
+}
+
+/** An amount, or a word for one. Reading the code gets these wrong most easily: PP-508 corrected two of them. */
+const quantity = /\d|\b(quantit(y|ies)|amounts?|numbers? of|how many|how much|totals?|sums?|prices?|costs?|tax(es)?|fees?|stock|pieces?|balances?|averages?|percent(age)?|rounded|twice|half|minus|plus|left over)\b/i;
+
+/** Statements in effect that nobody saw on the real systems, those to try first at the top. */
+export async function listUntried(tx: Tx, filter: { process?: string; product?: string; module?: string; team?: string; skip?: number }) {
+  const { skip = 0, ...where } = filter;
+  const ids = (await findScenarios(tx, { ...where, limit: 1_000_000 })).found.map((s) => s.id);
+  const list = (await currentContents(tx, ids)).filter((c) => inEffect.includes(c.state));
+  const seen = new Set((await rows<{ id: number }>(
+    tx, `select distinct f.outcome_id as id from evidence e join proof f on f.id = e.proof_id where not e.with_stand_in and f.outcome_id = any($1)`, [list.flatMap((c) => c.statements.map((s) => s.id))],
+  )).map((r) => r.id));
+  const first = { quantity: 0, looks_wrong: 1, other: 2 };
+  const all = list.flatMap((c) => c.statements.filter((s) => !seen.has(s.id)).map((s) => ({
+    statement: `${c.scenario_id} ${s.key}`, scenario: c.title, ...(s.condition && { when: s.condition }), then: s.result,
+    why: (quantity.test(s.result) ? 'quantity' : s.wrong.length ? 'looks_wrong' : 'other') as keyof typeof first,
+  }))).sort((a, b) => first[a.why] - first[b.why]);
+  const kinds = Object.fromEntries(Object.keys(first).map((k) => [k, all.filter((s) => s.why === k).length]));
+  return { total: all.length, kinds, found: all.slice(skip, skip + PAGE) };
 }
 
 /** What was decided, the latest first. An agreed proposal is the decision, also after it was given up. */

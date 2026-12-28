@@ -58,7 +58,7 @@ test('an agent must act for someone', async () => {
 
 test('agents have no tool for what only people may do', async () => {
   const { tools } = await (await world.connect('PE-1')).listTools();
-  assert.equal(tools.length, 45);
+  assert.equal(tools.length, 46);
   assert.deepEqual(tools.filter((t) => /approve|object|confirm|close|effect/.test(t.name)), []);
 });
 
@@ -289,6 +289,26 @@ test('how a statement is proven can be said with the evidence, without anyone ap
     assert.deepEqual(now.statements[0].proofs, [proof]);
     const after = await other.person('PE-1')(`/proposals/${proposal}`);
     assert.equal(after.revision, before.revision, 'nobody has to approve an open proposal again');
+  } finally {
+    await other.close();
+  }
+});
+
+test('what to try first: never seen on the real systems, with quantities at the top', async () => {
+  const other = await openWorld();
+  try {
+    const { agent } = await describeShop(other);
+    const [v1] = draft().variations;
+    const scenario = await inEffect(other, agent, draft({ variations: [v1, { ...v1, when: 'A part is sent back', then: 'The amount is lower.' }] }));
+    const list = async (more = {}) => { const { total, kinds, found } = await agent('list_untried', more); return [total, kinds, found.map((f: any) => `${f.statement} ${f.why}`)]; };
+    const see = (statement: string, seen_with: string) => agent('record_evidence', { scenario, evidence: [{ statement, seen_with, observed: 'x', reference: 'a check', result: 'matches', seen_on: '3.2.0', products: ['Web shop'] }] });
+
+    assert.deepEqual(await list(), [3, { quantity: 2, looks_wrong: 0, other: 1 }, [`${scenario} outcome quantity`, `${scenario} V2 quantity`, `${scenario} V1 other`]]);
+    await agent('mark_as_wrong', { scenario, statement: 'V1', why: 'Staff cannot tell what failed' });
+    await see('V2', 'stand_in');
+    await see('outcome', 'real');
+    assert.deepEqual(await list({ module: 'Payments' }), [2, { quantity: 1, looks_wrong: 1, other: 0 }, [`${scenario} V2 quantity`, `${scenario} V1 looks_wrong`]], 'a stand-in is not enough');
+    assert.equal((await list({ module: 'Stock' }))[0], 0);
   } finally {
     await other.close();
   }
