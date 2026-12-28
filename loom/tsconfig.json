@@ -11,5 +11,5 @@
     "noUnusedLocals": true,
     "paths": { "@/*": ["./ui/*"] }
   },
-  "include": ["src", "test", "db"]
+  "include": ["src", "test", "db", "plugin"]
 }

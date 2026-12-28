@@ -69,8 +69,8 @@ For Ruby, [AppMap](https://github.com/getappmap/appmap-ruby) records which code 
 
 ## Comparing statements
 
-None of the tools above says which business statements come out differently. So the prototype has a small program for Solidus that does: [compare](https://github.com/ant2012/sdlc-loom-company/blob/main/compare/README.md). It gave the expected answer for five real changes, which were picked with their effects known.
+None of the tools above says which business statements come out differently. So Loom has [a program](../loom/plugin/compare/README.md) that does. It gave the expected answer for five real changes of Solidus, which were picked with their effects known.
 
-**Decided:** it belongs to the company, not to Loom, and does not become a project of its own. The program is the easy part. Getting two versions to run and writing the checks is the work, and that is different for each system.
+**Decided:** the program is a part of Loom, because it answers a question about statements. How to start a system in two versions, and the checks, belong to the company: they are most of the work, and different for each system. [The invented company](https://github.com/ant2012/sdlc-loom-company) has them for all three of its systems. Before, the program was seen as a tool for Solidus, and lay with the company.
 
-**The strategy is worth more than the program.** Every company should work out [its own way to do this](https://github.com/ant2012/sdlc-loom-company/blob/main/compare/README.md#why-every-system-needs-this) for each of its systems.
+**Every company should [work this out](../loom/plugin/compare/README.md#why-every-system-needs-this) for each of its systems.**
