@@ -16,7 +16,11 @@ Write down in one sentence each what people will notice. A change that looks tec
 
 ## 2. Collect scenarios
 
-Take the ones Loom lists. Then search with `find_scenarios` for each sentence from step 1, in business words. Effects outside the links are easy to miss.
+Take the ones Loom lists with a reason. Each needs an answer.
+
+For other processes that use the same modules, Loom only gives the names of the scenarios. Go through all the names, and take each one that the change could concern. Do not skip this: effects in another process are the ones that people do not expect. The rest needs no answer.
+
+Then search with `find_scenarios` for each sentence from step 1, in business words. Effects outside the links are easy to miss.
 
 ## 3. Ask two questions for each
 

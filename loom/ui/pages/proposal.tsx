@@ -185,6 +185,7 @@ function Impact({ p, me, done }: { p: any; me: string; done: () => void }) {
   const clear = p.impact.filter((i: any) => i.answer === 'not_affected' && !i.holds_up_the_proposal);
   const weak = p.impact.filter((i: any) => i.answer === 'not_assessed' && !i.holds_up_the_proposal);
   const rest = p.impact.filter((i: any) => !clear.includes(i) && !weak.includes(i));
+  const elsewhere = p.same_modules_in_other_processes ?? [];
   const line = (i: any) => (
     <Row key={i.scenario.id} icon={iconOf(i.scenario.id)} tags={<State value={i.answer} />}>
       <p className="text-[15px]"><Ref plain to={i.scenario} /></p>
@@ -201,7 +202,12 @@ function Impact({ p, me, done }: { p: any; me: string; done: () => void }) {
     <Section title="Impact on other scenarios" count={rest.length}>
       {rest.length ? <First list={rest} n={20}>{(some) => <Rows>{some.map(line)}</Rows>}</First> : <Quiet>No other scenario needs attention.</Quiet>}
       {folded(clear, `${clear.length} more look${clear.length === 1 ? 's' : ''} not affected`)}
-      {folded(weak, `${weak.length} only share a module, and nobody has looked at them`)}
+      {folded(weak, `${weak.length} share a module and a process, and nobody has looked at them`)}
+      {elsewhere.length > 0 && <Fold title={`${elsewhere.reduce((sum: number, g: any) => sum + g.scenarios.length, 0)} in other processes use the same modules`}><Rows flat>{elsewhere.map((g: any, i: number) => (
+        <Row key={g.process?.id ?? i} icon={kindIcons.process} title={g.process ? <Ref plain to={g.process} /> : 'No process'}>
+          <Fact title="The same modules"><Refs plain list={g.same_modules} /></Fact>
+          <Fact title="Scenarios"><Refs plain list={g.scenarios} /></Fact>
+        </Row>))}</Rows></Fold>}
     </Section>
   );
 }

@@ -160,6 +160,26 @@ test('a change is held up by scenarios that refer to it, until each is cleared',
   assert.deepEqual(now.history.map((v: any) => [v.version, v.state]), [[1, 'superseded']]);
 });
 
+test('scenarios of other processes with the same module are named together, and listed once somebody answers for them', async () => {
+  await agent('describe_process', { fictional: false, name: 'Bookkeeping', owners: ['Returns owners'], carried_out_by: ['Warehouse'], serves: ['Web shop'] });
+  const books = await inEffect(world, agent, draft({ title: 'The month is closed', situation: 'It is the last day of the month.', processes: [{ process: 'Bookkeeping' }] }));
+  const { found: [refund] } = await agent('find_scenarios', { words: 'refund customer price', process: 'Returns' });
+  const proposal = await startChange('Refund in cash');
+  const { to_assess, same_modules_in_other_processes: count } = await agent('draft_scenario', { proposal, scenario: refund.id, ...draft({ situation: 'Staff took an item back in the shop.' }) });
+  assert.ok(to_assess.length > 0 && to_assess.every((s: any) => s.id !== books));
+  assert.equal(count, 1);
+  const { impact, same_modules_in_other_processes: [group, ...more] } = await read(proposal);
+  assert.ok(impact.every((i: any) => i.scenario.id !== books));
+  assert.deepEqual([group.process.name, group.same_modules.map((m: any) => m.name), group.scenarios.map((s: any) => s.id), more], ['Bookkeeping', ['Shop / Payments'], [books], []]);
+
+  await agent('assess_impact', { proposal, assessments: [{ scenario: books, answer: 'affected', reason: 'Cash is counted at the end of the month.' }] });
+  const after = await read(proposal);
+  assert.equal(after.impact.find((i: any) => i.scenario.id === books).answer, 'affected');
+  assert.equal(after.same_modules_in_other_processes, undefined);
+  assert.match((await stops(proposal)).join(), /Cash is counted/);
+  await agent('withdraw_proposal', { proposal, reason: 'Only a test' });
+});
+
 test('an affected scenario has to join the proposal, also if nothing links it', async () => {
   const { found: [refund] } = await agent('find_scenarios', { words: 'refund customer price', process: 'Returns' });
   const { found: [shelf] } = await agent('find_scenarios', { words: 'shelf' });
