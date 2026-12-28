@@ -121,6 +121,7 @@ The programs need Node 24.6 or later. Run `npm ci` first.
 | `node openlmis/checks-requests.ts` | Approving requests, and making orders of them | OpenLMIS |
 | `node openlmis/checks-starting.ts` | Starting a request, and what its form takes from the request and the deliveries before | OpenLMIS |
 | `node openlmis/checks-shipping.ts` | Shipping an order from the depot | OpenLMIS |
+| `node openlmis/checks-receiving.ts` | A clinic confirms what arrived | OpenLMIS |
 | `node openlmis/checks-empty.ts` | Email when the depot has none left | OpenLMIS |
 | `node axelor/checks.ts` | Making products | Axelor, mail server |
 | `node solidus/checks.ts` | Placing an online order | Solidus |
