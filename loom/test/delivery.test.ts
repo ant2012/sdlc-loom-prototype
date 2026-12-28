@@ -236,7 +236,7 @@ test('a change builds on what was seen today', async () => {
   await agent('submit_proposal', { proposal });
   const waits = async () => (await stops(proposal)).filter((s: string) => /running software first/.test(s));
   const [changes, relies, ...more] = await waits();
-  assert.match(changes, /It changes "outcome"/);
+  assert.match(changes, /It changes what happens normally/);
   assert.match(relies, new RegExp(`It relies on ${other}`));
   assert.equal(more.length, 0, 'what stays needs nothing');
   assert.equal(await approveAll(world, proposal, true), 'open');

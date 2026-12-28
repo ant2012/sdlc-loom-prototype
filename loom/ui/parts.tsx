@@ -226,6 +226,10 @@ export const More = ({ label, children }: { label: ReactNode; children: ReactNod
     <TraceCollapsibleContent className="text-foreground">{children}</TraceCollapsibleContent>
   </TraceCollapsible>
 );
+/** Which statements are meant, in their own words. Their short names are only for agents. */
+export const Meant = ({ list }: { list?: { key?: string; when?: string; then?: string }[] }) => (list?.length ? (
+  <ul className="grid gap-1 text-[13px]">{list.map((s, i) => <li key={i}><span className="font-medium">{s.when ?? 'What happens normally'}:</span> <span className="text-muted-foreground">{s.then}</span></li>)}</ul>
+) : null);
 /** A card that opens. */
 export const Fold = ({ title, tags, open, children }: { title: ReactNode; tags?: ReactNode; open?: boolean; children: ReactNode }) => (
   <Card className="py-0"><Accordion type="single" collapsible defaultValue={open ? 'it' : undefined}><AccordionItem value="it">

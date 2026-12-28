@@ -16,7 +16,7 @@ async function evidencePoints(tx: Tx, graph: Graph): Promise<Point[]> {
   );
   const judged = await judge(tx, list);
   return list.flatMap((c: Content) => (judged.get(c.id)!.drift
-    ? [{ kind: 'drift', about: c.scenario_id, text: `What was seen differs from it: ${judged.get(c.id)!.differs.map((s) => s.key).join(', ')}.`, people: peopleBehind(graph, c) }] : []));
+    ? [{ kind: 'drift', about: c.scenario_id, text: 'What was seen differs from it.', statements: judged.get(c.id)!.differs.map((s) => s.key), people: peopleBehind(graph, c) }] : []));
 }
 
 /** Work by people that no team carries out. */

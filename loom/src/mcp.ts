@@ -27,6 +27,7 @@ Order of work when describing something that exists: organization, products, sys
 - An outcome has one meaning, says one thing, and can be proven. Two people read it the same way, it cannot be partly true, and evidence either matches it or does not. Otherwise it is vague: split it or make it exact.
 - Write down what the software does, also where it looks wrong. Mark it with "looks_wrong" instead of correcting it. Such a mark does not hold up the approval; ask a question only if people have to answer it first.
 - A variation is a case in the same situation with a different outcome. Look for each kind of case that "checked" asks about.
+- "V1", "V2", and so on are names for tools only. In every text that people read, say the case in words.
 - Each behavior belongs in one scenario. Refer to another scenario instead of repeating it.
 - Evidence comes from real use of the running software, or from the work of people. Reading code is a source, not evidence, and neither is a test where something made up plays a system. Only if production cannot show it, it comes from a testing environment, and you say why.
 - A change builds on what was seen today, never on what you assume. Look at the running software first.

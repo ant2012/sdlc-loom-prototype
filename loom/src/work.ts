@@ -107,7 +107,7 @@ export async function ticketPoints(tx: Tx, graph: Graph): Promise<(Point & { tic
   const judged = await judge(tx, done);
   for (const c of done) {
     const { missing } = judged.get(c.id)!;
-    if (missing.length) points.push({ kind: 'closed_unproven', about: c.scenario_id, text: `All tickets for version ${c.number} are closed, but nothing proves ${missing.map((s) => s.key).join(', ')}.`, people: peopleBehind(graph, c) });
+    if (missing.length) points.push({ kind: 'closed_unproven', about: c.scenario_id, text: `All tickets for version ${c.number} are closed, but nothing proves ${missing.length === 1 ? 'this' : 'these'} yet.`, statements: missing.map((s) => s.key), people: peopleBehind(graph, c) });
   }
 
   for (const t of await rows(

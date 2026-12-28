@@ -96,6 +96,8 @@ export function holdBack(files: Record<string, Record<string, unknown>>, held: s
     scenarios.add(id);
     if (!key) continue;
     const shared = uses.get(statement.then)! > 1 && statement.when;
+    // Other texts name a statement by the words of its case.
+    if (statement.when) texts.add(`“${statement.when}”`);
     for (const text of [shared ? statement.when : statement.then, ...(statement.looks_wrong ?? []).map((w: any) => w.why)]) texts.add(text);
   }
   const hidden = (x: any) => x && typeof x === 'object' && (texts.has(x.then) || texts.has(x.when) || texts.has(x.why) || texts.has(x.question) || texts.has(x.observed) || texts.has(x.description)
