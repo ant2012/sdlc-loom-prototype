@@ -82,7 +82,7 @@ export function Proposal({ id }: { id: string }) {
             ))}</Rows>
           </Section>}
           {p.suggestions && <Section title="Loom suggests"><Box><ul className="grid gap-1.5">{p.suggestions.map((x: any) => <li key={x.about} className="text-[15px]"><Ref to={{ id: x.about, name: title(x.about) ?? x.about }} /> <span className="text-muted-foreground">{x.text}</span></li>)}</ul><Quiet>This holds nothing up, and nobody has to answer it.</Quiet></Box></Section>}
-          {p.builds_on && <Section title="What it builds on" count={p.builds_on.length}><Rows>{p.builds_on.map((b: any) => <BuiltOn key={`${b.for} ${b.on.id}`} b={b} />)}</Rows></Section>}
+          {p.builds_on && <Section title="What it builds on" count={p.builds_on.length}><Rows>{p.builds_on.map((b: any) => <BuiltOn key={`${b.how} ${b.on.id}`} b={b} />)}</Rows></Section>}
           {p.not_proven_in_production && <Section title="Will not be proven in production" count={p.not_proven_in_production.length}><Rows>{p.not_proven_in_production.map((x: any, i: number) => (
             <Row key={i} icon={stateIcons.testing_environment} title={<Ref plain to={x.scenario} />}><Meant list={[x]} /><p className="text-[15px]">To prove it: {x.what}</p><Quiet>From a testing environment, because: {x.why_not_production}</Quiet></Row>))}</Rows>
             <Quiet>If you know how production could show it, tell the author before you approve.</Quiet></Section>}

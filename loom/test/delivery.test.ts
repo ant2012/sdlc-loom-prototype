@@ -256,6 +256,13 @@ test('a change builds on what was seen today', async () => {
   await as('Olga')(`/proposals/${proposal}/answer`, { revision: (await read(proposal)).revision, answer: 'approve' });
   assert.equal((await read(proposal)).state, 'agreed');
 
+  const { proposal: two } = await agent('start_proposal', { title: 'More about tea', kind: 'change', why: 'Asked for.' });
+  const both: string[] = [];
+  for (const name of ['Tea is wrapped', 'Tea is sealed']) {
+    both.push((await agent('draft_scenario', { ...mug, proposal: two, title: name, situation: `${name} after it was weighed.`, outcome: { then: `${name}.`, proofs: proofs('The log') }, refers_to: [other] })).scenario);
+  }
+  assert.deepEqual((await agent('read_proposal', { proposal: two })).builds_on.map((b: any) => [b.on.id, b.for]), [[other, both]], 'what both rely on is listed once');
+
   // The next change builds on this one, which nobody has yet. There is nothing to look at.
   const next = await startChange('Three mugs lie in the parcel.', base, mug);
   assert.doesNotMatch(JSON.stringify((await agent('read_proposal', { proposal: next })).problems), /running software/);
