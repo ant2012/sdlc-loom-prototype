@@ -335,6 +335,10 @@ test('an earlier Loom asks where evidence came from, drops what a stand-in showe
     await agent('record_evidence', { scenario, evidence: ['outcome', 'V1', 'V1'].map((statement) => ({ statement, reference: 'a check', comes_from: 'production', result: 'matches', observed: 'It rang.', seen_on: '3.2.0', products: ['Web shop'] })) });
     const [first, second, third] = (await old.pool.query('select id from evidence order by id')).rows.map((r) => Number(r.id)) as [number, number, number];
     const bare = (await old.pool.query("insert into outcome (expected_outcome, event_id) values ('It says nothing.', 1) returning id")).rows[0].id;
+    const waiting = (await agent('start_proposal', { title: 'Gold', kind: 'change', why: 'Customers asked.' })).proposal;
+    await agent('draft_scenario', { proposal: waiting, scenario: await inEffect(old, agent, draft(restock)), ...draft(restock), outcome: { ...draft(restock).outcome, then: 'It is gold.' } });
+    await agent('submit_proposal', { proposal: waiting });
+    await old.pool.query('delete from finding');
     // As the tables were before.
     await old.pool.query(`alter table evidence drop column source cascade, drop column why_not_production cascade, add column outdated_by_id bigint, add column with_stand_in boolean not null default false;
       alter table proof drop column source cascade, drop column why_not_production cascade, drop column by_people cascade, add column recheck_every interval, add column due_after_start interval; drop type evidence_source;
@@ -350,6 +354,7 @@ test('an earlier Loom asks where evidence came from, drops what a stand-in showe
     assert.deepEqual((await old.pool.query('select id::int, source from evidence order by id')).rows, [{ id: first, source: 'production' }, { id: second, source: 'testing_environment' }]);
     const now = (await agent('read_scenario', { scenario, in_full: true })).statements.map((s: any) => s.proofs[0]);
     assert.deepEqual([now[0].by_people, now[0].comes_from, now[1].why_not_production], [true, 'production', 'It never refuses']);
+    assert.match(JSON.stringify((await agent('read_proposal', { proposal: waiting })).problems), /running software first/, 'an open proposal has to build on what was seen, too');
     await assert.rejects(old.pool.query("update evidence set source = 'production', why_not_production = null"), 'and what was seen can still not be changed');
   } finally {
     await old.close();
