@@ -284,7 +284,7 @@ function Current({ s, choice, done }: { s: any; choice: ReactNode; done: () => v
         <Note key={c.id} tone="bad" title="In conflict with another scenario"><p><Ref to={c.between.find((b: any) => b.id !== s.id)} /></p><p>{c.why}</p>
           <Quiet>Change one of them, or both, with a proposal. It ends once newer evidence shows no conflict.</Quiet></Note>))}
       <Section title="What should happen" count={s.statements.length}><Box><WhatHappens s={s} done={done} /><Checked list={s.checked} /></Box></Section>
-      {s.delivery.length > 0 && <Delivery list={s.delivery} done={done} />}
+      {s.delivery.length > 0 && <Delivery list={s.delivery} />}
       <Messages list={s.messages} about={s.id} proposal={waits} closed={!waits} done={done} />
       {s.history.length > 0 && <Section title="Other versions">{s.history.map((v: any) => (
         <Fold key={v.version} title={`Version ${v.version}`} tags={<State value={v.state} />}><p>{v.situation}</p><Statements list={v.statements} /></Fold>))}</Section>}
@@ -297,8 +297,8 @@ export const Tickets = ({ list }: { list: any[] }) => (
   <Fact title="Tickets"><ul className="grid gap-1.5">{list.map((t) => <li key={t.id}><Glyph is={TicketIcon} className="mr-2 inline align-[-3px]" />{t.url ? <a href={t.url} target="_blank" rel="noreferrer" className="text-link hover:underline">{t.id}</a> : t.id} {t.title} <span className="text-muted-foreground">{t.state}</span></li>)}</ul></Fact>
 );
 
-/** How far a version is: built, released, adopted, and for whom it is switched on. */
-export function Delivery({ list, proposal, done }: { list: any[]; proposal?: string; done: () => void }) {
+/** How far a version is: built, released, and who has it. Agents report all of it, so there is nothing to press. */
+export function Delivery({ list, proposal }: { list: any[]; proposal?: boolean }) {
   const yes = (is: boolean, word: string) => <Badge variant={is ? 'good' : 'quiet'}><Glyph is={is ? stateIcons[word] : stateIcons.open} className="text-current" />{is ? word : `not ${word}`}</Badge>;
   if (!list.length) return <Nothing>Nothing to deliver.</Nothing>;
   return (
@@ -306,11 +306,10 @@ export function Delivery({ list, proposal, done }: { list: any[]; proposal?: str
       <Box key={`${d.scenario.id} ${d.version}`}>
         <Tags><strong className="text-[15px] font-medium">{proposal ? <Ref plain to={d.scenario} /> : `Version ${d.version}`}</strong><State value={d.state} /></Tags>
         <p>{d.on_for.everyone ? `Everyone gets it${d.on_for.except ? `, except ${d.on_for.except.map((a: any) => a.name).join(', ')}` : ''}.`
-          : d.on_for.only ? `Only ${d.on_for.only.map((a: any) => a.name).join(', ')} get${d.on_for.only.length === 1 ? 's' : ''} it.` : 'Nobody gets it yet.'}
+          : d.on_for.only ? `Only ${d.on_for.only.map((a: any) => a.name).join(', ')} get${d.on_for.only.length === 1 ? 's' : ''} it.` : d.state === 'superseded' ? 'A newer version took its place.' : d.state === 'switched_off' ? 'Nobody gets it any more.' : 'Nobody gets it yet.'}
           {d.on_for.not_yet_in && ` Not yet in: ${d.on_for.not_yet_in.map((x: any) => `${x.process.name} for ${x.product.name}`).join(', ')}.`}</p>
-        <Rows flat>{d.modules.map((m: any) => <Row key={m.module.id} icon={iconOf(m.module.id)} title={<Ref plain to={m.module} />} tags={<><Badge variant="quiet">{m.implemented_in ? `in ${m.implemented_in}` : 'planned'}</Badge>{yes(m.released, 'released')}</>} />)}
-          {d.teams.map((t: any) => <Row key={t.team.id} icon={iconOf(t.team.id)} title={<Ref plain to={t.team} />} tags={<>{yes(t.adopted, 'adopted')}
-            {!t.adopted && proposal && <Action label="We are ready to work this way" path={`/proposals/${proposal}/adopt`} body={{ team: t.team.id }} done={done} />}</>} />)}</Rows>
+        {d.reported.map((r: any, i: number) => <p key={i} className="text-sm text-muted-foreground">{r.for ? `${r.for.map((a: any) => a.name).join(', ')}: since` : 'Since'} {when(r.since)}, reported by {r.by}{r.seen_in && `. ${r.seen_in}`}</p>)}
+        <Rows flat>{d.modules.map((m: any) => <Row key={m.module.id} icon={iconOf(m.module.id)} title={<Ref plain to={m.module} />} tags={<><Badge variant="quiet">{m.implemented_in ? `in ${m.implemented_in}` : 'planned'}</Badge>{yes(m.released, 'released')}</>} />)}</Rows>
       </Box>
     ))}</Section>
   );

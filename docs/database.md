@@ -546,9 +546,6 @@ Who has which version, and what was seen.
 
 ```mermaid
 erDiagram
-    proposal_change ||--o{ adoption : proposal_change_id
-    team ||--o{ adoption : team_id
-    person ||--o{ adoption : confirmed_by_id
     proof ||--o{ evidence : proof_id
     business_process ||--o{ evidence : business_process_id
     audience ||--o{ evidence : audience_id
@@ -572,13 +569,6 @@ erDiagram
     in_effect_module {
         int8 in_effect_id PK, FK
         text module_id PK, FK
-    }
-    adoption {
-        int8 proposal_change_id PK, FK
-        text team_id PK, FK
-        text confirmed_by_id FK
-        timestamptz confirmed_at
-        int8 event_id FK
     }
     evidence {
         int8 id PK

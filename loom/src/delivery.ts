@@ -1,12 +1,12 @@
-// What happens after the agreement: modules, teams, who gets a change, and going back.
-import { LoomError, refusedForAgents, row, rows, type Actor, type Tx } from './db.ts';
+// What happens after the agreement: modules, who gets a change, and going back.
+import { LoomError, row, rows, type Tx } from './db.ts';
 import { Graph, type Brief } from './graph.ts';
 import type { ContractChange } from './contracts.ts';
 import { syncFindings } from './findings.ts';
 import { tellStakeholders } from './needs.ts';
 import { notify } from './people.ts';
 import { approversOf, changesOf, examine, loadProposal, partsOf, revise, type Change, type Part, type Proposal } from './proposals.ts';
-import { contents, counting, currentContents, judge, type Content } from './scenarios.ts';
+import { contents, counting, currentContents, judge, who, type Content } from './scenarios.ts';
 
 // ---- Who gets what ----
 
@@ -202,7 +202,7 @@ async function goBack(tx: Tx, event: number, graph: Graph, id: string, reason: s
   await tellStakeholders(tx, event, graph, id, `${id} was given up: ${reason}. It is unanswered again, unless something else answers it.`);
 }
 
-// ---- Modules and teams ----
+// ---- Modules ----
 
 /** Finds a version of a module, or adds it. A new one takes over what the one before needed. */
 export async function moduleVersion(tx: Tx, module: string, name: string, more: { released?: boolean; changes?: string } = {}): Promise<number> {
@@ -244,24 +244,12 @@ export async function recordModuleVersion(tx: Tx, input: ModuleVersionInput) {
   return { module: graph.brief(module), version: input.version, released: !!released_at };
 }
 
-export async function adopt(tx: Tx, _event: number, actor: Actor, input: { proposal: string; team: string }) {
-  refusedForAgents(actor, 'confirm that a team is ready to work the new way');
-  const graph = await Graph.load(tx);
-  const proposal = await loadProposal(tx, graph, input.proposal);
-  if (proposal.state !== 'agreed') throw new LoomError(`${proposal.id} is not agreed.`);
-  const team = graph.find(input.team, 'team').id;
-  if (!graph.leadsOf(team).includes(actor.actsFor)) throw new LoomError(`Only the lead of ${graph.item(team).name} can confirm this.`);
-  const changes = (await partsOf(tx, proposal)).filter((p) => (p.draft ?? p.base)?.teams.includes(team)).flatMap((p) => p.changes.filter((c) => (p.draft ? c.version_id : c.kind !== 'leave')));
-  if (!changes.length) throw new LoomError(`${proposal.id} does not change how ${graph.item(team).name} works.`);
-  for (const c of changes) await tx.query('insert into adoption (proposal_change_id, team_id, confirmed_by_id) values ($1, $2, $3) on conflict do nothing', [c.id, team, actor.actsFor]);
-  return { proposal: proposal.id, adopted_by: graph.brief(team) };
-}
-
 export type Delivery = {
   scenario: Brief; version: number | null; state: string;
   modules: { module: Brief; implemented_in?: string; released: boolean }[];
-  teams: { team: Brief; adopted: boolean }[];
   on_for: ReturnType<typeof showAudiences>;
+  /** What makes that so: since when these people have it, and who told Loom. */
+  reported: { for?: Brief[]; since: Date; by: string; seen_in?: string }[];
 };
 
 export async function deliveryOf(tx: Tx, graph: Graph, list: Content[]): Promise<Delivery[]> {
@@ -271,17 +259,24 @@ export async function deliveryOf(tx: Tx, graph: Graph, list: Content[]): Promise
     `select v.version_id, v.module_id, m.name, exists (select from module_version l where l.module_id = m.module_id and l.id >= m.id and l.released_at is not null) as released
      from version_module v join module_version m on m.id = v.implemented_in_id where v.version_id = any($1)`, [ids],
   );
-  const adopted = await rows(tx, 'select a.team_id, c.scenario_version_id as version_id from adoption a join proposal_change c on c.id = a.proposal_change_id where c.scenario_version_id = any($1)', [ids]);
+  const reports = await rows<{ version: number; audiences: string[]; since: Date; note: string; agent: string | null; acts_for: string | null }>(
+    tx,
+    `select i.scenario_version_id as version, array_agg(distinct i.audience_id) filter (where not a.is_everyone) as audiences, min(i.started_at) as since, i.note, e.agent, e.acts_for
+     from in_effect i join audience a on a.id = i.audience_id join event_by e on e.id = i.event_id
+     where i.scenario_version_id = any($1) and i.ended_at is null group by i.scenario_version_id, i.event_id, i.note, a.is_everyone, e.agent, e.acts_for order by min(i.id)`, [ids],
+  );
   const audiences = await audiencesOf(tx, list);
   return list.map((c) => {
     const modules = c.modules.map((m) => {
       const mine = built.find((b) => b.version_id === c.id && b.module_id === m);
       return { module: graph.brief(m), implemented_in: mine?.name, released: !!mine?.released };
     });
-    const teams = c.teams.map((t) => ({ team: graph.brief(t), adopted: adopted.some((a) => a.version_id === c.id && a.team_id === t) }));
     return {
-      scenario: graph.brief(c.scenario_id), version: c.number, state: c.state, modules, teams,
+      scenario: graph.brief(c.scenario_id), version: c.number, state: c.state, modules,
       on_for: showAudiences(graph, audiences.get(c.id)!),
+      reported: reports.filter((r) => r.version === c.id).map((r) => ({
+        ...(r.audiences && { for: r.audiences.map((a) => graph.brief(a)) }), since: r.since, by: who(graph, r), ...(r.note && { seen_in: r.note }),
+      })),
     };
   });
 }

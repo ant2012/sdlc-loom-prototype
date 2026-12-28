@@ -582,15 +582,6 @@ create table in_effect_module (
   primary key (in_effect_id, module_id)
 );
 
-create table adoption (
-  proposal_change_id bigint not null references proposal_change,
-  team_id            text not null references team,
-  confirmed_by_id    text not null references person,
-  confirmed_at       timestamptz not null default now(),
-  event_id           bigint not null default this_event() references event,
-  primary key (proposal_change_id, team_id)
-);
-
 create table evidence (
   id                         bigint generated always as identity primary key,
   proof_id                   bigint not null references proof,

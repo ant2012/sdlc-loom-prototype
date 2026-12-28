@@ -47,6 +47,8 @@ export const upgrade = (pool: pg.Pool, answers: Answers = {}) => once(pool, asyn
   if (!drawbacks) await addDrawbacks(tx);
   const { rows: [comesFrom] } = await tx.query("select 1 from information_schema.columns where table_schema = 'public' and table_name = 'evidence' and column_name = 'source'");
   const sources = comesFrom ? undefined : await addComesFrom(tx, answers);
+  // How far teams are with a rollout is their own business.
+  await tx.query('drop table if exists adoption');
   await tx.query(await sql('indexes'));
   await applyRules(tx);
   if (moved) await moveApprovers(tx);

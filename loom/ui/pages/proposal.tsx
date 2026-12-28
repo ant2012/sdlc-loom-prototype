@@ -1,5 +1,5 @@
 import { useContext, useState } from 'react';
-import { Bell, CircleQuestionMark, Construction, Eye, Layers, MessageCircle, Power, PowerOff, Target, UserPlus } from 'lucide-react';
+import { Bell, CircleQuestionMark, Construction, Eye, Layers, MessageCircle, UserPlus } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Item, ItemContent, ItemMedia } from '@/components/ui/item';
 import { Progress } from '@/components/ui/progress';
@@ -102,7 +102,7 @@ export function Proposal({ id }: { id: string }) {
               </Fold>
             );
           })}</div></Section>}
-          {p.delivery?.length > 0 && <Delivery list={p.delivery} proposal={p.id} done={done} />}
+          {p.delivery?.length > 0 && <Delivery list={p.delivery} proposal />}
           {p.kind === 'change' && p.scenarios.length > 0 && <Impact p={p} me={me} done={done} />}
           <Messages list={p.messages} about={p.id} closed={!['draft', 'open'].includes(p.state)} done={done} />
           <PastActions key={`past ${p.id}`} about={p.id} />
@@ -136,7 +136,6 @@ function Decide({ p, mine, done }: { p: any; mine: any; done: () => void }) {
   const answer = `/proposals/${p.id}/answer`;
   const given = p.approvals.filter((a: any) => a.answer === 'approved').length;
   const stops = p.problems.filter((x: any) => x.holds_up_the_proposal).length;
-  const on = { path: `/proposals/${p.id}/switch`, done };
   return (
     <Box className="[&>div]:gap-4">
       <div className="grid gap-2.5"><h2 className="font-mono text-sm font-semibold">{p.state === 'open' ? `${given} of ${p.approvals.length} approved` : p.state === 'draft' ? 'Not submitted yet' : p.state === 'agreed' ? 'Agreed' : 'Withdrawn'}</h2>
@@ -157,14 +156,10 @@ function Decide({ p, mine, done }: { p: any; mine: any; done: () => void }) {
         </>
       )}
       {p.can_be_given_up && (
-        <><p>Once people really get this behavior, record it.</p><Buttons>
-          <Action main icon={Power} label="On for everyone" body={{ on: true }} {...on} />
-          <Action icon={Target} label="On for some" body={{ on: true }} fields={[{ name: 'audience', label: 'Which audience', kind: 'audience' }]} {...on} />
+        <><p>Not all of it is in use yet.</p><Buttons>
           <Action icon={stateIcons['given up']} label="Give up the change" about="This makes a proposal. The product owners who agreed to the change approve it. What everyone has already stays." path={`/proposals/${p.id}/give-up`} reason="reason" required done={done} />
         </Buttons></>
       )}
-      {p.delivery?.some((d: any) => d.on_for.everyone || d.on_for.only) && <Buttons>
-        <Action icon={PowerOff} label="Switched off" about="For everyone, or choose an audience." body={{ on: false }} fields={[{ name: 'audience', label: 'Only for', kind: 'audience', optional: true }]} {...on} /></Buttons>}
       {p.agreed_at && <Fact title="Decided"><p className="text-sm">{when(p.agreed_at)}</p></Fact>}
       {p.tickets.length > 0 && <Tickets list={p.tickets} />}
       {p.asked_for_an_opinion.length > 0 && <Fact title="Asked for an opinion"><Refs plain list={p.asked_for_an_opinion} /></Fact>}

@@ -33,7 +33,8 @@ flowchart LR
 | Setup creates the first person | An agent has to act for someone, and at the start there is nobody |
 | Organization, products, systems, and processes are described without approval | The concept asks for approval only for scenarios and contracts |
 | Database diagrams are generated from the tables, and there is no DBML file here | The DBML file of the concept describes the model. The diagrams show what is really built, and GitHub shows Mermaid, but not DBML |
-| An agent may record what is switched on or released | These are facts, read from other systems. Agreeing, adopting, confirming, and giving up stay with people |
+| Facts come in only through agents, and people only decide and talk | Loom is a database and a way to look at it. An agent looks at production and records what is released, who has a change, and what was seen. The UI shows it, with who reported it, and has nothing to enter it. People agree, object, confirm, give up, ask, and answer |
+| Loom does not ask whether a team is ready for a change | Who gets a change and when is decided outside of Loom. The lead of the team has a say earlier: they approve the proposal |
 | Problems after the agreement are worked out when someone looks, not stored | The list is always current, and nothing has to be closed by hand |
 | Each variation says where it leaves the normal way, and Loom draws the scenario from that | A drawing made by hand would soon say something else than the text, and nobody could trace or approve it |
 | Steps were dropped | Loom had them for a while: who does what, for whom. They repeated the outcome in other words, so there were two texts to approve and keep the same. The variations already say what matters, and only their order was missing |
@@ -46,7 +47,7 @@ flowchart LR
 Every part of the concept is built. These points work in a simpler way, or in addition:
 
 - **No login.** People pick who they are. Loom shows a draft only to its author, but anyone can say that they are the author. The concept allows information to be restricted.
-- **Loom does not fetch anything.** Tickets, module versions, and what is switched on are told to Loom by an agent or a script through MCP. It never writes to those systems.
+- **Loom does not fetch anything.** Tickets, module versions, and what is switched on are told to Loom by an agent through MCP. It never writes to those systems.
 - **What a change relies on is judged for whole scenarios.** Loom knows which scenarios a change refers to, but not which of their statements it needs. So it looks at all of them.
 - **Whether a ticket or the code matches is judged by an agent.** Loom keeps the answer and points it out.
 - **Some things are in addition.** Each makes something possible that people use here:

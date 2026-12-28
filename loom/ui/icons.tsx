@@ -21,7 +21,7 @@ export const iconOf = (text: string): LucideIcon | undefined => kindIcons[prefix
 export const stateIcons: Record<string, LucideIcon> = {
   // Versions, proposals, and decisions
   draft: PencilLine, open: Hourglass, proposed: Lightbulb, agreed: Handshake, in_effect: CircleCheck, partly_in_effect: Contrast, superseded: History,
-  retired: Archive, switched_off: PowerOff, withdrawn: Undo2, 'given up': CircleSlash, released: Rocket, adopted: Users,
+  retired: Archive, switched_off: PowerOff, withdrawn: Undo2, 'given up': CircleSlash, released: Rocket,
   // Approvals and impact
   approved: ThumbsUp, objected: ThumbsDown, missing: Hourglass, affected: Zap, not_affected: ShieldCheck, cannot_tell: CircleQuestionMark, not_assessed: EyeOff,
   // Needs and questions
