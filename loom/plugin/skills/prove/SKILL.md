@@ -24,16 +24,16 @@ Goal: evidence that anyone can repeat. Reading code shows what it says. Only run
    - **Settings** that the change brings or reads: run the case with each value that matters, also if it is off by default.
    - **Rights:** the same steps by someone who may do less.
    - **What happened before:** the same steps after another scenario, such as moving pieces of a shipment that was cancelled.
-4. If the company has a program that compares two versions, let it do the running. Ask where it is if you do not find it. Every company [needs its own way](https://github.com/ant2012/sdlc-loom-company/blob/main/compare/README.md#why-every-system-needs-this). The one of the invented company needs Docker, and both versions committed in Git. It builds each version in a container, runs the old one twice to leave out what changes by itself, and compares:
+4. Let the [comparison program](../../compare/README.md) of this plugin do the running. It needs a folder with a `project.json` for the system. If there is none, [add one](../../compare/README.md#add-a-system) with the user: how two versions run is different for each system. It runs the old version twice to leave out what changes by itself, and compares:
 
    ```sh
-   node <folder of sdlc-loom-company>/compare/src/main.ts <folder with project.json> <commit> --words http://127.0.0.1:4100 --json <file>
+   node "${CLAUDE_PLUGIN_ROOT}/compare/main.ts" <folder with project.json> <new version> --words http://127.0.0.1:4100 --json <file>
    ```
 
-   Its [README](https://github.com/ant2012/sdlc-loom-company/blob/main/compare/README.md) says how to add a project and a check. Without `--old`, it compares with the commit just before. `--words` is the address where people open Loom.
+   A system is either built from its code, for any two commits, or started as a whole in one release after the other. `--old` says what to compare with. `--words` is the address where people open Loom.
 5. Read what the checks saw, not only the answer. For "same", make sure that the check reaches the changed code. If the program says that a check broke off, cases are missing: repair the check or say so.
 
-If there is no such program, or it cannot be used, for example because the system needs other services next to it, do the same by hand: two separate copies of the code, never switching versions in the user's folder, the old one run twice, the new one once.
+If the program cannot be used, do the same by hand: two separate copies of the code, never switching versions in the user's folder, the old one run twice, the new one once.
 
 | Old and new | Means |
 | --- | --- |

@@ -31,7 +31,7 @@ The company makes supplies for giving injections, and sells them to clinics and 
 | How something gets agreed | [Rules](docs/rules.md) |
 | What agents can do | [MCP tools](docs/mcp-tools.md) and [skills](loom/plugin/README.md) |
 | Which open-source tools were looked at | [Tools](docs/tools.md) |
-| How to see what a new version changes | [Compare statements](https://github.com/ant2012/sdlc-loom-company/blob/main/compare/README.md). **Every company should [work out a way to do this](https://github.com/ant2012/sdlc-loom-company/blob/main/compare/README.md#why-every-system-needs-this) for each of its systems** |
+| How to see what a new version changes | [Compare statements](loom/plugin/compare/README.md). **Every company should [work out how to do this](loom/plugin/compare/README.md#why-every-system-needs-this) for each of its systems** |
 
 ## Rules for a fair test
 
