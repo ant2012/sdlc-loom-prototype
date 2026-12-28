@@ -15,6 +15,7 @@ Answers are short, because agents pay for every word they read. `read_scenario` 
 | `read_proposal` | A proposal with its impact, problems, and approvals, or one of its scenarios in full |
 | `list_attention` | What waits for the person or team the agent acts for |
 | `list_points` | Everything Loom points out, by kind |
+| `list_untried` | What to try first: statements in effect that were never seen on the real systems. Quantities come first, then what looks wrong |
 | `list_needs` | What teams and customers asked for, and what became of it |
 | `list_sources` | Which files the scenarios were taken from, and which files none of them cites |
 | `list_tickets` | Tickets Loom has read from the work tracker |

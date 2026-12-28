@@ -13,7 +13,7 @@ import * as proposals from './proposals.ts';
 import * as scenarios from './scenarios.ts';
 import { BEST, onlySituations, shortPart, shortRow, shortScenario } from './short.ts';
 import * as talk from './talk.ts';
-import { listPoints } from './watch.ts';
+import { listPoints, listUntried } from './watch.ts';
 import { listSources } from './sources.ts';
 import { listTickets, readTickets } from './work.ts';
 
@@ -134,6 +134,10 @@ export function buildServer(pool: pg.Pool, actor: Actor) {
 It blocks nothing. The answer counts each kind; name one to see only that.`, {
     concerns: ref('person or team who can do something about it').optional(), kind: optional('One of the kinds in the answer'), skip,
   }, listPoints);
+  look('list_untried', `What to try first on the running software: every statement in effect that was never seen on the real systems, only read in the code or seen with a stand-in.
+Those about quantities come first, because reading the code gets them wrong most easily. Then come those that look wrong.`, {
+    process: ref('process, with those inside it').optional(), product: ref('product').optional(), module: ref('module').optional(), team: ref('team, with those inside it').optional(), skip,
+  }, listUntried);
   look('list_needs', 'What teams and customers asked for, and what became of it: unanswered, proposed, agreed, in effect, or declined and why.', {
     state: z.enum(['unanswered', 'answered']).optional(), concerns: ref('person or team').optional(), skip,
   }, needs.listNeeds);
