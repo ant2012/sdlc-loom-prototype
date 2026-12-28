@@ -240,6 +240,7 @@ Leave out "scenario" for a new one. The answer lists what still stands in the wa
     checked: checkedCases,
   }, (tx, event, i) => proposals.draftScenario(tx, event, actor, i));
   change('revise_statements', `Change, add, or remove single statements of a scenario, in the proposal that adds it or in a new one. Everything you do not name stays as it is.
+To only say how a statement is proven, no proposal is needed: do it in record_evidence.
 For a changed statement, what you leave out stays too, with its sources. If you name sources, they replace the earlier ones when the words change, and are added to them when the words stay. Evidence from running it does not stay when the words change: record it again.`, {
     proposal: ref('proposal'), scenario: ref('scenario'), title: optional('New title'), situation: optional('New situation'),
     change: z.array(z.strictObject({
@@ -308,6 +309,7 @@ The level is "full" once every proof was seen on the real systems, and every pro
     scenario: ref('scenario'), proposal: ref('proposal, if the evidence is for the version proposed there').optional(),
     evidence: z.array(z.strictObject({
       statement: text('"outcome", "V1", "V2", and so on'), proof: z.int().min(1).optional().describe('Which of its proofs, from 1, if it has several'),
+      new_proof: z.strictObject({ what: text('What proves it: something to be seen, such as "The refund is in the payment report"'), how: text('How to get it: an automated test, trying it out, a report') }).optional().describe('Only for a statement that does not say yet what proves it. The words stay the same, so nobody has to approve it'),
       seen_with: z.enum(['real', 'stand_in']).describe('stand_in: something made for the test, such as a mock or a fake, answered in place of a system or module of the company. real: all of them ran themselves, also with invented data, or with an error put in between. For work done by people: real'),
       result: z.enum(['matches', 'differs']), reference: text('Where it was seen: a link or name, so others can find it'), observed: optional('What happened. Required if it differs, and with a stand-in: say what stood in for what. No production data'),
       module: optional('The module it was seen in, if the scenario has several'), seen_on: optional('Version of that module, as named in record_module_version. Leave it out only for work done by people'),

@@ -652,9 +652,19 @@ export async function addSources(tx: Tx, graph: Graph, content: Content, list: S
 }
 
 export type EvidenceInput = {
-  statement: string; proof?: number; module?: string; seen_on?: string; seen_with: 'real' | 'stand_in'; result: 'matches' | 'differs'; reference: string; observed?: string;
+  statement: string; proof?: number; new_proof?: { what: string; how: string }; module?: string; seen_on?: string; seen_with: 'real' | 'stand_in'; result: 'matches' | 'differs'; reference: string; observed?: string;
   processes?: string[]; products?: string[]; audience?: string; conflicts_with?: string;
 };
+
+/** Says how a statement without a proof is proven. What people agreed to stays the same, so nobody has to approve it. A proof that is there already is part of what they agreed to. */
+async function describeProof(tx: Tx, scenario: string, statement: Statement, { what, how }: { what: string; how: string }) {
+  if (statement.proofs.some((p) => p.what === what && p.how === how)) return;
+  if (statement.proofs.length) {
+    throw new LoomError(`"${statement.key}" of ${scenario} says already what proves it: ${statement.proofs.map((p) => p.what).join('; ')}. Record the evidence for that, or propose another proof with revise_statements.`);
+  }
+  const added = await row<{ id: number }>(tx, 'insert into proof (outcome_id, what_proves_it, how_obtained) values ($1, $2, $3) returning id', [statement.id, what, how]);
+  statement.proofs.push({ id: added!.id, outcome_id: statement.id, what, how, recheck_days: null, due_days: null });
+}
 
 /** What was seen in the running software or the work. It is recorded for each process and product it was seen in. */
 export async function recordEvidence(tx: Tx, event: number, input: { scenario: string; proposal?: string; evidence: EvidenceInput[] }) {
@@ -664,7 +674,8 @@ export async function recordEvidence(tx: Tx, event: number, input: { scenario: s
   const names = (list: string[]) => list.map((x) => `${x} "${graph.brief(x).name}"`).join(', ');
   for (const e of input.evidence) {
     const statement = statementOf(content, e.statement);
-    if (!statement.proofs.length) throw new LoomError(`"${statement.key}" of ${id} does not say yet what would prove it. Propose to add that with revise_statements first.`);
+    if (e.new_proof) await describeProof(tx, id, statement, e.new_proof);
+    if (!statement.proofs.length) throw new LoomError(`"${statement.key}" of ${id} does not say yet what would prove it. Say it in "new_proof". That needs no approval.`);
     if (statement.proofs.length > 1 && !e.proof) throw new LoomError(`"${statement.key}" has ${statement.proofs.length} proofs. Say in "proof" which one this is: ${statement.proofs.map((p, i) => `${i + 1}: ${p.what}`).join('; ')}.`);
     const proof = statement.proofs[(e.proof ?? 1) - 1];
     if (!proof) throw new LoomError(`"${statement.key}" has no proof ${e.proof}.`);
