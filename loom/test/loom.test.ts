@@ -13,7 +13,7 @@ import { closeQuestion } from '../src/talk.ts';
 import { approveAll, checked, describeShop, draft, inEffect, openWorld, proofs, Refused, type World } from './world.ts';
 
 // Words with an underscore in the skills that are answers, not tools.
-const notTools = ['conflicts_with', 'seen_with', 'stand_in', 'looks_wrong', 'cannot_tell', 'not_affected', 'settles_questions', 'answers_needs', 'refers_to', 'source_base', 'only_situations', 'leads_to', 'only_for_products', 'recheck_every', 'due_after_start', 'ends_here', 'accepted_drawbacks'];
+const notTools = ['new_proof', 'conflicts_with', 'seen_with', 'stand_in', 'looks_wrong', 'cannot_tell', 'not_affected', 'settles_questions', 'answers_needs', 'refers_to', 'source_base', 'only_situations', 'leads_to', 'only_for_products', 'recheck_every', 'due_after_start', 'ends_here', 'accepted_drawbacks'];
 
 let world: World;
 let agent: Awaited<ReturnType<World['agent']>>;
@@ -260,6 +260,38 @@ test('evidence is full only when every statement was seen to happen in every mod
   assert.match(notifications[0].text, /no longer matches/);
   await assert.rejects(add('V9', 'matches'), refused(/It has: outcome, V1/));
   await assert.rejects(agent('record_evidence', { scenario: credit.id, evidence: [{ statement: 'V1', reference: 'x', seen_with: 'real', result: 'differs', seen_on: '3.2.0', products: ['Web shop'] }] }), refused(/what happened instead/));
+});
+
+test('how a statement is proven can be said with the evidence, without anyone approving it', async () => {
+  const other = await openWorld();
+  try {
+    const { agent } = await describeShop(other);
+    const { outcome, variations, ...rest } = draft();
+    const [v1] = variations;
+    const scenario = await inEffect(other, agent, { ...rest, outcome: { ...outcome, proofs: undefined }, variations: [v1] });
+    const { proposal } = await agent('start_proposal', { title: 'Another case', kind: 'existing', why: 'x' });
+    await agent('revise_statements', { proposal, scenario, add: [{ when: 'The till is offline', then: 'Staff try again later.', ends_here: true, sources: [{ reference: 'refund.rb:80' }] }], seen_on: '3.2.0', checked });
+    await agent('submit_proposal', { proposal });
+    const before = await other.person('PE-1')(`/proposals/${proposal}`);
+    const see = (statement: string, new_proof?: object) => agent('record_evidence', { scenario, evidence: [{ statement, new_proof, reference: 'a check', seen_with: 'real', result: 'matches', seen_on: '3.2.0', products: ['Web shop', 'Shop tills'] }] });
+    const proof = { what: 'The refund is in the payment report', how: 'Trying it out' };
+
+    await assert.rejects(see('outcome'), refused(/new_proof/));
+    assert.deepEqual((await see('outcome', proof)).not_seen_yet, ['V1']);
+    await see('outcome', proof);
+    await see('outcome');
+    await assert.rejects(see('outcome', { ...proof, what: 'Something else' }), refused(/says already.*The refund is in the payment report/), 'what is there was agreed');
+    await assert.rejects(see('V1', proof), refused(/says already/));
+    assert.equal((await see('V1')).evidence_level, 'full');
+
+    const now = await other.person('PE-1')(`/scenarios/${scenario}`);
+    assert.equal(now.version, 1, 'no new version');
+    assert.deepEqual(now.statements[0].proofs, [proof]);
+    const after = await other.person('PE-1')(`/proposals/${proposal}`);
+    assert.equal(after.revision, before.revision, 'nobody has to approve an open proposal again');
+  } finally {
+    await other.close();
+  }
 });
 
 test('what only a stand-in showed is not proven, and never hides what the real systems showed', async () => {

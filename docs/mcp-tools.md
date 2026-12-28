@@ -44,7 +44,7 @@ Answers are short, because agents pay for every word they read. `read_scenario` 
 | `delete_draft` | Delete a proposal that was never submitted |
 | `assess_impact` | Say which scenarios are affected, not affected, or unclear |
 | **Prove, deliver, and talk** | |
-| `record_evidence` | What was seen for a proof: in which processes, products, and module version, and for whom. `seen_with` says whether it ran on the real systems or with a stand-in. It can name a scenario that contradicts this one |
+| `record_evidence` | What was seen for a proof: in which processes, products, and module version, and for whom. `seen_with` says whether it ran on the real systems or with a stand-in. For a statement that does not say yet what proves it, `new_proof` says so, without a proposal. It can name a scenario that contradicts this one |
 | `record_source` | More places in the code or a document that show a statement, such as those of a second reader. It is no evidence |
 | `record_module_version` | A new version of a module: what it implements, whether it is released, and what it does not affect |
 | `record_switch` | An agreed change was switched on or off, for everyone or for one audience |

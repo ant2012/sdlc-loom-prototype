@@ -33,6 +33,7 @@ stateDiagram-v2
 | Only a process or product joins or leaves | The owners of that process and its products, and the leads who get or lose work. The others who share the scenario are notified |
 | A contract changes | The lead behind it, and the leads of modules that use it, until they confirm that their module is not affected |
 | An agreed change is given up | The product owners who agreed to it |
+| It is only said how an agreed statement is proven, and it did not say so before | Nobody. The words stay the same. To replace a proof that people agreed to, they have to approve |
 
 A process without a team of its own belongs to the team of the larger process. A company can add roles, and say what each one approves. All others who own, deliver, or have a stake are notified.
 
