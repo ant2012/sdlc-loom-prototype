@@ -7,7 +7,7 @@ import { Glyph, iconOf, kindIcons, stateIcons } from '@/icons';
 import { linkTo, many, Me, named, useApi, useKept, usePages, useSettled, versionOf, when } from '@/lib/api';
 import { Bars, Known, Steps } from '@/charts';
 import { PastActions } from './more';
-import { Action, Box, Buttons, Choice, Fact, Filters, First, Fold, Loaded, More, Note, Page, Pages, Person, Quiet, Quote, Ref, Refs, Row, Rows, SearchBox, Section, State, Linked, Wrong } from '@/parts';
+import { Action, Box, Buttons, Choice, Fact, Filters, First, Fold, Loaded, Meant, More, Note, Page, Pages, Person, Quiet, Quote, Ref, Refs, Row, Rows, SearchBox, Section, State, Linked, Wrong } from '@/parts';
 import { Messages, Talk, ToConversations } from '@/talk';
 import { Checked, Delivery, Difference, Tickets, WhatHappens } from './scenario';
 
@@ -61,6 +61,7 @@ export function Proposal({ id }: { id: string }) {
       const impacted = p.impact.map((i: any) => i.scenario.id);
       const problems = p.problems.filter((x: any) => !p.messages.some((m: any) => m.id === x.question) && !impacted.includes(x.about));
       const mine = p.approvals.find((a: any) => a.person.id === me);
+      const title = (scenario: string) => p.scenarios.map((s: any) => s.id === scenario && (s.proposed ?? s.now)?.title).find(Boolean);
       return (
         <Page path={[{ name: 'Proposals', to: '#/proposals' }, { name: p.id, id: p.id }]} title={p.name} decides
           tags={<><State value={p.state} /><Badge variant="quiet"><Glyph is={stateIcons[p.kind]} className="text-current" />{kinds[p.kind]}</Badge><span className="text-muted-foreground">revision {p.revision}, by {p.by}</span><ToConversations list={p.messages} /></>}
@@ -74,15 +75,16 @@ export function Proposal({ id }: { id: string }) {
           {problems.length > 0 && <Section title="To sort out" count={problems.length}>
             <Rows>{problems.map((x: any, i: number) => (
               <Row key={i} tags={<Badge variant={x.holds_up_the_proposal ? 'bad' : 'quiet'}>{x.holds_up_the_proposal ? <><Construction aria-hidden="true" />in the way</> : <><Eye aria-hidden="true" />worth a look</>}</Badge>}><p className="text-[15px]">{x.text}</p>
-                <Quiet>{x.about}</Quiet>
+                <Meant list={x.statements} />
+                {title(x.about) ? <Quiet><Ref to={{ id: x.about, name: title(x.about) }} /></Quiet> : x.about !== id && <Quiet>{x.about}</Quiet>}
                 {x.can_be_dismissed && mine && p.state === 'open' && <Buttons>
                   <Action label={x.other ? 'Not a real overlap' : 'Not a real problem'} about={x.text} path={`/proposals/${id}/dismiss`} body={{ finding: x.finding }} reason="reason" required done={done} /></Buttons>}</Row>
             ))}</Rows>
           </Section>}
-          {p.suggestions && <Section title="Loom suggests"><Box><ul className="grid gap-1.5">{p.suggestions.map((x: any) => <li key={x.about} className="text-[15px]"><Ref to={{ id: x.about, name: p.scenarios.map((s: any) => s.id === x.about && (s.proposed ?? s.now)?.title).find(Boolean) ?? x.about }} /> <span className="text-muted-foreground">{x.text}</span></li>)}</ul><Quiet>This holds nothing up, and nobody has to answer it.</Quiet></Box></Section>}
+          {p.suggestions && <Section title="Loom suggests"><Box><ul className="grid gap-1.5">{p.suggestions.map((x: any) => <li key={x.about} className="text-[15px]"><Ref to={{ id: x.about, name: title(x.about) ?? x.about }} /> <span className="text-muted-foreground">{x.text}</span></li>)}</ul><Quiet>This holds nothing up, and nobody has to answer it.</Quiet></Box></Section>}
           {p.builds_on && <Section title="What it builds on" count={p.builds_on.length}><Rows>{p.builds_on.map((b: any) => <BuiltOn key={`${b.for} ${b.on.id}`} b={b} />)}</Rows></Section>}
           {p.not_proven_in_production && <Section title="Will not be proven in production" count={p.not_proven_in_production.length}><Rows>{p.not_proven_in_production.map((x: any, i: number) => (
-            <Row key={i} icon={stateIcons.testing_environment} title={<Ref plain to={x.scenario} />}><p className="text-[15px]">{x.statement === 'outcome' ? 'Outcome' : x.statement}: {x.what}</p><Quiet>From a testing environment, because: {x.why_not_production}</Quiet></Row>))}</Rows>
+            <Row key={i} icon={stateIcons.testing_environment} title={<Ref plain to={x.scenario} />}><Meant list={[x]} /><p className="text-[15px]">To prove it: {x.what}</p><Quiet>From a testing environment, because: {x.why_not_production}</Quiet></Row>))}</Rows>
             <Quiet>If you know how production could show it, tell the author before you approve.</Quiet></Section>}
           {p.contract_changes && <Contracts p={p} me={me} done={done} />}
           {told?.statements > 0 && <Section title="How it is known" count={told.statements}><Box><Known s={told} /></Box></Section>}
@@ -116,8 +118,9 @@ function BuiltOn({ b }: { b: any }) {
   return (
     <Row icon={kindIcons.scenario} title={<Ref plain to={b.on} />} tags={<><Badge variant="quiet">{b.how === 'changes' ? 'changes it' : 'relies on it'}</Badge>
       <Badge variant={open.length ? 'warn' : 'good'}>{b.statements.length - open.length} of {b.statements.length} seen</Badge></>}>
-      {open.length > 0 && <Quiet>{open.map((s: any) => `${s.key}${s.known === 'differs' ? ' differs' : ''}`).join(', ')}: {open.some((s: any) => s.known === 'differs') ? 'not seen as described.' : 'nobody has seen it yet.'}</Quiet>}
-      {tested.map((s: any) => <Quiet key={s.key}>{s.key} was seen in a testing environment, because: {s.why_not_production}</Quiet>)}
+      {[['Seen, but not as described', open.filter((s: any) => s.known === 'differs')], ['Nobody has seen this yet', open.filter((s: any) => s.known !== 'differs')]].map(([label, list]) => list.length > 0 && (
+        <More key={label} label={`${label} (${list.length})`}><Meant list={list} /></More>))}
+      {tested.length > 0 && <More label={`Seen in a testing environment (${tested.length})`}><ul className="grid gap-2">{tested.map((s: any) => <li key={s.key}><Meant list={[s]} /><Quiet>Because: {s.why_not_production}</Quiet></li>)}</ul></More>}
     </Row>
   );
 }

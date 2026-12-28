@@ -268,7 +268,10 @@ test('every statement needs a proof before anyone can approve it, also for what 
   const say = (proof?: object) => agent('draft_scenario', { proposal, ...draft({ title: 'A kite is lent out', situation: 'The wind blows.', variations: [{ ...v1, proofs: proof && [proof] }] }), ...(scenario && { scenario }) });
   let scenario: string | undefined;
   ({ scenario } = await say());
-  assert.match((await stops(proposal)).join(), /"V1" does not say how it will be proven/);
+  assert.match((await stops(proposal)).join(), /A statement does not say how it will be proven/);
+  const lacks = (p: any) => p.problems.find((x: any) => x.statements).statements;
+  assert.deepEqual(lacks(await agent('read_proposal', { proposal })), ['V1'], 'agents get the short name');
+  assert.deepEqual(lacks(await world.person('PE-1')(`/proposals/${proposal}`)), [{ key: 'V1', when: v1!.when, then: v1!.then }], 'and people the words');
   const proof = { what: 'The kite is on the list', how: 'The list of the day' };
   await assert.rejects(say(proof), refused(/comes_from/), 'nobody forgets to say it');
   await assert.rejects(say({ ...proof, comes_from: 'testing_environment' }), refused(/why_not_production/));
@@ -371,6 +374,19 @@ test('a retired scenario stays in effect until it is switched off, and is kept',
   await world.person(people.Olga)(`/proposals/${proposal}/switch`, { on: true });
   assert.equal((await agent('read_scenario', { scenario: credit.id })).state, 'retired');
   await assert.rejects(world.person(people.Olga)(`/proposals/${proposal}/switch`, { on: true }), refused(/Nothing in/));
+});
+
+test('people never read a short name, also not where an agent wrote it', async () => {
+  const { found: [shelf] } = await agent('find_scenarios', { words: 'shelf' });
+  const { statements } = await agent('read_scenario', { scenario: shelf.id });
+  const when = statements.find((s: any) => s.key === 'V1').when;
+  const proposal = await startChange('Words');
+  await agent('draft_scenario', { proposal, scenario: shelf.id, ...draft(restock), questions: ['V1: is that so? See V99, "outcome", and https://example.org/V1.'] });
+  const asked = async (from: any) => from.messages.find((m: any) => m.kind === 'question').text;
+  assert.match(await asked(await agent('read_proposal', { proposal })), /^V1: is/);
+  await agent('submit_proposal', { proposal });
+  assert.equal(await asked(await world.person('PE-1')(`/proposals/${proposal}`)), `“${when}”: is that so? See V99, what happens normally, and https://example.org/V1.`);
+  await agent('withdraw_proposal', { proposal, reason: 'Only a test' });
 });
 
 test('an agent reads a proposal in parts, and edits do not repeat its questions', async () => {

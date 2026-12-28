@@ -140,7 +140,7 @@ function NotProven({ filter }: { filter: string }) {
   return (
     <Section title="Not proven yet" count={list.total}><Fold title="Nobody has seen these happen yet">
       <Pages from={list} none="">{(found) => <Rows flat>{found.map((s: any) => (
-        <Row key={s.statement} to={linkTo(s.statement.split(' ')[0])} title={s.scenario} note={s.statement} tags={s.why === 'looks_wrong' && <Wrong n={1} />}><p>{s.when && `${s.when}: `}{s.then}</p></Row>))}</Rows>}</Pages></Fold></Section>
+        <Row key={s.statement} to={linkTo(s.statement.split(' ')[0])} title={s.scenario} note={s.statement.split(' ')[0]} tags={s.why === 'looks_wrong' && <Wrong n={1} />}><p>{s.when && `${s.when}: `}{s.then}</p></Row>))}</Rows>}</Pages></Fold></Section>
   );
 }
 

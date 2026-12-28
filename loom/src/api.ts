@@ -17,6 +17,7 @@ import * as talk from './talk.ts';
 import { summary } from './summary.ts';
 import { above, aboveScenario, readTree } from './tree.ts';
 import * as watch from './watch.ts';
+import { inWords } from './words.ts';
 import * as work from './work.ts';
 
 const text = z.string().trim().min(1);
@@ -120,7 +121,7 @@ export function apiHandler(pool: pg.Pool) {
     if (req.method === 'GET') {
       const found = match(gets, path);
       if (!found) throw new NotFound('There is nothing at this address.');
-      return read(pool, personIn(req), (tx) => found.route(tx, found.id, Object.fromEntries(url.searchParams)));
+      return read(pool, personIn(req), async (tx) => inWords(tx, await found.route(tx, found.id, Object.fromEntries(url.searchParams))));
     }
     const found = req.method === 'POST' && match(posts, path);
     if (!found) throw new NotFound('There is nothing at this address.');

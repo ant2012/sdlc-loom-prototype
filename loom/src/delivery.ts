@@ -416,7 +416,7 @@ async function switchPlace(tx: Tx, c: Change, base: Content, on: boolean, whom: 
 
 // ---- What does not fit ----
 
-export type Point = { kind: string; about: string; text: string; people: string[] };
+export type Point = { kind: string; about: string; text: string; statements?: string[]; people: string[] };
 
 /** What is in effect only for some, or switched off. */
 export async function rolloutPoints(tx: Tx, graph: Graph, only?: string): Promise<Point[]> {

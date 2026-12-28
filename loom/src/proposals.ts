@@ -198,7 +198,7 @@ function compare(draft: Content, base: Content) {
 export type BuiltOn = {
   /** The scenario in the proposal, and the one it builds on. */
   for: string; on: Brief; how: 'changes' | 'relies_on';
-  statements: { key: string; then: string; known: 'proven' | 'not_yet' | 'differs'; comes_from?: ComesFrom; why_not_production?: string }[];
+  statements: { key: string; when?: string; then: string; known: 'proven' | 'not_yet' | 'differs'; comes_from?: ComesFrom; why_not_production?: string }[];
 };
 
 /** What is in effect today and a change starts from: the statements it words differently or drops, and the scenarios it relies on. A change on top of one that is not in effect yet has nothing to look at. */
@@ -212,7 +212,7 @@ export async function buildsOn(tx: Tx, graph: Graph, parts: Part[]): Promise<Bui
     return which.map((s) => {
       const known = differs.includes(s) ? 'differs' as const : missing.includes(s) ? 'not_yet' as const : 'proven' as const;
       const test = tested.find((t) => t.statement === s);
-      return { key: s.key, then: s.result, known, ...(known === 'proven' && { comes_from: test ? 'testing_environment' as const : 'production' as const }), ...(test && { why_not_production: test.why }) };
+      return { key: s.key, ...(s.condition && { when: s.condition }), then: s.result, known, ...(known === 'proven' && { comes_from: test ? 'testing_environment' as const : 'production' as const }), ...(test && { why_not_production: test.why }) };
     });
   };
   const says = (s: Content['statements'][number]) => JSON.stringify([s.condition, s.result, [...s.only_for].sort(), s.ends_here]);
@@ -229,7 +229,7 @@ export async function buildsOn(tx: Tx, graph: Graph, parts: Part[]): Promise<Bui
 async function whereSeen(tx: Tx, graph: Graph, parts: Part[]) {
   const builds_on = await buildsOn(tx, graph, parts);
   const outside = parts.flatMap(({ scenario_id, draft, base }) => (draft?.statements ?? []).filter((s) => !base?.statements.some((b) => b.id === s.id))
-    .flatMap((s) => s.proofs.filter((p) => p.comes_from === 'testing_environment').map((p) => ({ scenario: graph.brief(scenario_id), statement: s.key, what: p.what, why_not_production: p.why_not_production! }))));
+    .flatMap((s) => s.proofs.filter((p) => p.comes_from === 'testing_environment').map((p) => ({ scenario: graph.brief(scenario_id), statement: s.key, ...(s.condition && { when: s.condition }), then: s.result, what: p.what, why_not_production: p.why_not_production! }))));
   return { ...(builds_on.length && { builds_on }), ...(outside.length && { not_proven_in_production: outside }) };
 }
 
@@ -299,14 +299,14 @@ async function impactOf(tx: Tx, graph: Graph, proposal: Proposal, parts: Part[])
 
 // ---- Problems ----
 
-export type Problem = { finding?: number; question?: number; holds_up_the_proposal: boolean; about: string; text: string; can_be_dismissed?: true; other?: string };
+export type Problem = { finding?: number; question?: number; holds_up_the_proposal: boolean; about: string; text: string; statements?: string[]; can_be_dismissed?: true; other?: string };
 
 async function problemsOf(
   tx: Tx, graph: Graph, proposal: Proposal, parts: Part[], impact: ImpactRow[], gaps: string[], contracts: ContractChange[],
 ): Promise<Problem[]> {
   const problems: Problem[] = [];
   const stop = (about: string, text: string, more: Partial<Problem> = {}) => problems.push({ holds_up_the_proposal: true, about, text, ...more });
-  const note = (about: string, text: string) => problems.push({ holds_up_the_proposal: false, about, text });
+  const note = (about: string, text: string, more: Partial<Problem> = {}) => problems.push({ holds_up_the_proposal: false, about, text, ...more });
 
   const withdraws = (await changesOf(tx, proposal.id)).flatMap((c) => (c.withdraws ? [c.withdraws] : []));
   if (!parts.length && !contracts.length && !withdraws.length) stop(proposal.id, 'It contains no scenario and no contract change.');
@@ -342,15 +342,18 @@ async function problemsOf(
     if (!draft.processes.length) stop(id, 'No business process expects it.');
     if (!draft.modules.length) stop(id, 'No module delivers it.');
     if (byPeople(draft) && !draft.teams.length) stop(id, 'People carry out a part of it, but no business ops team carries out its processes.');
+    const isKept = (s: Content['statements'][number]) => !!base?.statements.some((b) => b.id === s.id);
+    const lack = (which: Content['statements'], one: string, several: string) => {
+      if (which.length) stop(id, which.length === 1 ? `A statement ${one}` : `${which.length} statements ${several}`, { statements: which.map((s) => s.key) });
+    };
+    lack(draft.statements.filter((s) => !s.proofs.length), 'does not say how it will be proven.', 'do not say how they will be proven.');
+    if (existing) lack(draft.statements.filter((s) => !sourced.has(s.id) && !isKept(s)), 'has no reference to what it was taken from.', 'have no reference to what they were taken from.');
     for (const s of draft.statements) {
-      if (!s.proofs.length) stop(id, `"${s.key}" does not say how it will be proven.`);
-      const kept = base?.statements.some((b) => b.id === s.id);
-      if (existing && !sourced.has(s.id) && !kept) stop(id, `"${s.key}" has no reference to what it was taken from.`);
       const elsewhere = s.only_for.filter((p) => !draft.products.includes(p));
-      if (elsewhere.length && !kept) stop(id, `"${s.key}" is only for ${elsewhere.map((p) => graph.item(p).name).join(', ')}, which the scenario does not apply to.`);
+      if (elsewhere.length && !isKept(s)) stop(id, `"${s.key}" is only for ${elsewhere.map((p) => graph.item(p).name).join(', ')}, which the scenario does not apply to.`);
     }
     const against = judged.get(draft.id)!.differs;
-    if (against.length) note(id, `What was seen differs from it: ${against.map((s) => s.key).join(', ')}.`);
+    if (against.length) note(id, 'What was seen differs from it.', { statements: against.map((s) => s.key) });
     if (base && draft.based_on !== base.id) note(id, `It was drafted before version ${base.number} was agreed. Check that it keeps what that version changed.`);
   }
 

@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Glyph, iconOf, kindIcons, pointIcon, stateIcons } from '@/icons';
 import { linkTo, many, Me, named, useApi, useKept, usePages, when, words } from '@/lib/api';
 import { Bars } from '@/charts';
-import { Action, Box, Buttons, Choice, Fact, Filters, First, Fold, Page, Pages, Quiet, Quote, Ref, Refs, Row, Rows, Section, State, Tags, Linked } from '@/parts';
+import { Action, Box, Buttons, Choice, Fact, Filters, First, Fold, Meant, Page, Pages, Quiet, Quote, Ref, Refs, Row, Rows, Section, State, Tags, Linked } from '@/parts';
 
 /** What each kind of point is called in the filter. */
 export const kinds: Record<string, string> = {
@@ -20,6 +20,7 @@ export const PointRows = ({ list, done }: { list: any[]; done: () => void }) => 
   <Rows>{list.map((p, n) => (
     <Row key={n} icon={p.about ? iconOf(p.about.id) : pointIcon('work_without_scenario')} title={p.about ? <Ref plain to={p.about} /> : p.ticket} tags={<Badge variant="quiet"><Glyph is={pointIcon(p.kind)} className="text-current" />{kinds[p.kind] ?? words(p.kind)}</Badge>}>
       <p>{p.text}</p>
+      <Meant list={p.statements} />
       {p.people.length > 0 && <Quiet>For {p.people.slice(0, 4).map((x: any) => x.name).join(', ')}{p.people.length > 4 && ` and ${p.people.length - 4} more`}</Quiet>}
       {p.kind === 'work_without_scenario' && <Buttons><Action label="It changes nothing expected" about={p.text} path={`/tickets/${encodeURIComponent(p.ticket)}/no-scenario`} reason="reason" required done={done} /></Buttons>}
     </Row>
