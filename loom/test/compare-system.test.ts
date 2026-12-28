@@ -18,7 +18,7 @@ write('project.json', JSON.stringify({
   start: 'echo "start $VERSION" >> history; [ "$VERSION" != 9 ]; echo "$VERSION" > "running-$COMPOSE_PROJECT_NAME"',
   stop: 'echo "stop $VERSION" >> history; rm -f "running-$COMPOSE_PROJECT_NAME"',
   run: 'sh "$CHECK"', new_every_time: ['MO\\d+'],
-  checks: [{ file: 'fee.sh' }, { file: 'broken.sh', statements: ['SC-2 V1'] }],
+  checks: [{ file: 'fee.sh' }, { file: 'slow.sh' }, { file: 'broken.sh', statements: ['SC-2 V1'] }],
 }));
 write('fee.sh', `v=$(cat "running-$COMPOSE_PROJECT_NAME")
 echo "CHECK {\\"statement\\":\\"SC-1 V1\\",\\"case\\":\\"fee\\",\\"holds\\":$([ "$v" = 1 ] && echo true || echo false),\\"saw\\":{\\"order\\":\\"MO$$\\",\\"fee\\":$v}}"
@@ -26,6 +26,17 @@ echo 'CHECK {"statement":"SC-1 V2","case":"nothing","holds":true,"saw":"nothing"
 [ "$v" = 1 ]
 `);
 write('broken.sh', 'exit 3\n');
+write('slow.sh', `[ "$(cat "running-$COMPOSE_PROJECT_NAME")" = 1 ] || sleep 3.5
+echo 'CHECK {"statement":"SC-3 V1","case":"wait","saw":"done"}'
+`);
+
+test('notices that a version is much slower, though it does the same', () => {
+  const done = main('2', '--check', 'slow');
+  assert.equal(done.status, 0, done.stderr);
+  assert.match(done.stdout, /\| SC-3 V1 \| Same \|/);
+  assert.match(done.stdout, /## Much slower[^#]*\| SC-3 V1 \| wait \| 0\.\d s, 0\.\d s \| 3\.\d s \| slow\.sh \|/);
+  rmSync(join(folder, 'history'));
+});
 
 test('starts each version from fresh, the old one twice, and removes it again', () => {
   const json = join(folder, 'result.json');

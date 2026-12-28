@@ -5,7 +5,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { availableParallelism, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { readSeen, type Run } from './compare.ts';
+import { readSeen, type Arrived, type Run } from './compare.ts';
 
 const exec = promisify(execFile);
 
@@ -39,13 +39,15 @@ async function some<T>(list: (() => Promise<T>)[], limit: number): Promise<T[]> 
 }
 
 /** Runs a command and keeps everything it prints. */
-function capture(args: string[], input?: { git: string[] }, seconds?: number): Promise<{ code: number | null; output: string; late: boolean }> {
+function capture(args: string[], input?: { git: string[] }, seconds?: number): Promise<{ code: number | null; output: string; arrived: Arrived; late: boolean }> {
   return new Promise((done, failed) => {
     const child = spawn('docker', args, { stdio: [input ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
     let output = '';
+    const arrived: Arrived = [];
+    const began = performance.now();
     let late = false;
     const timer = seconds && setTimeout(() => { late = true; child.kill(); }, seconds * 1000);
-    for (const stream of [child.stdout!, child.stderr!]) stream.setEncoding('utf8').on('data', (text) => { output += text; });
+    for (const stream of [child.stdout!, child.stderr!]) stream.setEncoding('utf8').on('data', (text) => { output += text; arrived.push([output.length, (performance.now() - began) / 1000]); });
     if (input) {
       const git = spawn('git', input.git, { stdio: ['ignore', 'pipe', 'inherit'] });
       git.stdout.pipe(child.stdin!);
@@ -53,7 +55,7 @@ function capture(args: string[], input?: { git: string[] }, seconds?: number): P
       git.on('close', (code) => { if (code) failed(new Error(`git ${input.git.join(' ')} ended with code ${code}`)); });
     }
     child.on('error', failed);
-    child.on('close', (code) => { clearTimeout(timer || undefined); done({ code, output, late }); });
+    child.on('close', (code) => { clearTimeout(timer || undefined); done({ code, output, arrived, late }); });
   });
 }
 
@@ -118,7 +120,7 @@ export async function runAll({ folder, project, old, new: now, checks, jobs, log
     say(`Running ${plan.length * 3} times, ${limit} at once`);
     const broken: string[] = [];
     const one = async ({ check, setting, variables }: (typeof plan)[number], which: 'old' | 'again' | 'new') => {
-      const { code: exit, output, late } = await capture([
+      const { code: exit, output, arrived, late } = await capture([
         ...base(volumes[which === 'new' ? 'new' : 'old']), '--name', `${id}-${randomUUID().slice(0, 8)}`,
         // The checks work with invented data, and reach nothing outside.
         '--network', 'none', ...Object.entries({ ...variables, CHECK: `/project/${check.file}` }).flatMap(([k, v]) => ['-e', `${k}=${v}`]), image, 'sh', '-c', project.run,
@@ -129,7 +131,7 @@ export async function runAll({ folder, project, old, new: now, checks, jobs, log
         const run = { old: 'first run of the old version', again: 'second run of the old version', new: 'new version' }[which];
         broken.push(`${check.file}${setting && `, ${setting}`}, ${run}: ${late ? 'took too long and was stopped' : `ended with code ${exit}`}. See ${name}.log`);
       }
-      return readSeen(output);
+      return readSeen(output, arrived);
     };
     const seen = await some(plan.flatMap((p) => (['old', 'again', 'new'] as const).map((which) => () => one(p, which))), limit);
     return {

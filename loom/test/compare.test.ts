@@ -68,3 +68,25 @@ test('texts that are new every time are made equal, inside of everything a check
   assert.deepEqual(first, second);
   assert.deepEqual(first![0]!.saw, { said: ['… is done', { of: '…' }], pieces: 12 });
 });
+
+test('takes the time between the lines, also when they arrive in pieces or together', () => {
+  const line = (name: string) => `CHECK {"statement":"SC-1 V1","case":"${name}","saw":"x"}\n`;
+  const [a, b, c] = ['one', 'two', 'three'].map(line) as [string, string, string];
+  const output = `start\n${a}${b}${c}`;
+  const seen = readSeen(output, [[6, 1], [6 + a.length, 4], [6 + a.length + 20, 5], [output.length, 9]]);
+  assert.deepEqual(seen.map((s) => s.seconds), [4, 5, 0]);
+  assert.equal('seconds' in readSeen(output)[0]!, false);
+});
+
+test('lists what became much slower, and leaves the answer as it is', () => {
+  const took = (seconds: number, a = 1) => [{ ...saw({ a }), seconds }];
+  const slow = one(took(1), took(5), took(190));
+  assert.deepEqual([slow.answer, slow.cases[0]!.slower], ['same', { old: 1, again: 5, new: 190 }]);
+  assert.equal(one(took(1), took(5), took(9)).cases[0]!.slower, undefined, 'not twice the slower old run');
+  assert.equal(one(took(0.1), took(0.1), took(2)).cases[0]!.slower, undefined, 'too short to matter');
+  assert.equal(one(took(190), took(190), took(1)).cases[0]!.slower, undefined, 'faster');
+  assert.deepEqual(one(took(1), took(1), took(9, 2)).cases[0]!.slower, { old: 1, again: 1, new: 9 }, 'also when it came out differently');
+  const text = render({ old: 'o', new: 'n', results: [slow], broken: [] });
+  assert.match(text, /## Much slower[^#]*\| SC-1 V1 \| one \| 1\.0 s, 5\.0 s \| 190 s \| a\.sh \|/);
+  assert.doesNotMatch(render({ old: 'o', new: 'n', results: [one(took(1), took(1), took(1))], broken: [] }), /slower/);
+});

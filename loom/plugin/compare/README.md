@@ -66,6 +66,10 @@ It ends with 0 if every statement has an answer, also if some are different: whe
 
 "Same" is only as good as the cases. A check that never touches the changed code also says "same".
 
+**Much slower** is a list of its own, and never changes an answer. A case is on it if the new version took at least twice as long as the slower of the two old runs, and at least three seconds more. The program takes the time between the lines that a check prints. So a check has to print each line at once, and the time includes getting the case ready.
+
+For OpenLMIS 3.18.0 and 3.19.2, it listed the four cases with a request for 1,003 products, one of them with 17 seconds before and 638 after. The answers of all four are the same, so without the times nobody would have noticed. No other case of the 84 statements was listed.
+
 ## Add a check
 
 The [prove skill](../skills/prove/SKILL.md) lets an agent write the checks, run this program, and record the evidence in Loom.
@@ -138,6 +142,7 @@ Five real changes. Each ran with the legacy promotions and without them.
 
 - The same checks run on both versions, so a version that renames a page or an API path gives "cannot tell".
 - A system that is started as a whole is compared alone. What is connected to it does not run.
+- Time is only noticed if it is much longer. Versions that are built from their code run next to each other, which makes their times less exact.
 - The old version runs twice. Something that changes by itself only now and then can still look like a difference.
 - Building both versions is the hard part. For Solidus it took fixed versions of Rails and of one library.
 
