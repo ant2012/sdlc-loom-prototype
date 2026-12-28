@@ -38,7 +38,8 @@ async function otherPoints(tx: Tx, graph: Graph): Promise<Point[]> {
        join proposal_change_module m on m.proposal_change_id = c.id
      where c.kind = 'retire' and n.state = 'retired' and not exists (select from module_version b where b.module_id = m.module_id and b.id >= m.implemented_in_id and b.released_at is not null) order by n.scenario_id, m.module_id`,
   );
-  const unproven = await unprovenAnswers(tx);
+  // Only what people had to confirm, because it refers to what changed. The others are marked on their own pages: nobody can look at dozens.
+  const unproven = (await unprovenAnswers(tx)).filter((u) => u.confirmed);
   const known = new Map((await currentContents(tx, [...leftovers.map((l) => l.scenario_id), ...unproven.map((u) => u.scenario_id)])).map((c) => [c.scenario_id, peopleBehind(graph, c)]));
   const old = await rows(
     tx,
@@ -55,7 +56,7 @@ async function otherPoints(tx: Tx, graph: Graph): Promise<Point[]> {
     // One for each change, however many scenarios it could have affected. The page of each scenario has the reason.
     ...[...Map.groupBy(unproven, (u) => u.proposal_id)].map(([id, list]) => ({
       kind: 'not_proven', about: id, people: unique(list.flatMap((u) => known.get(u.scenario_id) ?? [])),
-      text: `${list.length === 1 ? 'A scenario was' : `${list.length} scenarios were`} said not to be affected by it, and no evidence shows that yet: ${list.map((u) => `${u.scenario_id} "${graph.item(u.scenario_id).name}"`).join(', ')}.`,
+      text: `${list.length === 1 ? 'A scenario refers' : `${list.length} scenarios refer`} to what it changes. People confirmed that ${list.length === 1 ? 'it is' : 'they are'} not affected, but nothing seen since then shows it: ${list.map((u) => `${u.scenario_id} "${graph.item(u.scenario_id).name}"`).join(', ')}.`,
     })),
     ...old.map((v) => ({ kind: 'old_contract', about: v.contract_id, text: `Nobody uses version ${v.number} any more, so it can be removed.`, people: unique(graph.to(v.contract_id, 'exposes').flatMap((m) => graph.leadsFor(m)).map((a) => a.approves)) })),
     ...needs.map((n) => ({ kind: 'need_unanswered', about: n.id, text: `${n.stakeholder?.name ?? 'A customer'} is waiting for an answer.`, people: n.owners.map((o) => o.id) })),

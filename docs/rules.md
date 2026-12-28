@@ -87,7 +87,17 @@ Loom lists the scenarios to look at. The agent reads the change and assesses the
 - **Shared modules are a weak hint, but not a useless one.** In the [replay](https://github.com/ant2012/sdlc-loom-prototype/blob/2e026184b770cf0a6d671085626d833a6d931091/docs/replay.md) of real changes they named up to 14 of 23 scenarios. Of the four affected scenarios that were found with Loom so far, three were found only through one. Nobody knows how many were missed.
 - **Tried on the 12 changes proposed for the company:** 66 scenarios need an answer, where sharing a module alone used to ask for 105. Another 85 are only named, 17 at most for one change. For PP-494, two searches in business words gave both scenarios that it really affects, without using any link.
 - **Tested with eight invented changes on 28 December 2026.** Two agents read each change, with only Loom and the skill. Before that, 20 affected scenarios were written down, 15 of them in another process. One reader called all 20 affected, the other one 19, and could not tell for one. Both also found the same 10 that nobody had written down. Of these 30, Loom asked about 12, only named 11, and had no link to 7. A search with nothing but the words of the change gave all 7, among 14 to 21 scenarios for each change.
-- **The test does not show how it works in a large company.** There were only about 60 scenarios, and the readers read nearly all of them. With thousands, nobody can, and it depends on the links and the search. The changes and the answers also came from the same agent that built the search.
+- **The readers show how well agents judge, not how well they find.** There were only about 60 scenarios, and the readers read nearly all of them. The changes and the answers also came from the same agent that built the search.
+- **The search was tried with more scenarios, on a copy.** The table says how many of the 7 without a link were among the eight closest of any search. The readers knew the scenarios when they chose their words, so new readers may find less.
+
+  | Added to our 61 | Words of the change only | Words of the readers |
+  | --- | --- | --- |
+  | Nothing | 7 | 7 and 7 |
+  | 4,903 texts of a public manual for business software | 6 | 7 and 7 |
+  | Our scenarios for 40 invented businesses, with every important noun replaced | 7 | 7 and 7 |
+  | The same, with half of these nouns replaced | 4 | 5 and 5 |
+
+  So the size alone does little harm. Many scenarios in nearly the same words do. Giving rare words more weight made the last case worse, so the search stays as it is.
 - **Affected** means the scenario has to join the proposal. The reason says how: a statement is no longer true, or there is a new case.
 - **Not affected** is a suggestion until everyone who would approve that scenario confirms it. It stays marked as having no evidence, until people have the change and the scenario is seen as described after that. If the evidence then shows that the software does what the other scenario says, the two are in conflict.
 - **Cannot tell** is stored and shown like the other answers. So is "not assessed yet". Neither can be mistaken for "not affected".
@@ -121,7 +131,7 @@ One list shows everything that does not fit together, with the people who can do
 
 | About | What is pointed out |
 | --- | --- |
-| Evidence | What was seen differs. "Not affected" that nothing proves, once for each change. A change that the software did already, such as better words, has nothing to prove. Scenarios in conflict, until newer evidence shows no conflict |
+| Evidence | What was seen differs. "Not affected" that people confirmed and nothing proves, once for each change. Answers that nobody had to confirm are only marked on the page of the scenario. A change that the software did already, such as better words, has nothing to prove. Scenarios in conflict, until newer evidence shows no conflict |
 | Delivery | In effect only for some, or switched off. Changes of a batch that people do not have together |
 | Leftovers | Code of a retired scenario, contract versions that nobody uses |
 | User needs | Without an answer, or contradicting something |
