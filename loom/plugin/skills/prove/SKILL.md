@@ -11,7 +11,7 @@ Goal: evidence that anyone can repeat. Reading code shows what it says. Only run
 
 1. `read_scenario`. Choose the statements to prove: doubtful ones first, then those about money or that cannot be undone.
 2. Write one small check for each statement. It sets up the situation, does what the person does, and prints what they would get, as one line for each case:
-   `CHECK {"statement": "SC-12 V3", "case": "paid order", "saw": {"total": "110.0"}}`. A case that should stay the same also has `"control": true`.
+   `CHECK {"statement": "SC-12 V3", "case": "paid order", "holds": true, "saw": {"total": "110.0"}}`. `holds` says whether the statement is true. A case that should stay the same also has `"control": true`.
 3. Enter the way people do: through the screen's or API's own path, not an inner method. An inner method can skip a check or a rollback, and then gives a wrong answer.
 4. Add a control: the same steps without the doubtful part. Only the difference between the two shows what the doubtful part causes.
 5. Run it.
@@ -55,7 +55,15 @@ If the program cannot be used, do the same by hand: two separate copies of the c
 
 If running shows that a scenario is wrong or incomplete, correct it first with `revise_statements`: on its open proposal, or on a new one. Then record the evidence for the corrected version, because evidence belongs to one version.
 
-First `record_module_version`, if Loom does not know the version you ran. Then `record_evidence`, with the statement, which of its proofs it is, the reference, the version, what was seen, and in `seen_with` whether it was `real` or a `stand_in`. If the statement does not say yet what proves it, say so in `new_proof`. That needs no proposal. With a stand-in, say in `observed` what stood in for what. If the scenario has several processes, products, or modules, name those you ran it in: the others are still to be proved. Record what differs as well, and say in `observed` what happened instead. If the software does something it probably should not, use `mark_as_wrong`. For a version that is only proposed, name the proposal.
+First `record_module_version`, if Loom does not know the version you ran.
+
+If the check prints `holds` for each case, let the [recording program](../../record/README.md) do it. It runs the check and records what it saw, with a link to the exact commit, so the check has to be committed and pushed. Look at it with `--dry-run` first:
+
+```sh
+node "${CLAUDE_PLUGIN_ROOT}/record/main.ts" <file of the check> --version <module>=<version> --dry-run
+```
+
+For what it leaves out, and for everything else, use `record_evidence`, with the statement, which of its proofs it is, the reference, the version, what was seen, and in `seen_with` whether it was `real` or a `stand_in`. If the statement does not say yet what proves it, say so in `new_proof`. That needs no proposal. With a stand-in, say in `observed` what stood in for what. If the scenario has several processes, products, or modules, name those you ran it in: the others are still to be proved. Record what differs as well, and say in `observed` what happened instead. If the software does something it probably should not, use `mark_as_wrong`. For a version that is only proposed, name the proposal.
 
 If the software differs because it does what another scenario says, the two cannot both be true. Name the other one in `conflicts_with`.
 
