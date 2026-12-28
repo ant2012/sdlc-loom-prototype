@@ -160,6 +160,17 @@ test('a contract change needs the leads of affected modules, until they confirm 
   assert.ok((await agent('list_points', { kind: 'old_contract' })).total === 1);
   shown = await agent('describe_contract', { contract, versions: [{ number: 1, dropped_in: '3.3.0' }] });
   assert.equal(shown.versions[0].removed, true);
+
+  // Approving the proposal says enough, so nobody has to confirm on top of it.
+  const { proposal: next } = await agent('start_proposal', { title: 'Refund in parts', kind: 'change', why: 'Asked for.' });
+  await agent('propose_contract_change', { proposal: next, contract, promise: 'Refunds parts.', effects: [{ module: 'Stock', answer: 'not_affected', reason: 'v2 stays.' }] });
+  await agent('submit_proposal', { proposal: next });
+  const waiting = async () => (await read(next)).contract_changes[0].users[0].waiting_for;
+  assert.deepEqual((await waiting()).map((p: any) => p.name.split(' ')[0]), ['Nora']);
+  await as('Nora')(`/proposals/${next}/answer`, { revision: (await read(next)).revision, answer: 'approve' });
+  assert.equal(await waiting(), undefined);
+  assert.equal(await approveAll(world, next), 'agreed');
+  assert.equal(await waiting(), undefined);
 });
 
 test('a process that joins a scenario asks only its own owners, and needs its own evidence', async () => {

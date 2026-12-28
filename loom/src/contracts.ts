@@ -41,13 +41,19 @@ export async function addContractApprovers(tx: Tx, to: Approvers, changes: Contr
 /** The leads who can say whether a module is affected. */
 export const leadsBehind = (graph: Graph, module: string) => unique(graph.leadsFor(module).map((a) => a.approves));
 
-export const showChanges = (graph: Graph, changes: ContractChange[]) => changes.map((c) => ({
+const waiting = (graph: Graph, module: string, approved: Set<string>) => {
+  const leads = leadsBehind(graph, module);
+  const missing = leads.filter((p) => !approved.has(p));
+  return (missing.length > 0 || !leads.length) && { waiting_for: missing.map((p) => graph.brief(p)) };
+};
+
+/** `approved` are those who approved the proposal, so nothing waits for them. Without it, the proposal is decided and waits for nobody. */
+export const showChanges = (graph: Graph, changes: ContractChange[], approved?: Set<string>) => changes.map((c) => ({
   contract: graph.brief(c.contract_id), new_version: c.number, promise: c.promise, why: c.why || undefined,
   users: c.users.map((u) => ({
     module: graph.brief(u.module), answer: u.answer, reason: u.reason || undefined,
     ...(u.answer === 'not_affected' && { without_evidence: true }),
-    ...(u.confirmed_by ? { confirmed_by: graph.brief(u.confirmed_by) }
-      : u.answer === 'not_affected' && { waiting_for: leadsBehind(graph, u.module).map((p) => graph.brief(p)) }),
+    ...(u.confirmed_by ? { confirmed_by: graph.brief(u.confirmed_by) } : u.answer === 'not_affected' && approved && waiting(graph, u.module, approved)),
   })),
 }));
 
@@ -152,7 +158,7 @@ export async function proposeContractChange(
     await tx.query('insert into impact (proposal_id, proposal_revision, module_id, result, reason) values ($1, $2, $3, $4, $5)', [proposal.id, revision, module, e.answer, e.reason]);
   }
   await afterEdit(tx, event, proposal.id);
-  return { ...(await summary(tx, proposal.id)), contract_changes: showChanges(graph, await changesIn(tx, graph, proposal.id)) };
+  return { ...(await summary(tx, proposal.id)), contract_changes: showChanges(graph, await changesIn(tx, graph, proposal.id), new Set()) };
 }
 
 export async function dropContractChange(tx: Tx, event: number, actor: Actor, input: { proposal: string; contract: string }) {
