@@ -189,15 +189,21 @@ test('"not affected" stays marked until evidence shows it, and otherwise becomes
     ...draft(), title: 'A voucher is granted', situation: 'Someone prefers a coupon.', refers_to: [refund],
     outcome: { then: 'Their balance grows.', proofs: proofs('Look at the balance'), sources: [{ reference: 'c.rb:1' }] }, variations: one,
   });
+  const beside = await inEffect(world, agent, {
+    ...draft(), title: 'A receipt is printed', situation: 'Someone wants paper.',
+    outcome: { then: 'The printer hums.', proofs: proofs('Listen to the printer'), sources: [{ reference: 'p.rb:1' }] }, variations: one,
+  });
   const proposal = await startChange('The customer gets the price in coins.');
-  await agent('assess_impact', { proposal, assessments: [{ scenario: near, answer: 'not_affected', reason: 'Other money.' }] });
+  await agent('assess_impact', { proposal, assessments: [{ scenario: near, answer: 'not_affected', reason: 'Other money.' }, { scenario: beside, answer: 'not_affected', reason: 'Only paper.' }] });
   await agent('submit_proposal', { proposal });
   for (const p of (await read(proposal)).impact.find((i: any) => i.scenario.id === near).waiting_for) await world.person(p.id)(`/proposals/${proposal}/not-affected`, { scenario: near });
   await approveAll(world, proposal);
   assert.deepEqual((await scenario(near)).not_affected_without_evidence.map((n: any) => n.change.id), [proposal]);
+  assert.equal((await scenario(beside)).not_affected_without_evidence.length, 1, 'it is marked, too');
   const unproven = async (about: string) => (await agent('list_points', { kind: 'not_proven' })).found.filter((p: any) => p.about.id === about);
   const [point, ...more] = await unproven(proposal);
   assert.ok(point.text.includes(near) && point.people.length > 0 && !more.length, 'one point for each change');
+  assert.ok(!point.text.includes(beside), 'nobody had to confirm it');
 
   await agent('record_module_version', { module: 'Payments', version: 'r6', implements: [refund], released: true });
   const see = (result: string, more = {}) => agent('record_evidence', { scenario: near, evidence: ['outcome', 'V1'].map((statement) => ({ statement, reference: 'spec', comes_from: 'production', result, observed: result === 'differs' ? 'Something else happened' : undefined, seen_on: 'r6', ...everywhere, ...more })) });

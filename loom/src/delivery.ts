@@ -452,9 +452,9 @@ export async function rolloutPoints(tx: Tx, graph: Graph, only?: string): Promis
  * A proposal that only describes what is there changes no software, and neither does one whose modules had it all before. They leave nothing to prove.
  */
 export async function unprovenAnswers(tx: Tx, only?: string[]) {
-  const answers = await rows<{ proposal_id: string; scenario_id: string; reason: string; began: Date | null }>(
+  const answers = await rows<{ proposal_id: string; scenario_id: string; reason: string; confirmed: boolean; began: Date | null }>(
     tx,
-    `select i.proposal_id, i.scenario_id, i.reason, (
+    `select i.proposal_id, i.scenario_id, i.reason, exists (select from impact_confirmation c where c.impact_id = i.id) as confirmed, (
        select min(case when x.started_at >= p.agreed_at then x.started_at else x.ended_at end) from proposal_change c left join scenario_version own on own.id = c.scenario_version_id
          join scenario_version v on v.scenario_id = coalesce(own.scenario_id, c.scenario_id) join in_effect x on x.scenario_version_id = v.id
        where c.proposal_id = p.id and (c.scenario_version_id is null or v.id = c.scenario_version_id) and (x.started_at >= p.agreed_at or x.ended_at >= p.agreed_at)) as began
