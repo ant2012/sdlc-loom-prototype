@@ -296,7 +296,8 @@ The leads behind affected modules approve. A module counts as affected until its
     (tx, event, i) => proposals.dropFromProposal(tx, event, actor, i));
   change('assess_impact', `Say how a proposed change affects other scenarios. Do it when the drafts are finished: a revision makes the answers outdated.
 Read the change itself, not only names and links. For each scenario ask two things: is every statement still true, and is there a new case in its situation?
-Loom lists scenarios that are linked. Add any other you find: effects outside the links are easy to miss.`, {
+Loom lists scenarios that are linked, and wants an answer for each. For other processes with the same modules it gives only the names: read them, and answer for those that the change could concern.
+Add any other you find: effects outside the links are easy to miss.`, {
     proposal: ref('proposal'),
     assessments: z.array(z.strictObject({
       scenario: ref('scenario'),

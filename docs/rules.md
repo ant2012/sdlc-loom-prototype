@@ -78,9 +78,11 @@ Loom lists the scenarios to look at. The agent reads the change and assesses the
 | Found because | Until it is cleared |
 | --- | --- |
 | It refers to a scenario in the proposal | The proposal cannot be agreed |
-| It shares a module with one. This is a weak hint: in the [replay](https://github.com/ant2012/sdlc-loom-prototype/blob/2e026184b770cf0a6d671085626d833a6d931091/docs/replay.md) of real changes it named up to 14 of 23 scenarios | It is only shown |
+| It shares a module and a process with one | It is only shown |
+| It shares only a module. This is a weak hint: in the [replay](https://github.com/ant2012/sdlc-loom-prototype/blob/2e026184b770cf0a6d671085626d833a6d931091/docs/replay.md) of real changes it named up to 14 of 23 scenarios | Nobody has to answer for it. Loom only names it, grouped by process |
 | The agent named it | It is only shown, unless the agent says it is affected |
 
+- **Nothing is left out.** Of the four scenarios that were really affected so far, three were found only through a shared module. So the agent reads the names in other processes too, and answers for those that the change could concern. An answered one is listed like the others. Over the 12 changes proposed for the company, this leaves 66 answers to give instead of 105, and for PP-491 it is 13 instead of 27. Both scenarios that PP-494 really affects are among its 5.
 - **Affected** means the scenario has to join the proposal. The reason says how: a statement is no longer true, or there is a new case.
 - **Not affected** is a suggestion until everyone who would approve that scenario confirms it. It stays marked as having no evidence, until people have the change and the scenario is seen as described after that. If the evidence then shows that the software does what the other scenario says, the two are in conflict.
 - **Cannot tell** is stored and shown like the other answers. So is "not assessed yet". Neither can be mistaken for "not affected".

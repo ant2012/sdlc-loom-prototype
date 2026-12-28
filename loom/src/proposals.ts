@@ -240,6 +240,8 @@ export type ImpactRow = {
   scenario: Brief; because: string[]; answer: 'affected' | 'not_affected' | 'cannot_tell' | 'not_assessed';
   reason?: string; by?: string; outdated?: boolean;
   holds_up_the_proposal: boolean; confirmed_by?: Brief[]; waiting_for?: Brief[]; without_evidence?: true;
+  /** It only shares modules, and no process, with what changes. Then nobody has to answer for it one by one. */
+  elsewhere?: { process?: string; modules: string[] };
 };
 
 async function impactOf(tx: Tx, graph: Graph, proposal: Proposal, parts: Part[]): Promise<ImpactRow[]> {
@@ -249,7 +251,10 @@ async function impactOf(tx: Tx, graph: Graph, proposal: Proposal, parts: Part[])
   if (!changing.length && !moving.length) return [];
   const inside = parts.map((p) => p.scenario_id);
   const changed = changing.map((p) => p.scenario_id);
-  const modules = unique([...changing, ...moving].flatMap((p) => [...(p.draft?.modules ?? []), ...(p.base?.modules ?? []), ...p.changes.flatMap((c) => c.modules)]));
+  const places = [...changing, ...moving].map((p) => ({
+    modules: [...(p.draft?.modules ?? []), ...(p.base?.modules ?? []), ...p.changes.flatMap((c) => c.modules)], processes: [...(p.draft?.processes ?? []), ...(p.base?.processes ?? [])],
+  }));
+  const modules = unique(places.flatMap((p) => p.modules));
   const given = await rowsOf(
     tx, 'proposal_id', [proposal.id],
     `select distinct on (i.proposal_id, i.scenario_id) i.*, e.agent, e.acts_for from impact i join event_by e on e.id = i.event_id
@@ -273,6 +278,7 @@ async function impactOf(tx: Tx, graph: Graph, proposal: Proposal, parts: Part[])
       ...(answer && !refers.length && !shared.length ? ['named in the assessment'] : []),
     ];
     if (!because.length) continue;
+    const near = places.some((p) => p.modules.some((m) => other.modules.includes(m)) && p.processes.some((x) => other.processes.includes(x)));
     const mustClear = refers.length > 0 && other.state !== 'proposed';
     const outdated = !!answer && answer.proposal_revision !== proposal.revision;
     const line: ImpactRow = {
@@ -280,6 +286,7 @@ async function impactOf(tx: Tx, graph: Graph, proposal: Proposal, parts: Part[])
       ...(answer && { reason: answer.reason, by: who(graph, answer) }),
       ...(outdated && { outdated }),
       holds_up_the_proposal: mustClear || answer?.result === 'affected',
+      ...(!answer && !refers.length && !near && { elsewhere: { process: other.processes[0], modules: shared } }),
     };
     if (answer?.result === 'not_affected') {
       line.without_evidence = true;
@@ -489,7 +496,7 @@ export async function readProposal(tx: Tx, ref: string, view: { only?: string; b
     ...(suggestionsFor(seen.parts).length && { suggestions: suggestionsFor(seen.parts) }),
     approvals: seen.approvals,
     notified: seen.notified,
-    ...(view.brief ? shortImpact(seen.impact) : { impact: seen.impact }),
+    ...impactShown(graph, seen.impact, view.brief),
     scenarios: view.brief ? seen.parts.map((p) => ({
       ...about(p), title: (p.draft ?? p.base)?.title, statements: p.draft?.statements.length,
     })) : await each(seen.parts.filter((p) => !only || p.scenario_id === only), async (p) => ({
@@ -501,13 +508,20 @@ export async function readProposal(tx: Tx, ref: string, view: { only?: string; b
   };
 }
 
-/** Scenarios that only share a module can be very many. An agent gets the rest in full, and the first of these. */
-function shortImpact(impact: ImpactRow[]) {
-  const weak = impact.filter((i) => i.answer === 'not_assessed' && !i.holds_up_the_proposal);
-  const cut = new Set(weak.slice(PAGE));
+/** Scenarios of other processes that only share a module are told in one line for each process. There can be very many, so an agent gets the first of each. */
+function impactShown(graph: Graph, impact: ImpactRow[], brief?: boolean) {
+  const listed = impact.filter((i) => !i.elsewhere);
+  const cut = new Set(brief ? listed.filter((i) => i.answer === 'not_assessed' && !i.holds_up_the_proposal).slice(PAGE) : []);
+  const elsewhere = [...Map.groupBy(impact.filter((i) => i.elsewhere), (i) => i.elsewhere!.process)].map(([process, list]) => ({
+    ...(process && { process: graph.brief(process) }),
+    same_modules: unique(list.flatMap((i) => i.elsewhere!.modules)).map((m) => ({ ...graph.brief(m), name: graph.fullName(m) })),
+    scenarios: list.slice(0, brief ? PAGE : undefined).map((i) => i.scenario),
+    ...(brief && list.length > PAGE && { more: list.length - PAGE, how_to_see_them: 'find_scenarios with the process and the module' }),
+  }));
   return {
-    impact: impact.filter((i) => !cut.has(i)),
-    ...(cut.size && { more_that_only_share_a_module: cut.size, how_to_see_them: 'find_scenarios with the module' }),
+    impact: listed.filter((i) => !cut.has(i)),
+    ...(cut.size && { more_that_share_a_module: cut.size, how_to_see_them: 'find_scenarios with the module' }),
+    ...(elsewhere.length && { same_modules_in_other_processes: elsewhere }),
   };
 }
 
@@ -951,7 +965,8 @@ export async function summary(tx: Tx, id: string, scenario?: string) {
   // Open questions are only counted: repeating them after every edit would bury the rest.
   const questions = seen.problems.filter((p) => p.question);
   const others = seen.problems.filter((p) => !p.question);
-  const toAssess = seen.impact.filter((i) => i.answer === 'not_assessed' || i.outdated);
+  const toAssess = seen.impact.filter((i) => !i.elsewhere && (i.answer === 'not_assessed' || i.outdated));
+  const elsewhere = seen.impact.filter((i) => i.elsewhere).length;
   const mine = scenario ? others.filter((p) => p.about === scenario || p.other === scenario || p.about === id) : others;
   return {
     proposal: id, state: proposal.state, revision: proposal.revision, open_questions: questions.length, problems: mine,
@@ -960,6 +975,7 @@ export async function summary(tx: Tx, id: string, scenario?: string) {
     ...(proposal.kind === 'change' && {
       to_assess: toAssess.slice(0, PAGE).map((i) => ({ ...i.scenario, because: i.because })),
       ...(toAssess.length > PAGE && { more_to_assess: toAssess.length - PAGE }),
+      ...(elsewhere && { same_modules_in_other_processes: elsewhere, how_to_see_them: 'read_proposal' }),
     }),
   };
 }
@@ -1153,7 +1169,7 @@ export async function assessImpact(tx: Tx, input: { proposal: string; assessment
     if (inside.includes(id)) throw new LoomError(`${id} is part of ${proposal.id}, so there is nothing to assess.`);
     await tx.query('insert into impact (proposal_id, proposal_revision, scenario_id, result, reason) values ($1, $2, $3, $4, $5)', [proposal.id, proposal.revision, id, a.answer, a.reason]);
   }
-  return { proposal: proposal.id, revision: proposal.revision, ...shortImpact((await examine(tx, graph, proposal)).impact) };
+  return { proposal: proposal.id, revision: proposal.revision, ...impactShown(graph, (await examine(tx, graph, proposal)).impact, true) };
 }
 
 // ---- Only people ----
