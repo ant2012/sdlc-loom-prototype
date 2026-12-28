@@ -49,6 +49,9 @@ export const upgrade = (pool: pg.Pool, answers: Answers = {}) => once(pool, asyn
   const sources = comesFrom ? undefined : await addComesFrom(tx, answers);
   // How far teams are with a rollout is their own business.
   await tx.query('drop table if exists adoption');
+  if (!(await has('impact_search'))) {
+    await tx.query((await sql('schema')).match(/^create table impact_search \([^;]*;\ncreate index on impact_search[^;]*;/m)![0]);
+  }
   await tx.query(await sql('indexes'));
   await applyRules(tx);
   if (moved) await moveApprovers(tx);

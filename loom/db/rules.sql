@@ -257,7 +257,7 @@ declare
   t record;
 begin
   for t in select * from (values
-    ('event', ''), ('outcome', ''), ('outcome_product', ''), ('outcome_source', ''), ('proof', ''), ('impact', ''), ('impact_confirmation', ''),
+    ('event', ''), ('outcome', ''), ('outcome_product', ''), ('outcome_source', ''), ('proof', ''), ('impact', ''), ('impact_confirmation', ''), ('impact_search', ''),
     ('message', '''proposal_id'''), ('message_recipient', ''), ('evidence', ''), ('approval', '''withdrawn_at'''),
     ('outcome_doubt', '''closed_by_id'', ''closed_reason'', ''outcome_id''')) x(name, later)
   loop

@@ -27,6 +27,7 @@ For all 108 changes of the [impact test](https://github.com/ant2012/sdlc-loom-pr
 - **Comparing methods instead of files helps.** It flags a third of the scenarios. It also finds fewer of the 22 that were really affected: 10 instead of 14.
 - **Following the calls helps little.** Rails connects much of its code by convention, and all three tools see only part of it: 1,400 to 1,900 calls between 2,300 methods.
 - **No map replaces reading the change.**
+- **A map cannot show most indirect effects**, such as one order taking the machine that another one needs. So the [impact skill](../loom/plugin/skills/impact/SKILL.md) lists the ways a change can reach others, and the agent searches for them in business words.
 
 Calls were followed two steps back, on the code just before each change. The [scripts](https://github.com/ant2012/sdlc-loom-prototype/tree/79854239aa5a7213a2a54258189fec100a788b55/probes/tool-comparison) repeat the measurement. How much a map helps an agent explore code for drafting was not measured.
 

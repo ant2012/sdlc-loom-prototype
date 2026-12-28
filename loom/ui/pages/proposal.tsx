@@ -1,5 +1,5 @@
 import { useContext, useState } from 'react';
-import { Bell, CircleQuestionMark, Construction, Eye, Layers, MessageCircle, UserPlus } from 'lucide-react';
+import { Bell, CircleQuestionMark, Construction, Eye, Layers, MessageCircle, Search, UserPlus } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Item, ItemContent, ItemMedia } from '@/components/ui/item';
 import { Progress } from '@/components/ui/progress';
@@ -185,7 +185,7 @@ function Impact({ p, me, done }: { p: any; me: string; done: () => void }) {
   const clear = p.impact.filter((i: any) => i.answer === 'not_affected' && !i.holds_up_the_proposal);
   const weak = p.impact.filter((i: any) => i.answer === 'not_assessed' && !i.holds_up_the_proposal);
   const rest = p.impact.filter((i: any) => !clear.includes(i) && !weak.includes(i));
-  const elsewhere = p.same_modules_in_other_processes ?? [];
+  const loosely = p.loosely_linked ?? [], searched = p.searched ?? [];
   const line = (i: any) => (
     <Row key={i.scenario.id} icon={iconOf(i.scenario.id)} tags={<State value={i.answer} />}>
       <p className="text-[15px]"><Ref plain to={i.scenario} /></p>
@@ -203,11 +203,20 @@ function Impact({ p, me, done }: { p: any; me: string; done: () => void }) {
       {rest.length ? <First list={rest} n={20}>{(some) => <Rows>{some.map(line)}</Rows>}</First> : <Quiet>No other scenario needs attention.</Quiet>}
       {folded(clear, `${clear.length} more look${clear.length === 1 ? 's' : ''} not affected`)}
       {folded(weak, `${weak.length} share a module and a process, and nobody has looked at them`)}
-      {elsewhere.length > 0 && <Fold title={`${elsewhere.reduce((sum: number, g: any) => sum + g.scenarios.length, 0)} in other processes use the same modules`}><Rows flat>{elsewhere.map((g: any, i: number) => (
+      {loosely.length > 0 && <Fold title={`${loosely.reduce((sum: number, g: any) => sum + g.scenarios.length, 0)} more are linked loosely`}><Rows flat>{loosely.map((g: any, i: number) => (
         <Row key={g.process?.id ?? i} icon={kindIcons.process} title={g.process ? <Ref plain to={g.process} /> : 'No process'}>
-          <Fact title="The same modules"><Refs plain list={g.same_modules} /></Fact>
+          {g.share_modules && <Fact title="Share a module with the change"><Refs plain list={g.share_modules} /></Fact>}
+          {g.use_modules_that_need_it && <Fact title="Use a module that needs a changed one"><Refs plain list={g.use_modules_that_need_it} /></Fact>}
+          {g.right_before_or_after && <Fact title="Come right before or after"><Refs plain list={g.right_before_or_after} /></Fact>}
           <Fact title="Scenarios"><Refs plain list={g.scenarios} /></Fact>
         </Row>))}</Rows></Fold>}
+      {searched.length > 0 && <Fold title={`${searched.length} search${searched.length === 1 ? '' : 'es'} beyond the links`}><Rows flat>{searched.map((x: any) => (
+        <Row key={x.effect} icon={Search} title={x.effect}>
+          {x.outdated && <Next>Searched for an earlier revision.</Next>}
+          <Fact title="The closest scenarios"><Refs plain list={x.closest} /></Fact>
+          <Quiet>Searched by {x.by}.</Quiet>
+        </Row>))}</Rows></Fold>}
+      <Quiet>{searched.length === 0 && 'No search beyond the links was recorded. '}An affected scenario can be in any process, product, or module, and no list is sure to have them all. If you know of one that is missing, say so below.</Quiet>
     </Section>
   );
 }

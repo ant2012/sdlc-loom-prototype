@@ -16,11 +16,22 @@ Write down in one sentence each what people will notice. A change that looks tec
 
 ## 2. Collect scenarios
 
-Take the ones Loom lists with a reason. Each needs an answer.
+An affected scenario can be in any process, product, or module. Collect in three steps, from close to far:
 
-For other processes that use the same modules, Loom only gives the names of the scenarios. Go through all the names, and take each one that the change could concern. Do not skip this: effects in another process are the ones that people do not expect. The rest needs no answer.
+1. **Listed by Loom, with a reason.** Each needs an answer.
+2. **Loosely linked.** Loom only gives the names. Go through all of them, and take each one that the change could concern. The rest needs no answer.
+3. **Without any link.** For a proposal, use `search_impact` when the drafts are finished. Loom keeps what you searched for, and approvers see it. For code, use `find_scenarios`. Search for each sentence from step 1, and for each way below that the change could take. Use the words of the people who would notice, and other words if little comes up.
 
-Then search with `find_scenarios` for each sentence from step 1, in business words. Effects outside the links are easy to miss.
+| A change can reach others through | For example |
+| --- | --- |
+| Something they share | One order takes the machine, the last piece, or the money that another one needs |
+| Something that is kept and read later | A total that was saved before the change, and is shown or paid after it |
+| Time and order | It now happens earlier, later, twice, or not until somebody does something else |
+| A default, a setting, or a right | Who said nothing gets something else than before |
+| A message, a list, or a report | Someone in another team acts on what it says |
+| People | They have more to do, or work around it |
+
+A map of the calls in the code shows few of these. In a test with 72 real changes, the three effects that agents missed most depended on when something is saved or loaded.
 
 ## 3. Ask two questions for each
 

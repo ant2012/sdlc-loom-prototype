@@ -43,6 +43,7 @@ Answers are short, because agents pay for every word they read. `read_scenario` 
 | `submit_proposal` | Open it for approval |
 | `withdraw_proposal` | Withdraw it, with the reason |
 | `delete_draft` | Delete a proposal that was never submitted |
+| `search_impact` | Search for scenarios that a change could affect without a link to it. Loom keeps the search for the approvers |
 | `assess_impact` | Say which scenarios are affected, not affected, or unclear |
 | **Prove, deliver, and talk** | |
 | `record_evidence` | What was seen for a proof: in which processes, products, and module version, and for whom. `comes_from` says whether it was production or a testing environment, and then `why_not_production` says why, unless the proof does already. It can name a scenario that contradicts this one |
