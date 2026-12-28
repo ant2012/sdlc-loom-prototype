@@ -22,7 +22,7 @@ Loom has to be [running](../README.md). In the folder of the software you work o
 LOOM_FOR=PE-4 claude --plugin-dir ~/Projects/sdlc-loom-prototype/loom/plugin
 ```
 
-`/loom:prove` compares two versions with [compare](../../compare/README.md), which needs Docker. It finds it next to `loom`, so keep the plugin inside this repository.
+`/loom:prove` compares two versions with a program of the company, if it has one. [Ours](https://github.com/ant2012/sdlc-loom-company/blob/main/compare/README.md) needs Docker.
 
 `LOOM_FOR` is the ID of the person or team the agent acts for. `LOOM_URL` is only needed if Loom runs elsewhere.
 

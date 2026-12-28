@@ -1,5 +1,0 @@
-{
-  "extends": "../loom/tsconfig.json",
-  "compilerOptions": { "typeRoots": ["../loom/node_modules/@types"], "paths": {} },
-  "include": ["src", "test"]
-}
