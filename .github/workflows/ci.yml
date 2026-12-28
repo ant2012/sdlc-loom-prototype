@@ -60,24 +60,12 @@ jobs:
         with:
           node-version: 26
           cache: npm
-          cache-dependency-path: |
-            loom/package-lock.json
-            company/package-lock.json
+          cache-dependency-path: loom/package-lock.json
       - run: npm ci
       - run: npm run check
       - run: npm run ui
       - run: npm run db
       - run: npm test
-      - run: npm run check
-        working-directory: compare
-      - run: npm test
-        working-directory: compare
-      - run: npm ci
-        working-directory: company
-      - run: npm run check
-        working-directory: company
-      - run: npm test
-        working-directory: company
 
   docs:
     needs: plan

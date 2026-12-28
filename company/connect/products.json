@@ -1,4 +1,0 @@
-[
-  { "number": "EQPT-0004", "shop": "BOX-1", "clinics": { "asked": "safetybox", "kept": "ACM-SAFETYBOX-1234" } },
-  { "number": "EQPT-0002", "shop": "SYR-5", "clinics": { "asked": "syringe5ml", "kept": "ACM-SYRINGE5ML-1234" } }
-]

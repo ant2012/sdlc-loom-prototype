@@ -69,8 +69,8 @@ For Ruby, [AppMap](https://github.com/getappmap/appmap-ruby) records which code 
 
 ## Comparing statements
 
-None of the tools above says which business statements come out differently. So the prototype has a small program for Solidus that does: [compare](../compare/README.md). It gave the expected answer for five real changes, which were picked with their effects known.
+None of the tools above says which business statements come out differently. So the prototype has a small program for Solidus that does: [compare](https://github.com/ant2012/sdlc-loom-company/blob/main/compare/README.md). It gave the expected answer for five real changes, which were picked with their effects known.
 
-**Decided:** it stays a part of this prototype, and does not become a project of its own. The program is the easy part. Getting two versions to run and writing the checks is the work, and that is different for each system.
+**Decided:** it belongs to the company, not to Loom, and does not become a project of its own. The program is the easy part. Getting two versions to run and writing the checks is the work, and that is different for each system.
 
-**The strategy is worth more than the program.** Every company should work out [its own way to do this](../compare/README.md#why-every-system-needs-this) for each of its systems.
+**The strategy is worth more than the program.** Every company should work out [its own way to do this](https://github.com/ant2012/sdlc-loom-company/blob/main/compare/README.md#why-every-system-needs-this) for each of its systems.
