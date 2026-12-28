@@ -2,7 +2,7 @@
 import { LoomError, refusedForAgents, row, rows, type Actor, type Tx } from './db.ts';
 import { Graph, PAGE, unique, type Page } from './graph.ts';
 import type { Point } from './delivery.ts';
-import { contents, counting, currentContents, judge, peopleBehind } from './scenarios.ts';
+import { contents, counting, currentContents, inEffect, judge, peopleBehind } from './scenarios.ts';
 
 export type TicketInput = { id: string; title: string; url?: string; state: 'open' | 'closed'; team?: string; refers_to?: string[]; differs?: string };
 
@@ -102,12 +102,12 @@ export async function ticketPoints(tx: Tx, graph: Graph): Promise<(Point & { tic
 
   const done = await contents(
     tx, `select n.* from version_now n where n.state = any($1) and n.change_id in (
-           select r.proposal_change_id from ticket_reference r join ticket t on t.id = r.ticket_id group by 1 having bool_and(t.is_closed)) order by n.id`, [counting],
+           select r.proposal_change_id from ticket_reference r join ticket t on t.id = r.ticket_id group by 1 having bool_and(t.is_closed)) order by n.id`, [inEffect],
   );
   const judged = await judge(tx, done);
   for (const c of done) {
-    const { missing, overdue } = judged.get(c.id)!;
-    if (missing.length + overdue.length) points.push({ kind: 'closed_unproven', about: c.scenario_id, text: `All tickets for version ${c.number} are closed, but nothing proves ${[...missing, ...overdue].map((s) => s.key).join(', ')}.`, people: peopleBehind(graph, c) });
+    const { missing } = judged.get(c.id)!;
+    if (missing.length) points.push({ kind: 'closed_unproven', about: c.scenario_id, text: `All tickets for version ${c.number} are closed, but nothing proves ${missing.map((s) => s.key).join(', ')}.`, people: peopleBehind(graph, c) });
   }
 
   for (const t of await rows(

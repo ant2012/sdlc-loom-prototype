@@ -1,22 +1,47 @@
 ---
 name: prove
-description: Prove what software does by running it, or what a change does by running the same check before and after it, and record the result as evidence in Loom. Use to settle doubts, confirm impact, or finish a change.
+description: Look at what software really does, in production or, in rare cases, in a testing environment, and record it as evidence in Loom. Also runs the same check before and after a change. Use to settle doubts, confirm impact, find out what a change starts from, or prove it once people have it.
 ---
 
-# Prove it by running
+# Prove what really happens
 
-Goal: evidence that anyone can repeat. Reading code shows what it says. Only running shows what happens.
+Goal: evidence that someone else can look at too. Reading code shows what it says. Only real use shows what happens.
 
-## One version
+## What is evidence
 
-1. Choose the statements to prove. `list_untried` names all that were never seen on the real systems, with quantities at the top: reading the code gets those wrong most easily. Take doubtful ones first, then those about money or that cannot be undone. Then `read_scenario`.
-2. Write one small check for each statement. It sets up the situation, does what the person does, and prints what they would get, as one line for each case:
+| Evidence | No evidence |
+| --- | --- |
+| What production really did: its reports, logs, and what people saw | Code that someone read. That is a source: `record_source` |
+| What the real software did in a testing environment, if production cannot show it | A test in which something made up plays a system, such as a mock or an answer written by hand. It shows what its author believes |
+| The trace that people's work leaves | A closed ticket, or someone saying that it works |
+
+Loom never blocks a release and connects to nothing. You look, and tell Loom what you saw.
+
+## In production
+
+1. Choose the statements. `list_untried` names all that nobody has seen to happen yet, with quantities at the top: reading the code gets those wrong most easily. Take what a change will start from first, then doubtful ones, then those about money or that cannot be undone. Then `read_scenario`: each proof says what has to be seen, and where.
+2. Look only. Read reports, logs, and dashboards that the user gives you access to. Never change anything in production, never cause an error there, and never act as a customer.
+3. Find a case that really happened, and compare all of it with the statement: what came before, and what people got.
+4. Record the behavior, never the data: no names, numbers of orders, or amounts of a real customer. Say in `reference` which report or log it was, and of what time, so that someone with access finds the same thing.
+
+If no case has happened yet, there is no evidence yet. That is no problem: say so, and look again later.
+
+## In a testing environment
+
+Only if production cannot show it: a failure that is too rare or too harmful to wait for, or something nobody may see there. The proof says why, or you say it in `why_not_production`. As soon as somebody causes an error or changes data by hand to see something, it is a testing environment.
+
+1. Write one small check for each statement. It sets up the situation, does what the person does, and prints what they would get, as one line for each case:
    `CHECK {"statement": "SC-12 V3", "case": "paid order", "holds": true, "saw": {"total": "110.0"}}`. `holds` says whether the statement is true. A case that should stay the same also has `"control": true`.
+2. Run the real software of every system that takes part, with invented data. To see a rare failure, put the error in between two real systems.
 3. Enter the way people do: through the screen's or API's own path, not an inner method. An inner method can skip a check or a rollback, and then gives a wrong answer.
 4. Add a control: the same steps without the doubtful part. Only the difference between the two shows what the doubtful part causes.
-5. Run it.
+5. Run it. What the testing environment decides, such as another database, is not what the software does. Do not record that part as seen.
+
+Use containers if the project has them. Ask before installing anything. Keep the checks in the repository, so the evidence has something to link to. Ask the user where.
 
 ## Before and after a change
+
+This finds effects before a release. It is for the team, and is no evidence in Loom.
 
 1. Look for checks from earlier changes: a folder with a `project.json` that lists them. Use those that fit, and add to them.
 2. Write the missing checks from the scenarios, not from the change. Include some statements that should stay the same.
@@ -41,32 +66,22 @@ If the program cannot be used, do the same by hand: two separate copies of the c
 | The same | No effect in this case. It does not prove that there is none anywhere |
 | A check does not run | Cannot tell. Never count it as the same |
 
-## Rules
-
-- Use a test environment with invented data. Never production, never real customers.
-- Use containers if the project has them. Ask before installing anything.
-- If a check disagrees with the scenario, look for a mistake in the check first. Then record what was seen. Do not bend the check until it agrees.
-- What the test environment decides, such as another database or a fake payment provider, may differ in production. Do not record that part as seen: say in `observed` what the test environment decided, or ask a question.
-- Run it on the real systems. Something made for the test that answers in place of a system or module of the company is a stand-in, such as a made-up shop or an answer written by hand. It shows what you think that system does, so it does not prove the statement. To see a rare failure, put the error in between two real systems. If only a stand-in is possible, record it as one: Loom lists what still has to be seen.
-- A check that prints is a run. It becomes a test once it says what must come out and fails otherwise. Do that for those worth repeating with every version.
-- Keep the checks in the repository, so the evidence has something to link to. Ask the user where.
-
 ## Record
 
-If running shows that a scenario is wrong or incomplete, correct it first with `revise_statements`: on its open proposal, or on a new one. Then record the evidence for the corrected version, because evidence belongs to one version.
+If what you see disagrees with the scenario, look for a mistake in your check first. Then record what was seen. Do not bend the check until it agrees. If the description is wrong, correct it with `revise_statements`: on its open proposal, or on a new one. If the software does something it probably should not, use `mark_as_wrong`.
 
-First `record_module_version`, if Loom does not know the version you ran.
+First `record_module_version`, if Loom does not know the version you saw. Use the same name in `seen_on`.
 
-If the check prints `holds` for each case, let the [recording program](../../record/README.md) do it. It runs the check and records what it saw, with a link to the exact commit, so the check has to be committed and pushed. Look at it with `--dry-run` first:
+If a check prints `holds` for each case, let the [recording program](../../record/README.md) do it. It runs the check and records what it saw, with a link to the exact commit, so the check has to be committed and pushed. Say where it ran, and look at it with `--dry-run` first:
 
 ```sh
-node "${CLAUDE_PLUGIN_ROOT}/record/main.ts" <file of the check> --version <module>=<version> --dry-run
+node "${CLAUDE_PLUGIN_ROOT}/record/main.ts" <file of the check> --version <module>=<version> --testing-environment "<why not production>" --dry-run
 ```
 
-For what it leaves out, and for everything else, use `record_evidence`, with the statement, which of its proofs it is, the reference, the version, what was seen, and in `seen_with` whether it was `real` or a `stand_in`. If the statement does not say yet what proves it, say so in `new_proof`. That needs no proposal. With a stand-in, say in `observed` what stood in for what. If the scenario has several processes, products, or modules, name those you ran it in: the others are still to be proved. Record what differs as well, and say in `observed` what happened instead. If the software does something it probably should not, use `mark_as_wrong`. For a version that is only proposed, name the proposal.
+For what it leaves out, and for everything else, use `record_evidence`: the statement, which of its proofs it is, the reference, the version, what was seen, and in `comes_from` where. If it was not seen just now, say when in `seen_at`. If the scenario has several processes, products, or modules, name those you saw it in: the others are still to be seen. Record what differs as well, and say in `observed` what happened instead. For a version that is only proposed, name the proposal.
+
+A statement without a proof takes no evidence. Propose the proof first, with `revise_statements`.
 
 If the software differs because it does what another scenario says, the two cannot both be true. Name the other one in `conflicts_with`.
 
-Use the version name that was given to `record_module_version`. `list_points` shows which evidence has to be renewed.
-
-If running settled a doubt about impact, update it with `assess_impact`.
+If this settled a doubt about impact, update it with `assess_impact`.

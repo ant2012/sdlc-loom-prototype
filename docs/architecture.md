@@ -47,6 +47,7 @@ Every part of the concept is built. These points work in a simpler way, or in ad
 
 - **No login.** People pick who they are. Loom shows a draft only to its author, but anyone can say that they are the author. The concept allows information to be restricted.
 - **Loom does not fetch anything.** Tickets, module versions, and what is switched on are told to Loom by an agent or a script through MCP. It never writes to those systems.
+- **What a change relies on is judged for whole scenarios.** Loom knows which scenarios a change refers to, but not which of their statements it needs. So it looks at all of them.
 - **Whether a ticket or the code matches is judged by an agent.** Loom keeps the answer and points it out.
 - **Some things are in addition.** Each makes something possible that people use here:
   - A fixed number for each variation, apart from the point where it comes up.
@@ -61,11 +62,23 @@ Every part of the concept is built. These points work in a simpler way, or in ad
 
 It also adds what is new, such as the drawbacks of a proposal and more kinds of cases. That needs no answers, and changes nothing that is there.
 
-Evidence from before Loom knew stand-ins has to be sorted once. Setup stops and says how many entries there are. The answers name those that were [seen with a stand-in](model.md#evidence), or none with an empty list:
+Evidence from before Loom knew [where it came from](model.md#evidence) has to be sorted once. Setup stops and says how many entries there are, and the answers sort them by their number:
+
+| Answer | Holds |
+| --- | --- |
+| `testing_environment` | Entries that did not come from production, each with the reason why they could not. All others count as production |
+| `stand_ins` | Entries where something made up played a system. They are no evidence, so they are deleted. A Loom that marked them already does not ask |
+| `proofs` | For outcomes that do not say what proves them. Without this, they stay in effect, and need a proof with the next proposal that touches their scenario |
 
 ```json
-{ "stand_ins": [886, 887] }
+{
+  "testing_environment": { "912": "The provider never refuses on its own" },
+  "stand_ins": [886, 887],
+  "proofs": { "1040": [{ "what": "The refund is in the payment report", "how": "The report of the day" }] }
+}
 ```
+
+Evidence no longer runs out, so how often to look again and how long to wait after the start are dropped. What had to be looked at again shows work done by people.
 
 The last larger move replaced steps by the points where variations leave the normal way:
 

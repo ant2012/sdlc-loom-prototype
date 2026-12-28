@@ -17,9 +17,8 @@ import { Box, Choice, Fact, Note, Quiet } from '@/parts';
 const share = (n: number, of: number) => `${n && Math.round((n / of) * 100) < 1 ? '<1' : Math.round((n / of) * 100)}%`;
 
 const known = {
-  seen: { label: 'seen running', color: 'var(--mark-seen)' }, read: { label: 'only read from source', color: 'var(--mark-rest)' },
-  stand_in: { label: 'seen only with a stand-in', color: 'var(--mark-stand-in)' },
-  differs: { label: 'evidence against it', color: 'var(--mark-bad)' }, nothing: { label: 'no evidence', color: 'var(--mark-none)' },
+  production: { label: 'seen in production', color: 'var(--mark-seen)' }, testing_environment: { label: 'seen in a testing environment', color: 'var(--mark-testing)' }, read: { label: 'only read from source', color: 'var(--mark-rest)' },
+  differs: { label: 'seen to differ', color: 'var(--mark-bad)' }, nothing: { label: 'neither', color: 'var(--mark-none)' },
 } satisfies ChartConfig;
 
 /** One whole, split by how each statement is known. The words below say the same as the bar. */

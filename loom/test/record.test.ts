@@ -18,7 +18,7 @@ const from = (cases: ReturnType<typeof seen>[], statements = [statement('V1')], 
 
 test('one case that differs is enough, and says what was seen', () => {
   const [found] = from([seen('V1'), seen('V1', { case: 'two', holds: false })]).evidence;
-  assert.deepEqual([found!.result, found!.observed, found!.module, found!.seen_on, found!.seen_with], ['differs', 'two: {"total":5}', 'MO-1', '1', 'real']);
+  assert.deepEqual([found!.result, found!.observed, found!.module, found!.seen_on, found!.comes_from], ['differs', 'two: {"total":5}', 'MO-1', '1', 'production']);
   assert.equal(from([seen('V1'), seen('V1', { case: 'two' })]).evidence[0]!.observed, 'As described. Cases: one; two.');
 });
 
@@ -26,7 +26,7 @@ test('leaves out what is unclear, and says why', () => {
   const why = (...args: Parameters<typeof from>) => { const r = from(...args); assert.equal(r.evidence.length, 0); return r.left_out.join(); };
   assert.match(why([seen('V9')]), /SC-1 V9: Loom has no such statement/);
   assert.match(why([seen('V1', { holds: undefined })]), /does not say in "holds"/);
-  assert.match(why([seen('V1')], [statement('V1', { proofs: [] })]), /new_proof/);
+  assert.match(why([seen('V1')], [statement('V1', { proofs: [] })]), /revise_statements/);
   assert.match(why([seen('V1')], [statement('V1', { proofs: [{}, {}] })]), /2 proofs/);
   assert.match(why([seen('V1', { control: true, holds: false }), seen('V1', { case: 'two' })]), /the control "one" came out differently/);
   assert.match(why([seen('V1')], undefined, [{ module: 'Stock', version: '1' }]), /no version was given for "Shop \/ Payments"/);
@@ -40,7 +40,7 @@ const git = (...args: string[]) => execFileSync('git', ['-C', repo, '-c', 'user.
 const check = (lines: string) => writeFileSync(join(repo, 'check.mjs'), lines);
 const push = () => { git('add', '.'); git('commit', '-qm', 'x'); git('push', '-q', 'origin', 'main'); return git('rev-parse', 'HEAD'); };
 const record = (...args: string[]) => new Promise<{ status: number | null; out: string; err: string }>((done) => {
-  const child = spawn(process.execPath, [join(import.meta.dirname, '../plugin/record/main.ts'), join(repo, 'check.mjs'), '--version', 'Payments=3.2.0', '--product', 'Web shop', '--product', 'Shop tills', '--loom', `http://127.0.0.1:${mcp.port}/mcp`, ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [join(import.meta.dirname, '../plugin/record/main.ts'), join(repo, 'check.mjs'), '--version', 'Payments=3.2.0', '--product', 'Web shop', '--product', 'Shop tills', '--production', '--loom', `http://127.0.0.1:${mcp.port}/mcp`, ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
   let out = '', err = '';
   child.stdout.on('data', (d) => { out += d; });
   child.stderr.on('data', (d) => { err += d; });
@@ -86,7 +86,7 @@ test('records what the check saw, with the commit it ran at', async () => {
   const link = `check.mjs at ${commit}`;
   // One for each product.
   assert.deepEqual(await evidenceOf(), [[['matches', link], ['matches', link]], [['differs', link], ['differs', link]]]);
-  assert.match(out, /Its evidence is now "contradicted"/);
+  assert.match(out, /recorded\. 1 of 2 statements are seen as described, and some differ/);
 });
 
 test('records nothing if the check broke off', async () => {

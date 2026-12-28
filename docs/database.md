@@ -10,6 +10,7 @@ Every table and column. For the ideas behind them, start with the [model](model.
 - `behavior_kind`: existing, changed
 - `change_kind`: add, change, retire, join, leave, move, contract, withdraw
 - `contract_kind`: api, event
+- `evidence_source`: production, testing_environment
 - `finding_kind`: overlap, contradiction, incomplete, question
 - `finding_state`: open, resolved, dismissed
 - `impact_result`: affected, not_affected, cannot_tell
@@ -325,8 +326,9 @@ erDiagram
         int8 outcome_id FK
         text what_proves_it
         text how_obtained
-        interval recheck_every "optional"
-        interval due_after_start "optional"
+        evidence_source source
+        text why_not_production "optional"
+        bool by_people
         int8 event_id FK
     }
     process_scenario {
@@ -551,7 +553,6 @@ erDiagram
     business_process ||--o{ evidence : business_process_id
     audience ||--o{ evidence : audience_id
     module_version |o--o{ evidence : module_version_id
-    module_version |o--o{ evidence : outdated_by_id
     scenario |o--o{ evidence : conflicts_with_scenario_id
     scenario_version ||--o{ in_effect : scenario_version_id
     business_process ||--o{ in_effect : business_process_id
@@ -588,10 +589,10 @@ erDiagram
         bool matches
         text where_observed
         timestamptz observed_at
-        int8 outdated_by_id FK "optional"
+        evidence_source source
+        text why_not_production "optional"
         text conflicts_with_scenario_id FK "optional"
         text observed
-        bool with_stand_in
         int8 event_id FK
     }
 ```

@@ -115,15 +115,17 @@ export const Nothing = ({ children }: { children: ReactNode }) => <Empty classNa
 // ---- States ----
 
 const tones: Record<string, 'good' | 'warn' | 'bad'> = {
-  in_effect: 'good', approved: 'good', full: 'good', due_later: 'good', agreed: 'good', not_affected: 'good', matches: 'good',
-  ready: 'good', partly_in_effect: 'warn', unanswered: 'warn', outdated: 'warn', switched_off: 'warn', stand_in: 'warn',
-  objected: 'bad', contradicted: 'bad', affected: 'bad', differs: 'bad',
-  cannot_tell: 'warn', not_assessed: 'warn', missing: 'warn', open: 'warn', proposed: 'warn', none: 'warn',
+  in_effect: 'good', approved: 'good', proven: 'good', agreed: 'good', not_affected: 'good', matches: 'good',
+  partly_in_effect: 'warn', unanswered: 'warn', switched_off: 'warn', partly: 'warn', not_yet: 'warn',
+  objected: 'bad', affected: 'bad', differs: 'bad',
+  cannot_tell: 'warn', not_assessed: 'warn', missing: 'warn', open: 'warn', proposed: 'warn',
 };
-const levels: Record<string, string> = {
-  full: 'proven', due_later: 'proven so far', stand_in: 'partly with stand-ins', from_source: 'read from source', none: 'no evidence', contradicted: 'contradicted', outdated: 'to be proven again',
-};
-export const State = ({ value, evidence }: { value: string; evidence?: boolean }) => <Badge variant={tones[value] ?? 'quiet'}><Glyph is={stateIcons[value]} className="text-current" />{evidence ? levels[value] : words(value)}</Badge>;
+export const State = ({ value }: { value: string }) => <Badge variant={tones[value] ?? 'quiet'}><Glyph is={stateIcons[value]} className="text-current" />{words(value)}</Badge>;
+const where: Record<string, string> = { production: ' in production', testing_environment: ' in testing environment', both: ', partly in testing environment' };
+/** Next to "in effect": whether anyone has seen it, and where. What nobody gets yet cannot be proven. */
+export const Proven = ({ s }: { s: any }) => s.evidence_level && s.evidence_level !== 'not_in_effect' && (
+  <Badge variant={tones[s.evidence_level]}><Glyph is={stateIcons[s.evidence_level]} className="text-current" />
+    {s.evidence_level === 'proven' ? `proven${where[s.proven_in]}` : s.evidence_level === 'partly' ? `${s.seen} proven${s.proven_in === 'production' ? '' : where[s.proven_in]}` : s.evidence_level === 'differs' ? 'differs' : 'not proven yet'}</Badge>);
 /** How many statements look wrong. In an item with others inside, one is counted too. */
 export const Wrong = ({ n, inside }: { n: number; inside?: boolean }) => <Badge variant="bad"><TriangleAlert aria-hidden="true" />{n > 1 ? `${n} look` : inside ? '1 looks' : 'looks'} wrong</Badge>;
 export const Kind = ({ is, children }: { is: string; children?: ReactNode }) => <Badge variant="quiet"><Glyph is={kindIcons[is]} className="text-current" />{children ?? is}</Badge>;
@@ -143,7 +145,7 @@ function Peek({ id }: { id: string }) {
   const about = i.situation ?? i.why ?? i.need?.words ?? i.description;
   return (
     <div className="grid gap-2 text-sm">
-      <Tags><span className="font-mono text-xs text-muted-foreground">{id}</span>{i.state ? <State value={i.state} /> : <Kind is={i.kind} />}{i.evidence_level && <State value={i.evidence_level} evidence />}</Tags>
+      <Tags><span className="font-mono text-xs text-muted-foreground">{id}</span>{i.state ? <State value={i.state} /> : <Kind is={i.kind} />}<Proven s={i} /></Tags>
       <strong className="font-medium">{i.title ?? i.name}</strong>
       {about && <p className="line-clamp-4 text-[13px] text-muted-foreground">{about}</p>}
     </div>

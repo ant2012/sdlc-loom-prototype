@@ -59,6 +59,6 @@ If a change matters and had only one reader, tell the user.
 - **For a proposal:** `assess_impact`, when the drafts are finished. If there were two readers, send only the list you put together: a later answer for the same scenario replaces the earlier one. An affected scenario has to join with `draft_scenario`.
 - **For code without a proposal:** answer the user with a table of scenario, answer, reason, and changed lines. If a scenario is affected, nobody agreed to this change yet. Say so, and offer /loom:propose.
 
-- **For a new version of a module:** `record_module_version`, with the scenarios that you checked and that are not affected. The evidence of all others has to be renewed. Loom keeps only these names, so give the user the whole table, with every affected and cannot_tell answer and its reason. The scenarios that Loom names for renewal are only those with evidence, not all that are affected.
+- **For a new version of a module:** record it with `record_module_version`, and give the user the whole table, with every affected and cannot_tell answer and its reason. Loom does not keep the table. Evidence from before stays, so say which scenarios to look at first once people use the new version: a newer observation shows if something changed.
 
 To settle a doubt, or to prove an effect, use /loom:prove.

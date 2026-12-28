@@ -40,7 +40,7 @@ Compare also where each variation leaves the normal way, and whether the scenari
 
 Run what differs or stays unclear with /loom:prove, if the software can be run. Running decides, not the number of readers.
 
-What was only read is a source, not evidence. Evidence comes from running it.
+What was only read is a source, not evidence. Evidence comes from real use of the running software.
 
 Correct a wrong statement with `revise_statements`, if its proposal is open and yours to change, and record the evidence for the corrected version. If its proposal is open but not yours, `ask_question` there. If it is in effect, `mark_as_wrong`, or start a proposal. If a fault is missing, add it.
 

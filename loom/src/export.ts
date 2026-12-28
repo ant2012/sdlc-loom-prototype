@@ -41,6 +41,7 @@ export async function exportAll(ask: Ask) {
     const kind = items.find((i) => i.id === id)!.kind;
     await ids(`/scenarios?${kind}=${id}`);
     await ids(`/scenarios?state=proposed&${kind}=${id}`);
+    if (kind !== 'audience') await list(`/untried?${kind}=${id}`);
   });
   await each(of('domain', 'product', 'system', 'team', 'process'), (id) => ids(`/items?inside=${id}`));
   await each(of('person', 'team'), async (id) => {

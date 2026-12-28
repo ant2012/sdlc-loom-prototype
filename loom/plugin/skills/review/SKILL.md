@@ -13,7 +13,9 @@ Goal: the person can decide in a few minutes and knows what they agree to. The d
    - What will be different for customers and staff, before and after.
    - Which drawbacks they accept with it, and any that the proposal does not name.
    - Why they are asked.
-   - What is unclear: open questions, what Loom found, "cannot tell", and statements without evidence.
+   - What it builds on, and what of that nobody has seen, or only in a testing environment.
+   - Where its proofs will come from. For each one from a testing environment, say whether the reason convinces you, and suggest a better source if you know one.
+   - What is unclear: open questions, what Loom found, and "cannot tell".
    - What you would do, and why.
 4. Check it yourself instead of repeating it. Is a case missing? Does a reason really follow from the change? Is there a scenario nobody listed? Say what you checked and what you did not.
 5. Loom may ask whether something is right, such as many variations in one situation. That holds up the approval until the text changes, or a person dismisses it in the UI with a reason. Say which of the two you would do.

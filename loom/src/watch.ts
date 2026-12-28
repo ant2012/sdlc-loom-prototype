@@ -3,51 +3,27 @@ import { rows, type Tx } from './db.ts';
 import { rolloutPoints, unprovenAnswers, type Point } from './delivery.ts';
 import { Graph, PAGE, unique, type Page } from './graph.ts';
 import { readNeeds } from './needs.ts';
-import { day } from './proposals.ts';
-import { activeConflicts, contents, counting, currentContents, findScenarios, inEffect, judge, peopleBehind, type Content } from './scenarios.ts';
+import { activeConflicts, contents, currentContents, findScenarios, inEffect, judge, peopleBehind, type Content } from './scenarios.ts';
 import { ticketPoints } from './work.ts';
 
 export type Shown = { kind: string; about?: { id: string; name: string }; text: string; people: { id: string; name: string }[]; ticket?: string };
 
 async function evidencePoints(tx: Tx, graph: Graph): Promise<Point[]> {
-  // Only versions where the evidence can be a problem: something was seen, or was promised for after the start.
-  const list = await contents(
-    tx,
-    `select * from version_now n where state = any($1) and n.id = any(array(
-       select distinct o.scenario_version_id from proof f join version_outcome o on o.outcome_id = f.outcome_id
-       where f.due_after_start is not null or exists (select from evidence e where e.proof_id = f.id))) order by id`, [inEffect],
-  );
-  const judged = await judge(tx, list);
-  return list.flatMap((c: Content) => {
-    const j = judged.get(c.id)!;
-    const people = peopleBehind(graph, c);
-    const add = (kind: string, text: string): Point => ({ kind, about: c.scenario_id, text, people });
-    return [
-      ...(j.drift ? [add('drift', 'What the software or the work does no longer matches it.')] : []),
-      ...(j.level === 'outdated' ? [add('renew_evidence', 'Its evidence has to be renewed: the software changed, or it is due to be checked again.')] : []),
-      ...(j.overdue.length ? [add('evidence_overdue', `Evidence was promised and has not arrived: ${j.overdue.map((s) => `${s.key} by ${day(s.by)}`).join(', ')}.`)] : []),
-    ];
-  });
-}
-
-/** Statements that no real system has shown yet, although it looks as if somebody had seen them. */
-async function standInPoints(tx: Tx, graph: Graph): Promise<Point[]> {
+  // Only versions where something was seen that differs.
   const list = await contents(
     tx, `select * from version_now n where state = any($1) and exists (
-           select from version_outcome o join proof f on f.outcome_id = o.outcome_id join evidence e on e.proof_id = f.id where o.scenario_version_id = n.id and e.with_stand_in) order by id`, [counting],
+           select from version_outcome o join proof f on f.outcome_id = o.outcome_id join evidence e on e.proof_id = f.id where o.scenario_version_id = n.id and not e.matches) order by id`, [inEffect],
   );
   const judged = await judge(tx, list);
-  return list.flatMap((c: Content) => {
-    const { stand_in } = judged.get(c.id)!;
-    return stand_in.length ? [{ kind: 'only_stand_in', about: c.scenario_id, text: `Seen only with a stand-in, and not on the real systems: ${stand_in.map((s) => s.key).join(', ')}.`, people: peopleBehind(graph, c) }] : [];
-  });
+  return list.flatMap((c: Content) => (judged.get(c.id)!.drift
+    ? [{ kind: 'drift', about: c.scenario_id, text: `What was seen differs from it: ${judged.get(c.id)!.differs.map((s) => s.key).join(', ')}.`, people: peopleBehind(graph, c) }] : []));
 }
 
 /** Work by people that no team carries out. */
 async function manualGaps(tx: Tx, graph: Graph): Promise<Point[]> {
   const list = await contents(
     tx, `with manual as materialized (
-           select distinct v.id, v.scenario_id from proof f join version_outcome o on o.outcome_id = f.outcome_id join scenario_version v on v.id = o.scenario_version_id where f.recheck_every is not null)
+           select distinct v.id, v.scenario_id from proof f join version_outcome o on o.outcome_id = f.outcome_id join scenario_version v on v.id = o.scenario_version_id where f.by_people)
          select n.* from manual cross join lateral (select * from scenario_now x where x.scenario_id = manual.scenario_id) n
          where n.id = manual.id and n.state = any($1) and not exists (select from version_team t where t.version_id = n.id) order by n.id`, [[...inEffect, 'agreed']],
   );
@@ -89,7 +65,7 @@ async function otherPoints(tx: Tx, graph: Graph): Promise<Point[]> {
 
 export async function allPoints(tx: Tx, graph: Graph): Promise<(Point & { ticket?: string })[]> {
   return [
-    ...await evidencePoints(tx, graph), ...await standInPoints(tx, graph), ...await rolloutPoints(tx, graph), ...await otherPoints(tx, graph), ...await ticketPoints(tx, graph), ...await manualGaps(tx, graph),
+    ...await evidencePoints(tx, graph), ...await rolloutPoints(tx, graph), ...await otherPoints(tx, graph), ...await ticketPoints(tx, graph), ...await manualGaps(tx, graph),
     ...graph.gaps().map((g) => ({ kind: 'nobody_responsible', about: g.item.id, text: `${g.missing}.`, people: graph.whoCanName(g.item.id) })),
   ];
 }
@@ -117,13 +93,13 @@ export async function listPoints(tx: Tx, filter: { concerns?: string; kind?: str
 /** An amount, or a word for one. Reading the code gets these wrong most easily: PP-508 corrected two of them. */
 const quantity = /\d|\b(quantit(y|ies)|amounts?|numbers? of|how many|how much|totals?|sums?|prices?|costs?|tax(es)?|fees?|stock|pieces?|balances?|averages?|percent(age)?|rounded|twice|half|minus|plus|left over)\b/i;
 
-/** Statements in effect that nobody saw on the real systems, those to try first at the top. */
-export async function listUntried(tx: Tx, filter: { process?: string; product?: string; module?: string; team?: string; skip?: number }) {
+/** Statements in effect that nobody has seen to happen yet, those to look at first at the top. */
+export async function listUntried(tx: Tx, filter: { process?: string; product?: string; module?: string; system?: string; domain?: string; team?: string; skip?: number }) {
   const { skip = 0, ...where } = filter;
   const ids = (await findScenarios(tx, { ...where, limit: 1_000_000 })).found.map((s) => s.id);
   const list = (await currentContents(tx, ids)).filter((c) => inEffect.includes(c.state));
   const seen = new Set((await rows<{ id: number }>(
-    tx, `select distinct f.outcome_id as id from evidence e join proof f on f.id = e.proof_id where not e.with_stand_in and f.outcome_id = any($1)`, [list.flatMap((c) => c.statements.map((s) => s.id))],
+    tx, `select distinct f.outcome_id as id from evidence e join proof f on f.id = e.proof_id where f.outcome_id = any($1)`, [list.flatMap((c) => c.statements.map((s) => s.id))],
   )).map((r) => r.id));
   const first = { quantity: 0, looks_wrong: 1, other: 2 };
   const all = list.flatMap((c) => c.statements.filter((s) => !seen.has(s.id)).map((s) => ({

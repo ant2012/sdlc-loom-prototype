@@ -45,9 +45,9 @@ Answers are short, because agents pay for every word they read. `read_scenario` 
 | `delete_draft` | Delete a proposal that was never submitted |
 | `assess_impact` | Say which scenarios are affected, not affected, or unclear |
 | **Prove, deliver, and talk** | |
-| `record_evidence` | What was seen for a proof: in which processes, products, and module version, and for whom. `seen_with` says whether it ran on the real systems or with a stand-in. For a statement that does not say yet what proves it, `new_proof` says so, without a proposal. It can name a scenario that contradicts this one |
+| `record_evidence` | What was seen for a proof: in which processes, products, and module version, and for whom. `comes_from` says whether it was production or a testing environment, and then `why_not_production` says why, unless the proof does already. It can name a scenario that contradicts this one |
 | `record_source` | More places in the code or a document that show a statement, such as those of a second reader. It is no evidence |
-| `record_module_version` | A new version of a module: what it implements, whether it is released, and what it does not affect |
+| `record_module_version` | A new version of a module: what it implements, and whether it is released |
 | `record_switch` | An agreed change was switched on or off, for everyone or for one audience |
 | `read_in_tickets` | Tell Loom about tickets |
 | `mark_as_wrong` | Mark something the software does, but probably should not |

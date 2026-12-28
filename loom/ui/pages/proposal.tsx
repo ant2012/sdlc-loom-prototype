@@ -3,7 +3,7 @@ import { Bell, CircleQuestionMark, Construction, Eye, Layers, MessageCircle, Pow
 import { Badge } from '@/components/ui/badge';
 import { Item, ItemContent, ItemMedia } from '@/components/ui/item';
 import { Progress } from '@/components/ui/progress';
-import { Glyph, iconOf, stateIcons } from '@/icons';
+import { Glyph, iconOf, kindIcons, stateIcons } from '@/icons';
 import { linkTo, many, Me, named, useApi, useKept, usePages, useSettled, versionOf, when } from '@/lib/api';
 import { Bars, Known, Steps } from '@/charts';
 import { PastActions } from './more';
@@ -80,6 +80,10 @@ export function Proposal({ id }: { id: string }) {
             ))}</Rows>
           </Section>}
           {p.suggestions && <Section title="Loom suggests"><Box><ul className="grid gap-1.5">{p.suggestions.map((x: any) => <li key={x.about} className="text-[15px]"><Ref to={{ id: x.about, name: p.scenarios.map((s: any) => s.id === x.about && (s.proposed ?? s.now)?.title).find(Boolean) ?? x.about }} /> <span className="text-muted-foreground">{x.text}</span></li>)}</ul><Quiet>This holds nothing up, and nobody has to answer it.</Quiet></Box></Section>}
+          {p.builds_on && <Section title="What it builds on" count={p.builds_on.length}><Rows>{p.builds_on.map((b: any) => <BuiltOn key={`${b.for} ${b.on.id}`} b={b} />)}</Rows></Section>}
+          {p.not_proven_in_production && <Section title="Will not be proven in production" count={p.not_proven_in_production.length}><Rows>{p.not_proven_in_production.map((x: any, i: number) => (
+            <Row key={i} icon={stateIcons.testing_environment} title={<Ref plain to={x.scenario} />}><p className="text-[15px]">{x.statement === 'outcome' ? 'Outcome' : x.statement}: {x.what}</p><Quiet>From a testing environment, because: {x.why_not_production}</Quiet></Row>))}</Rows>
+            <Quiet>If you know how production could show it, tell the author before you approve.</Quiet></Section>}
           {p.contract_changes && <Contracts p={p} me={me} done={done} />}
           {told?.statements > 0 && <Section title="How it is known" count={told.statements}><Box><Known s={told} /></Box></Section>}
           {p.scenarios.length > 0 && <Section title={p.kind === 'change' ? 'What changes' : 'What it describes'} count={p.scenarios.length}><div className="grid gap-2.5">{p.scenarios.map((s: any) => {
@@ -103,6 +107,18 @@ export function Proposal({ id }: { id: string }) {
         </Page>
       );
     }}</Loaded>
+  );
+}
+
+/** What a change starts from today, and how anyone knows. */
+function BuiltOn({ b }: { b: any }) {
+  const open = b.statements.filter((s: any) => s.known !== 'proven'), tested = b.statements.filter((s: any) => s.why_not_production);
+  return (
+    <Row icon={kindIcons.scenario} title={<Ref plain to={b.on} />} tags={<><Badge variant="quiet">{b.how === 'changes' ? 'changes it' : 'relies on it'}</Badge>
+      <Badge variant={open.length ? 'warn' : 'good'}>{b.statements.length - open.length} of {b.statements.length} seen</Badge></>}>
+      {open.length > 0 && <Quiet>{open.map((s: any) => `${s.key}${s.known === 'differs' ? ' differs' : ''}`).join(', ')}: {open.some((s: any) => s.known === 'differs') ? 'not seen as described.' : 'nobody has seen it yet.'}</Quiet>}
+      {tested.map((s: any) => <Quiet key={s.key}>{s.key} was seen in a testing environment, because: {s.why_not_production}</Quiet>)}
+    </Row>
   );
 }
 

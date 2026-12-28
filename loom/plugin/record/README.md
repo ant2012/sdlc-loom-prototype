@@ -4,10 +4,10 @@ Runs a check, and records its result in Loom as evidence. Before, an agent copie
 
 ```sh
 cd loom/plugin/record
-LOOM_FOR=PE-4 node main.ts ~/Projects/sdlc-loom-company/openlmis/checks-receiving.ts --version Fulfillment=v9.0.6 --version "Stock management=v5.1.11" --dry-run
+LOOM_FOR=PE-4 node main.ts ~/Projects/sdlc-loom-company/openlmis/checks-receiving.ts --version Fulfillment=v9.0.6 --version "Stock management=v5.1.11" --production --dry-run
 ```
 
-The system has to run already. `--dry-run` shows what would be recorded. `--help` lists all options.
+The system has to run already. Say where it ran: `--production`, or `--testing-environment` with the reason why the evidence cannot come from production. People who approve see that reason. `--dry-run` shows what would be recorded. `--help` lists all options.
 
 ## What it takes care of
 
@@ -22,7 +22,7 @@ It never guesses. These statements are left out and named, with the reason:
 
 | Left out | Do |
 | --- | --- |
-| Loom does not say yet what proves it | Say so with `record_evidence`, in `new_proof` |
+| Loom does not say yet what proves it | Propose it with `revise_statements` |
 | It has several proofs | Use `record_evidence`, and say which one this is |
 | A control came out differently | Look at the check first |
 | No version was given for the module that does it, or for several | Give one with `--version`, or use `record_evidence` |

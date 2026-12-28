@@ -1,7 +1,7 @@
 // People, user needs, contracts, and how proposals find who has to approve.
 import assert from 'node:assert/strict';
 import { after, before, test } from 'node:test';
-import { approveAll, describeShop, draft, inEffect, openWorld, proofs, Refused, type World } from './world.ts';
+import { approveAll, describeShop, draft, inEffect, openWorld, proofs, Refused, seeAll, type World } from './world.ts';
 
 let world: World;
 let agent: Awaited<ReturnType<World['agent']>>;
@@ -29,6 +29,7 @@ before(async () => {
   world = await openWorld();
   ({ agent, people } = await describeShop(world));
   refund = await inEffect(world, agent, draft());
+  await seeAll(agent, refund);
 });
 after(() => world.close());
 
@@ -166,11 +167,11 @@ test('a process that joins a scenario asks only its own owners, and needs its ow
   people.Gina = await item('Gina', 'person');
   await agent('describe_process', { fictional: true, name: 'Gift returns', owners: ['Gift owners'], serves: ['Web shop'] });
   const see = (process: string, products: string[]) => agent('record_evidence', {
-    scenario: refund, evidence: ['outcome', 'V1'].map((statement) => ({ statement, reference: `${process} spec`, seen_with: 'real', result: 'matches', seen_on: '3.3.0', processes: [process], products })),
+    scenario: refund, evidence: ['outcome', 'V1'].map((statement) => ({ statement, reference: `${process} spec`, comes_from: 'production', result: 'matches', seen_on: '3.3.0', processes: [process], products })),
   });
   const level = async () => (await agent('read_scenario', { scenario: refund })).evidence_level;
   await see('Returns', ['Web shop', 'Shop tills']);
-  assert.equal(await level(), 'full');
+  assert.equal(await level(), 'proven');
 
   const { proposal } = await agent('start_proposal', { title: 'Gifts too', kind: 'existing', why: 'It works like this for gifts.' });
   await agent('propose_joining', { proposal, scenario: refund, process: 'Gift returns', behavior: 'existing', reason: 'Seen there.' });
@@ -181,17 +182,17 @@ test('a process that joins a scenario asks only its own owners, and needs its ow
   assert.ok(names((await read(proposal)).notified).includes('Olga'));
   assert.equal(await approveAll(world, proposal), 'agreed');
   assert.deepEqual((await agent('read_scenario', { scenario: refund })).processes.map((p: any) => p.name), ['Returns', 'Gift returns']);
-  assert.equal(await level(), 'from_source');
+  assert.equal(await level(), 'partly');
   await see('Gift returns', ['Web shop']);
-  assert.equal(await level(), 'full');
+  assert.equal(await level(), 'proven');
 });
 
 test('what was found can be dismissed, and a proposal can be split', async () => {
   const { proposal } = await agent('start_proposal', { title: 'Two things', kind: 'existing', why: 'Seen in the code.' });
   const sources = [{ reference: 'x.rb:1' }];
-  const variations = [{ when: 'Nobody works that day', then: 'It is done on the next one.', ends_here: false, sources }];
-  const a = await agent('draft_scenario', { proposal, ...draft(), title: 'Parcels are weighed', situation: 'A box reaches the depot.', outcome: { then: 'Its weight is noted correctly.', sources }, variations });
-  const b = await agent('draft_scenario', { proposal, ...draft(), title: 'Labels are printed at night', situation: 'Midnight has passed.', outcome: { then: 'All tags come out of the machine.', sources }, variations });
+  const variations = [{ when: 'Nobody works that day', then: 'It is done on the next one.', ends_here: false, proofs: proofs('Look'), sources }];
+  const a = await agent('draft_scenario', { proposal, ...draft(), title: 'Parcels are weighed', situation: 'A box reaches the depot.', outcome: { then: 'Its weight is noted correctly.', proofs: proofs('Look'), sources }, variations });
+  const b = await agent('draft_scenario', { proposal, ...draft(), title: 'Labels are printed at night', situation: 'Midnight has passed.', outcome: { then: 'All tags come out of the machine.', proofs: proofs('Look'), sources }, variations });
   await agent('submit_proposal', { proposal });
   const vague = (await read(proposal)).problems.find((p: any) => /correctly/.test(p.text));
   await as('Olga')(`/proposals/${proposal}/dismiss`, { finding: vague.finding, reason: 'Everyone knows.' });
@@ -209,9 +210,9 @@ test('what was found can be dismissed, and a proposal can be split', async () =>
 test('splitting a proposal gets around neither an objection nor someone who was asked', async () => {
   const { proposal } = await agent('start_proposal', { title: 'Two parts', kind: 'existing', why: 'Seen in the code.' });
   const sources = [{ reference: 'y.rb:1' }];
-  const variations = [{ when: 'The lamp is broken', then: 'Somebody brings a torch.', ends_here: false, sources }];
-  const stays = await agent('draft_scenario', { proposal, ...draft(), title: 'Shelves are dusted', situation: 'Spring begins.', outcome: { then: 'Every shelf is clean.', sources }, variations });
-  const moves = await agent('draft_scenario', { proposal, ...draft(), title: 'Pallets are counted', situation: 'The year ends.', outcome: { then: 'A list shows how many there are.', sources }, variations, modules: ['Stock'] });
+  const variations = [{ when: 'The lamp is broken', then: 'Somebody brings a torch.', ends_here: false, proofs: proofs('Look'), sources }];
+  const stays = await agent('draft_scenario', { proposal, ...draft(), title: 'Shelves are dusted', situation: 'Spring begins.', outcome: { then: 'Every shelf is clean.', proofs: proofs('Look'), sources }, variations });
+  const moves = await agent('draft_scenario', { proposal, ...draft(), title: 'Pallets are counted', situation: 'The year ends.', outcome: { then: 'A list shows how many there are.', proofs: proofs('Look'), sources }, variations, modules: ['Stock'] });
   await agent('submit_proposal', { proposal });
   const sam = world.person('PE-1');
   await as('Olga')(`/proposals/${proposal}/ask`, { person: 'PE-1', what: 'approval' });

@@ -5,8 +5,8 @@ import type { ContractChange } from './contracts.ts';
 import { syncFindings } from './findings.ts';
 import { tellStakeholders } from './needs.ts';
 import { notify } from './people.ts';
-import { approversOf, changesOf, day, examine, loadProposal, partsOf, revise, type Change, type Part, type Proposal } from './proposals.ts';
-import { contents, counting, currentContents, judge, scenariosLinkedTo, type Content } from './scenarios.ts';
+import { approversOf, changesOf, examine, loadProposal, partsOf, revise, type Change, type Part, type Proposal } from './proposals.ts';
+import { contents, counting, currentContents, judge, type Content } from './scenarios.ts';
 
 // ---- Who gets what ----
 
@@ -150,7 +150,7 @@ async function isInEffect(tx: Tx, event: number, graph: Graph, draft: Content, b
 }
 
 /** What was built on a version that is gone has to be approved again. An agreed change counts as a proposal until then. */
-async function reopenDependents(tx: Tx, event: number, graph: Graph, gone: number[], why: string) {
+export async function reopenDependents(tx: Tx, event: number, graph: Graph, gone: number[], why: string) {
   const list = await rows<{ id: string; state: string; started: boolean }>(
     tx,
     `select p.id, p.state, exists (select from proposal_change c join in_effect i on i.scenario_version_id = c.scenario_version_id where c.proposal_id = p.id) as started
@@ -204,11 +204,8 @@ async function goBack(tx: Tx, event: number, graph: Graph, id: string, reason: s
 
 // ---- Modules and teams ----
 
-/**
- * Finds a version of a module, or adds it. A new one takes over what the one before needed, and makes the evidence
- * from earlier ones outdated, except for scenarios that it does not affect.
- */
-export async function moduleVersion(tx: Tx, module: string, name: string, more: { released?: boolean; changes?: string; not_affected?: string[] } = {}): Promise<number> {
+/** Finds a version of a module, or adds it. A new one takes over what the one before needed. */
+export async function moduleVersion(tx: Tx, module: string, name: string, more: { released?: boolean; changes?: string } = {}): Promise<number> {
   const known = await row<{ id: number }>(tx, 'select id from module_version where module_id = $1 and name = $2', [module, name]);
   const before = await row<{ id: number }>(tx, 'select max(id) as id from module_version where module_id = $1', [module]);
   const id = known?.id ?? (await row<{ id: number }>(tx, 'insert into module_version (module_id, name, changes) values ($1, $2, $3) returning id', [module, name, more.changes ?? '']))!.id;
@@ -217,24 +214,18 @@ export async function moduleVersion(tx: Tx, module: string, name: string, more: 
     await tx.query('insert into module_dependency (module_version_id, depends_on_module_id) select $2, depends_on_module_id from module_dependency where module_version_id = $1', [before.id, id]);
     await tx.query('insert into contract_use (module_version_id, contract_version_id) select $2, contract_version_id from contract_use where module_version_id = $1', [before.id, id]);
   }
-  const about = `exists (select from proof f join version_outcome o on o.outcome_id = f.outcome_id join scenario_version v on v.id = o.scenario_version_id where f.id = e.proof_id and v.scenario_id = any($3))`;
-  if (!known) {
-    await tx.query(`update evidence e set outdated_by_id = $1 from module_version m where m.id = e.module_version_id and m.module_id = $2 and m.id < $1 and e.outdated_by_id is null and not ${about}`, [id, module, more.not_affected ?? []]);
-  } else if (more.not_affected?.length) {
-    await tx.query(`update evidence e set outdated_by_id = null from module_version m where m.id = e.module_version_id and m.module_id = $2 and e.outdated_by_id = $1 and ${about}`, [id, module, more.not_affected]);
-  }
   if (more.released) await tx.query('update module_version set released_at = now() where id = $1 and released_at is null', [id]);
   return id;
 }
 
 export type ModuleVersionInput = {
-  module: string; version: string; changes?: string; released?: boolean; out_of_production?: boolean; implements?: string[]; not_affected?: string[];
+  module: string; version: string; changes?: string; released?: boolean; out_of_production?: boolean; implements?: string[];
 };
 
 export async function recordModuleVersion(tx: Tx, input: ModuleVersionInput) {
   const graph = await Graph.load(tx);
   const module = graph.find(input.module, 'module').id;
-  const id = await moduleVersion(tx, module, input.version, { ...input, not_affected: input.not_affected?.map((s) => graph.find(s, 'scenario').id) });
+  const id = await moduleVersion(tx, module, input.version, input);
   for (const ref of input.implements ?? []) {
     const scenario = graph.find(ref, 'scenario').id;
     // A change that waits for this module comes first: a retired scenario, whose code goes, or the version that was agreed last.
@@ -249,14 +240,8 @@ export async function recordModuleVersion(tx: Tx, input: ModuleVersionInput) {
     await tx.query('update proposal_change_module set implemented_in_id = coalesce(implemented_in_id, $3) where proposal_change_id = $1 and module_id = $2', [change.id, module, id]);
   }
   if (input.out_of_production) await tx.query('update module_version set out_of_production_at = coalesce(out_of_production_at, now()), released_at = coalesce(released_at, now()) where id = $1', [id]);
-  const live = (await currentContents(tx, await scenariosLinkedTo(tx, [module], ['module']))).filter((c) => c.modules.includes(module) && counting.includes(c.state));
-  const judged = await judge(tx, live);
-  const renew = live.filter((c) => judged.get(c.id)!.outdated);
   const { released_at } = (await row(tx, 'select released_at from module_version where id = $1', [id]))!;
-  return {
-    module: graph.brief(module), version: input.version, released: !!released_at,
-    evidence_to_renew: { total: renew.length, first: renew.slice(0, 50).map((c) => graph.brief(c.scenario_id)) },
-  };
+  return { module: graph.brief(module), version: input.version, released: !!released_at };
 }
 
 export async function adopt(tx: Tx, _event: number, actor: Actor, input: { proposal: string; team: string }) {
@@ -273,10 +258,10 @@ export async function adopt(tx: Tx, _event: number, actor: Actor, input: { propo
 }
 
 export type Delivery = {
-  scenario: Brief; version: number | null; state: string; ready: boolean;
-  modules: { module: Brief; implemented_in?: string; verified: boolean; released: boolean }[];
+  scenario: Brief; version: number | null; state: string;
+  modules: { module: Brief; implemented_in?: string; released: boolean }[];
   teams: { team: Brief; adopted: boolean }[];
-  on_for: ReturnType<typeof showAudiences>; evidence_expected_later?: { statement: string; by?: string }[];
+  on_for: ReturnType<typeof showAudiences>;
 };
 
 export async function deliveryOf(tx: Tx, graph: Graph, list: Content[]): Promise<Delivery[]> {
@@ -288,19 +273,15 @@ export async function deliveryOf(tx: Tx, graph: Graph, list: Content[]): Promise
   );
   const adopted = await rows(tx, 'select a.team_id, c.scenario_version_id as version_id from adoption a join proposal_change c on c.id = a.proposal_change_id where c.scenario_version_id = any($1)', [ids]);
   const audiences = await audiencesOf(tx, list);
-  const judged = await judge(tx, list);
   return list.map((c) => {
-    const { verified, expected } = judged.get(c.id)!;
     const modules = c.modules.map((m) => {
       const mine = built.find((b) => b.version_id === c.id && b.module_id === m);
-      return { module: graph.brief(m), implemented_in: mine?.name, verified: verified.has(m), released: !!mine?.released };
+      return { module: graph.brief(m), implemented_in: mine?.name, released: !!mine?.released };
     });
     const teams = c.teams.map((t) => ({ team: graph.brief(t), adopted: adopted.some((a) => a.version_id === c.id && a.team_id === t) }));
     return {
       scenario: graph.brief(c.scenario_id), version: c.number, state: c.state, modules, teams,
-      ready: modules.every((m) => m.verified && m.released) && teams.every((t) => t.adopted),
       on_for: showAudiences(graph, audiences.get(c.id)!),
-      ...(expected.length && { evidence_expected_later: expected.map((s) => ({ statement: s.key, by: s.by && day(s.by)! })) }),
     };
   });
 }
@@ -437,7 +418,7 @@ async function switchPlace(tx: Tx, c: Change, base: Content, on: boolean, whom: 
 
 export type Point = { kind: string; about: string; text: string; people: string[] };
 
-/** What is in effect before it is ready, only for some, or switched off. */
+/** What is in effect only for some, or switched off. */
 export async function rolloutPoints(tx: Tx, graph: Graph, only?: string): Promise<Point[]> {
   const proposals = await rows<{ id: string }>(
     tx, `select p.id from proposal p where p.state = 'agreed' and ($1::text is null or p.id = $1) and exists (
@@ -452,26 +433,15 @@ export async function rolloutPoints(tx: Tx, graph: Graph, only?: string): Promis
     const add = (kind: string, about: string, text: string) => points.push({ kind, about, text, people });
     const live = parts.filter((p) => p.draft?.behavior === 'changed' && counting.includes(p.draft.state));
     const drafts = live.map((p) => p.draft!);
-    const delivery = new Map((await deliveryOf(tx, graph, drafts)).map((d) => [d.scenario.id, d]));
     const audiences = await audiencesOf(tx, drafts);
     const names = (list: string[]) => list.map((x) => graph.fullName(x)).join(', ');
     for (const draft of drafts) {
       const a = audiences.get(draft.id)!;
-      const isOn = draft.state === 'in_effect' || draft.state === 'partly_in_effect';
       if (draft.state === 'switched_off') add('switched_off', draft.scenario_id, `Version ${draft.number} is switched off. Switch it on again, replace it, or give it up.`);
       else if (a.except.length) add('switched_off', draft.scenario_id, `Version ${draft.number} is switched off for ${names(a.except)}.`);
       else if (draft.state === 'partly_in_effect') {
         const where = a.on.length ? `for ${names(a.on)}` : `in some places. It is missing in ${a.missing.map((m) => `${graph.item(m.process).name} (${graph.item(m.product).name})`).join(', ')}`;
         add('partial_rollout', draft.scenario_id, `Version ${draft.number} is in effect only ${where}. Give it to everyone, or give it up.`);
-      }
-      const d = delivery.get(draft.scenario_id)!;
-      if (isOn && !d.ready) {
-        const missing = [
-          ...d.modules.filter((m) => !m.verified).map((m) => `${m.module.name} is not verified`),
-          ...d.modules.filter((m) => !m.released).map((m) => `${m.module.name} is not known to be released`),
-          ...d.teams.filter((t) => !t.adopted).map((t) => `${t.team.name} has not adopted it`),
-        ];
-        add('not_ready', draft.scenario_id, `Version ${draft.number} is in effect before it is ready: ${missing.join(', ')}.`);
       }
     }
     for (const [batch, together] of Map.groupBy(live.filter((p) => p.batch), (p) => p.batch!)) {
@@ -482,24 +452,29 @@ export async function rolloutPoints(tx: Tx, graph: Graph, only?: string): Promis
   return points;
 }
 
-/** Answers of "not affected" that nothing has proven yet. If all of a change is in versions from before it was proposed, no software changed for it, and there is nothing to prove. */
+/**
+ * Answers of "not affected" that nothing has proven yet: the other scenario has to be seen as described after people got the change.
+ * A proposal that only describes what is there changes no software, and neither does one whose modules had it all before. They leave nothing to prove.
+ */
 export async function unprovenAnswers(tx: Tx, only?: string[]) {
-  const answers = await rows<{ proposal_id: string; scenario_id: string; reason: string; built: number | null }>(
+  const answers = await rows<{ proposal_id: string; scenario_id: string; reason: string; began: Date | null }>(
     tx,
     `select i.proposal_id, i.scenario_id, i.reason, (
-       select min(m.event_id) from proposal_change c join proposal_change_module x on x.proposal_change_id = c.id join module_version m on m.id = x.implemented_in_id where c.proposal_id = i.proposal_id) as built
+       select min(case when x.started_at >= p.agreed_at then x.started_at else x.ended_at end) from proposal_change c left join scenario_version own on own.id = c.scenario_version_id
+         join scenario_version v on v.scenario_id = coalesce(own.scenario_id, c.scenario_id) join in_effect x on x.scenario_version_id = v.id
+       where c.proposal_id = p.id and (c.scenario_version_id is null or v.id = c.scenario_version_id) and (x.started_at >= p.agreed_at or x.ended_at >= p.agreed_at)) as began
      from (select distinct on (proposal_id, scenario_id) * from impact where scenario_id is not null order by proposal_id, scenario_id, id desc) i
      join proposal p on p.id = i.proposal_id
      where i.result = 'not_affected' and p.state = 'agreed' and (not exists (select from proposal_change c where c.proposal_id = p.id) or exists (
        select from proposal_change c left join proposal_change_module x on x.proposal_change_id = c.id left join module_version m on m.id = x.implemented_in_id
-       where c.proposal_id = p.id and (m.id is null or m.event_id > p.event_id))) and ($1::text[] is null or i.scenario_id = any($1)) order by i.id`, [only ?? null],
+       where c.proposal_id = p.id and c.behavior is distinct from 'existing' and (m.id is null or m.event_id > p.event_id))) and ($1::text[] is null or i.scenario_id = any($1)) order by i.id`, [only ?? null],
   );
   const now = await currentContents(tx, answers.map((a) => a.scenario_id));
   const judged = await judge(tx, now);
   return answers.filter((a) => {
     const content = now.find((c) => c.scenario_id === a.scenario_id);
     if (!content) return false;
-    const { level, last } = judged.get(content.id)!;
-    return !(a.built && level === 'full' && last > a.built);
+    const { level, last_seen } = judged.get(content.id)!;
+    return !(a.began && level === 'proven' && last_seen! > a.began);
   });
 }

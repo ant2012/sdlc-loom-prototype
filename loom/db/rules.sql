@@ -141,7 +141,7 @@ union all select moved.id, m.module_id, m.implemented_in_id, m.proposal_change_i
 /* Business ops teams that have to do something for it: they deliver one of its processes, and an outcome depends on work done by people. */
 create view version_team as
 select distinct o.scenario_version_id as version_id, r.team_id
-from version_outcome o join proof f on f.outcome_id = o.outcome_id and f.recheck_every is not null
+from version_outcome o join proof f on f.outcome_id = o.outcome_id and f.by_people
 join version_process s on s.version_id = o.scenario_version_id
 join process_responsibility r on r.business_process_id = s.business_process_id and r.kind = 'delivers';
 
@@ -253,7 +253,7 @@ declare
 begin
   for t in select * from (values
     ('event', ''), ('outcome', ''), ('outcome_product', ''), ('outcome_source', ''), ('proof', ''), ('impact', ''), ('impact_confirmation', ''),
-    ('message', '''proposal_id'''), ('message_recipient', ''), ('adoption', ''), ('evidence', '''outdated_by_id'''), ('approval', '''withdrawn_at'''),
+    ('message', '''proposal_id'''), ('message_recipient', ''), ('adoption', ''), ('evidence', ''), ('approval', '''withdrawn_at'''),
     ('outcome_doubt', '''closed_by_id'', ''closed_reason'', ''outcome_id''')) x(name, later)
   loop
     execute format('create or replace trigger history before update or delete on %I for each row execute function keep_history(%s)', t.name, t.later);
