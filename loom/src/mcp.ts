@@ -28,6 +28,8 @@ Order of work when describing something that exists: organization, products, sys
 - Write down what the software does, also where it looks wrong. Mark it with "looks_wrong" instead of correcting it. Such a mark does not hold up the approval; ask a question only if people have to answer it first.
 - A variation is a case in the same situation with a different outcome. Look for each kind of case that "checked" asks about.
 - Each behavior belongs in one scenario. Refer to another scenario instead of repeating it.
+- Evidence comes from real use of the running software, or from the work of people. Reading code is a source, not evidence, and neither is a test where something made up plays a system. Only if production cannot show it, it comes from a testing environment, and you say why.
+- A change builds on what was seen today, never on what you assume. Look at the running software first.
 - If you are not sure, say so: ask a question, or answer "cannot_tell". Never leave a doubt out.
 - Never enter production data or copy source code. Link to it.`;
 
@@ -41,13 +43,16 @@ const skip = z.int().min(0).optional().describe('Lists come 50 at a time, with t
 
 const inFull = (about: string) => z.boolean().optional().describe(`${about}. Rarely needed, and long`);
 
+const comesFrom = z.enum(['production', 'testing_environment']);
+const whyNot = optional('Required for a testing environment: why it cannot come from production. The people who approve see it');
+
 const statement = {
   then: text('What happens, in business language'),
   proofs: z.array(z.strictObject({
-    what: text('What proves it: something to be seen, such as "The refund is in the payment report"'), how: text('How to get it: an automated test, trying it out, a report'),
-    recheck_every: optional('Only for work done by people: how often its traces are looked at again, such as "monthly" or "every 2 weeks"'),
-    due_after_start: optional('Only if it can be seen only some time after people get it, as for a monthly report: how long, such as "30 days"'),
-  })).optional().describe('What would prove it. Required for a change'),
+    what: text('What proves it: something to be seen, such as "The refund is in the payment report"'), how: text('How to get it: which report, log, or trace shows it, or which test'),
+    comes_from: comesFrom.describe('Where the evidence will come from. testing_environment only in rare cases, such as a failure that nobody can wait for'),
+    why_not_production: whyNot, by_people: z.boolean().optional().describe('True if it shows work done by people, and not only what the software does'),
+  })).optional().describe('What has to be seen to prove it. Every statement needs one before anyone can approve it'),
   looks_wrong: optional('Only if the software should probably not do this: why, and who is harmed. State in "then" what it really does'),
   sources: z.array(z.strictObject({
     reference: text('Link to the line or document this was taken from. Only the path, if the proposal has a source_base'),
@@ -130,13 +135,13 @@ export function buildServer(pool: pg.Pool, actor: Actor) {
     : proposals.readProposal(tx, i.proposal, { brief: true })));
   look('list_attention', 'What waits for the person or team you act for: approvals, confirmations, objections, questions, notifications, and what Loom points out to them.', {},
     (tx) => talk.attention(tx, actor.actsFor));
-  look('list_points', `Everything Loom points out: drift, evidence to renew, conflicts, changes that only some people get, tickets that do not match, needs without an answer, and more.
+  look('list_points', `Everything Loom points out: drift, conflicts, changes that only some people get, tickets that do not match, needs without an answer, and more.
 It blocks nothing. The answer counts each kind; name one to see only that.`, {
     concerns: ref('person or team who can do something about it').optional(), kind: optional('One of the kinds in the answer'), skip,
   }, listPoints);
-  look('list_untried', `What to try first on the running software: every statement in effect that was never seen on the real systems, only read in the code or seen with a stand-in.
+  look('list_untried', `What to look at first in the running software: every statement in effect that nobody has seen to happen yet, only read in the code.
 Those about quantities come first, because reading the code gets them wrong most easily. Then come those that look wrong.`, {
-    process: ref('process, with those inside it').optional(), product: ref('product').optional(), module: ref('module').optional(), team: ref('team, with those inside it').optional(), skip,
+    process: ref('process, with those inside it').optional(), product: ref('product').optional(), module: ref('module').optional(), system: ref('system').optional(), team: ref('team, with those inside it').optional(), skip,
   }, listUntried);
   look('list_needs', 'What teams and customers asked for, and what became of it: unanswered, proposed, agreed, in effect, or declined and why.', {
     state: z.enum(['unanswered', 'answered']).optional(), concerns: ref('person or team').optional(), skip,
@@ -244,7 +249,6 @@ Leave out "scenario" for a new one. The answer lists what still stands in the wa
     checked: checkedCases,
   }, (tx, event, i) => proposals.draftScenario(tx, event, actor, i));
   change('revise_statements', `Change, add, or remove single statements of a scenario, in the proposal that adds it or in a new one. Everything you do not name stays as it is.
-To only say how a statement is proven, no proposal is needed: do it in record_evidence.
 For a changed statement, what you leave out stays too, with its sources. If you name sources, they replace the earlier ones when the words change, and are added to them when the words stay. Evidence from running it does not stay when the words change: record it again.`, {
     proposal: ref('proposal'), scenario: ref('scenario'), title: optional('New title'), situation: optional('New situation'),
     change: z.array(z.strictObject({
@@ -308,14 +312,15 @@ Loom lists scenarios that are linked. Add any other you find: effects outside th
     (tx, _event, i) => proposals.deleteProposal(tx, actor, i));
 
   // Prove and talk
-  change('record_evidence', `Record what was seen in the running software, or in the work of people, for a proof of a statement. Record what differs as well.
-The level is "full" once every proof was seen on the real systems, and every process, product, and module of the scenario had a part in it. It is "due_later" if only proofs with due_after_start are left. What was seen only with a stand-in is kept apart: a stand-in does what its author believes, and the real system may not. What was only read in the code is no evidence: that is record_source.`, {
+  change('record_evidence', `Record what was seen in real use of the running software, or in the work of people, for a proof of a statement. Record what differs as well.
+A scenario is "proven" once it is in effect, every proof was seen, and every process, product, and module of it had a part in that. The latest observation counts, and production goes before a testing environment. No evidence is what was only read in the code (use record_source), and what a mock, a fake, or anything else made up for a test answered in place of a system.`, {
     scenario: ref('scenario'), proposal: ref('proposal, if the evidence is for the version proposed there').optional(),
     evidence: z.array(z.strictObject({
       statement: text('"outcome", "V1", "V2", and so on'), proof: z.int().min(1).optional().describe('Which of its proofs, from 1, if it has several'),
-      new_proof: z.strictObject({ what: text('What proves it: something to be seen, such as "The refund is in the payment report"'), how: text('How to get it: an automated test, trying it out, a report') }).optional().describe('Only for a statement that does not say yet what proves it. The words stay the same, so nobody has to approve it'),
-      seen_with: z.enum(['real', 'stand_in']).describe('stand_in: something made for the test, such as a mock or a fake, answered in place of a system or module of the company. real: all of them ran themselves, also with invented data, or with an error put in between. For work done by people: real'),
-      result: z.enum(['matches', 'differs']), reference: text('Where it was seen: a link or name, so others can find it'), observed: optional('What happened. Required if it differs, and with a stand-in: say what stood in for what. No production data'),
+      comes_from: comesFrom.describe('Where it really came from. In a testing environment, the real software of the company ran too, but not for real users, or somebody caused an error or changed data for it'),
+      why_not_production: optional('For a testing environment: why it does not come from production. Leave it out if the proof says so already'),
+      result: z.enum(['matches', 'differs']), reference: text('Where it was seen, so exactly that others can look at the same: the report or log and its time, or the link to the test in its exact version'), observed: optional('What happened. Required if it differs. No production data'),
+      seen_at: z.iso.datetime({ offset: true }).optional().describe('When it was seen, if not just now'),
       module: optional('The module it was seen in, if the scenario has several'), seen_on: optional('Version of that module, as named in record_module_version. Leave it out only for work done by people'),
       processes: names('The processes it was seen in, if the scenario has several'), products: names('The products it was seen for, if it applies to several'), audience: ref('audience, if it was not seen for everyone').optional(),
       conflicts_with: ref('other scenario, if the software differs because it does what that one says. The two contradict each other').optional(),
@@ -331,16 +336,15 @@ The level is "full" once every proof was seen on the real systems, and every pro
     const graph = await Graph.load(tx);
     const content = await scenarios.contentOf(tx, graph, i.scenario, i.proposal);
     await scenarios.addSources(tx, graph, content, i.sources);
-    return { scenario: content.scenario_id, evidence_level: (await scenarios.judge(tx, [content])).get(content.id)!.level };
+    return { scenario: content.scenario_id, ...scenarios.showLevel((await scenarios.judge(tx, [content])).get(content.id)!) };
   });
   change('record_module_version', `Record a new version of a module: what it implements, and whether it is released.
-Evidence belongs to a version, so it has to be renewed for every scenario that you do not name as "not_affected".`, {
+Evidence stays, and says in which version it was seen.`, {
     module: ref('module'), version: text('Name of the version, such as a tag or commit'), changes: optional('What changed, in a sentence'),
     released: z.boolean().optional().describe('True once it is in production, also if switched off'), out_of_production: z.boolean().optional().describe('True once it is no longer in production'),
     implements: names('Scenarios whose agreed change it delivers. For a retired scenario: its code is gone'),
-    not_affected: names('Scenarios that you checked, and whose evidence still holds'),
   }, (tx, _event, i) => delivery.recordModuleVersion(tx, i));
-  change('record_switch', 'Record that people now get an agreed change, or no longer get it, as seen in the software. Loom never switches anything itself, and points out what is not ready or only for some.', {
+  change('record_switch', 'Record that people now get an agreed change, or no longer get it, as seen in the software. Loom never switches or blocks anything itself, and points out what only some have.', {
     proposal: ref('proposal that was agreed'), on: z.boolean(), audience: optional('ID or name of the audience, as "Product / Users". Leave it out for everyone'),
     scenarios: names('Only these scenarios of the proposal'), note: optional('Where this was seen'),
   }, delivery.recordSwitch);

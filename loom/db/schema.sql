@@ -343,14 +343,18 @@ create table scenario_dependency (
 );
 create index on scenario_dependency (depends_on_scenario_id);
 
+create type evidence_source as enum ('production', 'testing_environment');
+
 create table proof (
   id              bigint generated always as identity primary key,
   outcome_id      bigint not null references outcome,
   what_proves_it  text not null check (what_proves_it <> ''),
   how_obtained    text not null check (how_obtained <> ''),
-  recheck_every   interval check (recheck_every > interval '0'),
-  due_after_start interval check (due_after_start > interval '0'),
-  event_id        bigint not null default this_event() references event
+  source          evidence_source not null,   -- where the evidence will come from
+  why_not_production text check (why_not_production <> ''),
+  by_people       boolean not null default false,   -- it shows work done by people
+  event_id        bigint not null default this_event() references event,
+  check (source = 'production' or why_not_production is not null)
 );
 create index on proof (outcome_id);
 
@@ -596,14 +600,14 @@ create table evidence (
   matches                    boolean not null,
   where_observed             text not null check (where_observed <> ''),
   observed_at                timestamptz not null default now(),
-  outdated_by_id             bigint references module_version,
+  source                     evidence_source not null,   -- where it really came from
+  why_not_production         text check (why_not_production <> ''),
   conflicts_with_scenario_id text references scenario,
   observed                   text not null default '',   -- what happened
-  with_stand_in              boolean not null default false,   -- something made for the test answered in place of a system or module
   event_id                   bigint not null default this_event() references event,
   check (conflicts_with_scenario_id is null or not matches),
   check (matches or observed <> ''),
-  check (not with_stand_in or observed <> '')
+  check (source = 'production' or why_not_production is not null)
 );
 create index on evidence (proof_id);
 

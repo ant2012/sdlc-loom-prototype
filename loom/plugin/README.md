@@ -9,7 +9,7 @@ Connects Claude Code to Loom and adds a skill for each kind of work.
 | [/loom:impact](skills/impact/SKILL.md) | Find the scenarios that a code change or a proposal affects, with a second reader if the change matters |
 | [/loom:build](skills/build/SKILL.md) | Build an agreed change |
 | [/loom:challenge](skills/challenge/SKILL.md) | Let a second reader check serious claims, without the first one's reasons |
-| [/loom:prove](skills/prove/SKILL.md) | Run software before and after a change, and record the evidence |
+| [/loom:prove](skills/prove/SKILL.md) | Look at what the software really does, compare it before and after a change, and record evidence |
 | [/loom:review](skills/review/SKILL.md) | See what waits for you, and prepare a decision |
 
 Approving, objecting, and confirming are done by people in the UI. No skill does it.

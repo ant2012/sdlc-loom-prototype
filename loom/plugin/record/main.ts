@@ -8,7 +8,7 @@ import { readSeen } from '../compare/compare.ts';
 
 const usage = `node main.ts <file of the check> --version <module>=<version> [options] [-- <command that runs it>]
 
-Runs the check, and records what it saw as evidence. Without a command, Node runs the file.
+Runs the check, and records what it saw as evidence. Say where it ran: one of --production and --testing-environment. Without a command, Node runs the file.
 Everything in the repository of the check has to be committed and pushed, so that the evidence links to what really ran.
 
   --version <module>=<version>  Which version ran, as Loom names both. Can be given several times
@@ -16,7 +16,8 @@ Everything in the repository of the check has to be committed and pushed, so tha
   --product <name>              For which products, if a scenario has several. Can be given several times
   --only <scenario>             Only this scenario, such as SC-12. Can be given several times
   --proposal <id>               For the version that is proposed there
-  --stand-in <text>             Something played a system of the company. Say what stood in for what
+  --production                  It ran against production, and only looked
+  --testing-environment <why>   It ran in a testing environment. Say why it cannot come from production
   --dry-run                     Show what would be recorded, and record nothing
   --loom <address>              Where agents reach Loom. Otherwise LOOM_URL, or http://127.0.0.1:4200/mcp
 
@@ -71,10 +72,11 @@ try {
     args: process.argv.slice(2, split < 0 ? undefined : split), allowPositionals: true,
     options: {
       version: { type: 'string', multiple: true }, process: { type: 'string', multiple: true }, product: { type: 'string', multiple: true }, only: { type: 'string', multiple: true },
-      proposal: { type: 'string' }, 'stand-in': { type: 'string' }, 'dry-run': { type: 'boolean' }, loom: { type: 'string' }, help: { type: 'boolean' },
+      proposal: { type: 'string' }, production: { type: 'boolean' }, 'testing-environment': { type: 'string' }, 'dry-run': { type: 'boolean' }, loom: { type: 'string' }, help: { type: 'boolean' },
     },
   });
-  if (values.help || positionals.length !== 1 || !values.version) {
+  const why_not_production = values['testing-environment']?.trim();
+  if (values.help || positionals.length !== 1 || !values.version || !!values.production === !!why_not_production) {
     console.error(usage);
     process.exit(values.help ? 0 : 2);
   }
@@ -101,13 +103,13 @@ try {
     const shown = values.proposal ? await ask(address, 'read_proposal', { ...about, scenario: id }) : await ask(address, 'read_scenario', { scenario: id, in_full: true });
     const known: Known | null = shown.statements ? shown : shown.scenarios[0].proposed;
     if (!known) throw new Error(`${values.proposal} does not change what ${id} says.`);
-    const { evidence, left_out } = evidenceFrom(id, seen, known, versions, { link, processes: values.process, products: values.product, stand_in: values['stand-in'] });
+    const { evidence, left_out } = evidenceFrom(id, seen, known, versions, { link, processes: values.process, products: values.product, why_not_production });
     left.push(...left_out);
     for (const e of evidence) console.log(`${id} ${e.statement}: ${e.result}. ${e.observed}`);
     if (!evidence.length || values['dry-run']) continue;
     try {
-      const { evidence_level, not_seen_yet } = await ask(address, 'record_evidence', { scenario: id, ...about, evidence });
-      console.log(`${id}: recorded. Its evidence is now "${evidence_level}"${not_seen_yet.length ? `, not seen yet: ${not_seen_yet.join(', ')}` : ''}.`);
+      const { evidence_level, seen, not_seen_yet } = await ask(address, 'record_evidence', { scenario: id, ...about, evidence });
+      console.log(`${id}: recorded. ${seen ?? 'No'} statements are seen as described${evidence_level === 'differs' ? ', and some differ' : ''}${not_seen_yet.length ? `, not seen yet: ${not_seen_yet.join(', ')}` : ''}.`);
     } catch (error) {
       left.push(`${id}: ${(error as Error).message}`);
     }

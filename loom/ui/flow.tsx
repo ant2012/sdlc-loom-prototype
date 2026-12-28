@@ -24,7 +24,7 @@ const isFor = (x: { only_for: { id: string }[] }, product: string) => x.only_for
 // ---- One scenario ----
 
 const wrongIn = (list: any[]) => list.filter((s) => s.looks_wrong?.length).length;
-const seen = (s: any) => s.evidence?.some((e: any) => e.result === 'matches' && !e.with_stand_in);
+const seen = (s: any) => s.evidence?.some((e: any) => e.result === 'matches');
 
 export const LeadsTo = ({ s }: { s: any }) => s.leads_to?.length > 0 && (
   <ul className="grid gap-0.5">{s.leads_to.map((n: any) => <li key={n.id} className="flex items-start gap-1.5"><ArrowRight className="mt-1.5 size-3.5 shrink-0 text-muted-foreground" aria-label="Can lead to" /><Ref plain to={n} /></li>)}</ul>

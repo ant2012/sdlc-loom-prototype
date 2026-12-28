@@ -90,7 +90,7 @@ export const checked = Object.fromEntries(
 );
 
 /** One proof: what can be seen, and how. */
-export const proofs = (what: string, more: Record<string, unknown> = {}) => [{ what, how: 'An automated test', ...more }];
+export const proofs = (what: string, more: Record<string, unknown> = {}) => [{ what, how: 'The payment report', comes_from: 'production', ...more }];
 
 export const draft = (more: Record<string, unknown> = {}) => ({
   title: 'A refund is paid to the customer', situation: 'Staff accepted a returned item.',
@@ -108,7 +108,18 @@ export async function inEffect(world: World, agent: Awaited<ReturnType<World['ag
   return scenario as string;
 }
 
-export async function approveAll(world: World, proposal: string) {
+/** Everything in a scenario was seen in production, in each of its modules. */
+export async function seeAll(agent: Awaited<ReturnType<World['agent']>>, scenario: string, seen_on = '3.2.0', more: Record<string, unknown> = {}) {
+  const { statements, modules, processes, products } = await agent('read_scenario', { scenario, in_full: true });
+  return agent('record_evidence', { scenario, evidence: statements.flatMap((s: any) => modules.map((m: any) => ({
+    statement: s.key, module: m.id, seen_on, processes: processes.map((p: any) => p.id), products: products.map((p: any) => p.id), comes_from: 'production', result: 'matches', reference: 'The payment report', ...more,
+  }))) });
+}
+
+/** Everyone needed approves. Most tests are not about what a change builds on, so an approver settles that first. `strict` leaves it. */
+export async function approveAll(world: World, proposal: string, strict = false) {
+  const { approvals: [first], problems } = await world.person('PE-1')(`/proposals/${proposal}`);
+  for (const p of strict ? [] : problems) if (/what was seen today|running software first/.test(p.text)) await world.person(first.person.id)(`/proposals/${proposal}/dismiss`, { finding: p.finding, reason: 'Not what this test is about' });
   const { approvals, revision } = await world.person('PE-1')(`/proposals/${proposal}`);
   for (const a of approvals) {
     if (a.answer === 'missing') await world.person(a.person.id)(`/proposals/${proposal}/answer`, { revision, answer: 'approve' });

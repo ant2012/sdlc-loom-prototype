@@ -1,14 +1,18 @@
 import { idsIn } from '../ui/lib/copy.ts';
 import { deleteDraft, each, LoomError, once, refusedForAgents, row, rows, rowsOf, type Actor, type Tx } from './db.ts';
 import { Graph, PAGE, unique, type Brief, type Item, type Page } from './graph.ts';
-import { deliveryOf, unprovenAnswers } from './delivery.ts';
+import { deliveryOf, reopenDependents, unprovenAnswers } from './delivery.ts';
+import { syncAfterEvidence } from './findings.ts';
 import { notify } from './people.ts';
 
 /** Someone thinks the software should not do this. */
 export type Mark = { id: number; why: string; agent: string | null; acts_for: string };
 
-/** What would show that an outcome is true. */
-export type Proof = { id: number; outcome_id: number; what: string; how: string; recheck_days: number | null; due_days: number | null };
+/** Evidence comes from real use. In rare cases that cannot be, and then it comes from a testing environment, with the reason. */
+export type ComesFrom = 'production' | 'testing_environment';
+
+/** What has to be seen to show that an outcome is true, and where that will come from. */
+export type Proof = { id: number; outcome_id: number; what: string; how: string; comes_from: ComesFrom; why_not_production: string | null; by_people: boolean };
 
 /** An outcome of a version. The main one has the key "outcome" and no condition; the variations are "V1", "V2", and so on. */
 export type Statement = {
@@ -41,14 +45,15 @@ export const inEffect = ['in_effect', 'partly_in_effect'];
 
 type Evidence = {
   id: number; statement_id: number; proof_id: number; process: string; audience_id: string; product: string; everyone: boolean; module_id: string | null; version: string | null; module_version_id: number | null;
-  matches: boolean; with_stand_in: boolean; reference: string; observed: string; observed_at: Date; outdated_by: string | null; conflicts_with: string | null;
+  matches: boolean; comes_from: ComesFrom; why_not_production: string | null; reference: string; observed: string; observed_at: Date; conflicts_with: string | null;
   event_id: number; agent: string | null; acts_for: string; at: Date;
 };
 type Source = {
   id: number; statement_id: number; module_id: string | null; reference: string; observed: string; seen_on: string; outdated_by: string | null; event_id: number; agent: string | null; acts_for: string; at: Date;
 };
 
-export type EvidenceLevel = 'none' | 'from_source' | 'stand_in' | 'due_later' | 'full' | 'outdated' | 'contradicted';
+/** What the evidence says about a version. Only one that is in effect can be proven. */
+export type EvidenceLevel = 'not_in_effect' | 'not_yet' | 'partly' | 'proven' | 'differs';
 
 /** How people name an outcome of a version. */
 export const nameOf = (number: number) => (number ? `V${number}` : 'outcome');
@@ -67,7 +72,7 @@ export async function withInside(tx: Tx, versions: any[]): Promise<Content[]> {
 }
 
 export const loadProofs = (tx: Tx, outcomes: number[]) => rows<Proof>(
-  tx, `select id, outcome_id, what_proves_it as what, how_obtained as how, (extract(epoch from recheck_every) / 86400)::int as recheck_days, (extract(epoch from due_after_start) / 86400)::int as due_days
+  tx, `select id, outcome_id, what_proves_it as what, how_obtained as how, source as comes_from, why_not_production, by_people
        from proof where outcome_id = any($1) order by id`, [outcomes],
 );
 
@@ -140,12 +145,12 @@ export const baseOf = async (tx: Tx, scenario: string, behavior: Behavior): Prom
 const evidenceFor = async (tx: Tx, outcomes: number[]) => (await rowsOf<Evidence>(
   tx, 'statement_id', outcomes,
   `select f.outcome_id as statement_id, e.id, e.proof_id, e.business_process_id as process, e.audience_id, a.product_id as product, a.is_everyone as everyone,
-     m.module_id, m.name as version, m.id as module_version_id, e.matches, e.with_stand_in, e.where_observed as reference, e.observed, e.observed_at, o.name as outdated_by, e.conflicts_with_scenario_id as conflicts_with,
+     m.module_id, m.name as version, m.id as module_version_id, e.matches, e.source as comes_from, e.why_not_production, e.where_observed as reference, e.observed, e.observed_at, e.conflicts_with_scenario_id as conflicts_with,
      e.event_id, v.agent, v.acts_for, v.at
    from evidence e join proof f on f.id = e.proof_id join audience a on a.id = e.audience_id join event_by v on v.id = e.event_id
-   left join module_version m on m.id = e.module_version_id left join module_version o on o.id = e.outdated_by_id
+   left join module_version m on m.id = e.module_version_id
    where f.outcome_id = any($1) order by e.id`,
-)).sort((a, b) => a.id - b.id);
+)).sort((a, b) => a.observed_at.getTime() - b.observed_at.getTime() || a.id - b.id);
 
 const sourcesFor = async (tx: Tx, outcomes: number[]) => (await rowsOf<Source>(
   tx, 'statement_id', outcomes,
@@ -154,99 +159,64 @@ const sourcesFor = async (tx: Tx, outcomes: number[]) => (await rowsOf<Source>(
    from outcome_source s join event_by v on v.id = s.event_id left join module_version m on m.id = s.module_version_id where s.outcome_id = any($1) order by s.id`,
 )).sort((a, b) => a.id - b.id);
 
-const DAY = 86400000;
-const units = { day: 1, week: 7, month: 30, quarter: 91, year: 365 };
-
-/** Days in "daily", "monthly", "every 2 weeks", or "30 days". */
-export function daysIn(text: string): number {
-  const word = text.toLowerCase().match(/\b(daily|weekly|monthly|quarterly|yearly|annually)\b/)?.[1];
-  if (word) return { daily: 1, weekly: 7, monthly: 30, quarterly: 91, yearly: 365, annually: 365 }[word]!;
-  const [, n, unit] = text.toLowerCase().match(/\b(?:every )?(?:(\d+) )?(day|week|month|quarter|year)s?\b/) ?? [];
-  if (!unit || n === '0') throw new LoomError(`"${text}" is not a length of time. Say "monthly", "every 2 weeks", or "30 days".`);
-  return Number(n ?? 1) * units[unit as keyof typeof units];
-}
-
 export type Judgement = {
   level: EvidenceLevel;
-  /** Evidence that would count, if the software had not changed since, or the traces had been checked again. */
-  outdated: boolean;
-  /** Outcomes that no evidence shows: missing now, expected after the start, or expected and overdue. */
-  missing: Statement[]; expected: (Statement & { by?: Date })[]; overdue: (Statement & { by?: Date })[];
-  /** Outcomes with no proof, that the version before had already. They hold up no delivery. */
-  without_proof: Statement[];
-  /** Outcomes that are missing on the real systems, and were seen only with a stand-in. */
-  stand_in: Statement[];
+  /** How many statements it has, and those that were seen as described. */
+  of: number; seen: Statement[];
+  /** Those of them that were seen only in a testing environment, and why. */
+  tested: { statement: Statement; why: string }[];
+  /** Statements with a proof that nobody has seen, or without one. */
+  missing: Statement[];
+  /** What was seen last differs from these. */
+  differs: Statement[];
   /** Processes, products, and modules in which nothing was seen. */
   not_seen_in: string[];
-  verified: Set<string>;
-  /** The latest evidence does not match, and names no other scenario. */
+  /** Something differs, and names no other scenario. */
   drift: boolean;
   /** It names scenarios that ask for something else. */
   conflicts: { with: string; why: string; id: number }[];
-  /** The event of the latest thing seen. */
-  last: number;
+  last_seen?: Date;
 };
 
 /** What the evidence says about each version. What was only read in the source is no evidence. */
 export async function judge(tx: Tx, list: Content[]): Promise<Map<number, Judgement>> {
-  const ids = list.flatMap((c) => c.statements.map((s) => s.id));
-  const evidence = Map.groupBy(await evidenceFor(tx, ids), (e) => e.proof_id);
-  const sources = Map.groupBy(await sourcesFor(tx, ids), (s) => s.statement_id);
-  const started = new Map((await rowsOf<{ id: number; at: Date }>(
-    tx, 'id', list.map((c) => c.id), 'select scenario_version_id as id, min(started_at) as at from in_effect where scenario_version_id = any($1) group by 1',
-  )).map((s) => [s.id, s.at.getTime()]));
-  const kept = new Set((await rowsOf<{ version: number; outcome: number }>(
-    tx, 'version', list.map((c) => c.id),
-    `select v.id as version, o.outcome_id as outcome from scenario_version v join version_outcome o on o.scenario_version_id = v.previous_version_id where v.id = any($1)`,
-  )).map((k) => `${k.version} ${k.outcome}`));
-  const now = Date.now();
-
+  const evidence = Map.groupBy(await evidenceFor(tx, list.flatMap((c) => c.statements.map((s) => s.id))), (e) => e.proof_id);
   return new Map(list.map((c) => {
     const all = c.statements.flatMap((s) => s.proofs.flatMap((p) => {
-      // The latest one counts for each proof, process, audience, and module. A stand-in never replaces what was seen on the real systems.
+      // The latest one counts for each proof, process, audience, and module. Production goes before a testing environment.
       const latest = new Map<string, Evidence>();
-      for (const e of evidence.get(p.id) ?? []) latest.set(`${e.process} ${e.audience_id} ${e.module_id}${e.with_stand_in ? ' stand-in' : ''}`, e);
-      return [...latest].map(([key, e]) => ({ s, p, e, real: latest.get(key.replace(' stand-in', '')) }));
-    }));
-    const isCurrent = ({ p, e }: (typeof all)[number]) => !e.outdated_by && !(p.recheck_days && now - e.observed_at.getTime() > p.recheck_days * DAY);
-    const judgeWith = (found: typeof all) => {
-      const unseen = c.statements.filter((s) => !s.proofs.length || s.proofs.some((p) => !found.some((x) => x.p.id === p.id)));
-      const not_seen_in = [
-        ...c.processes.filter((x) => !found.some((f) => f.e.process === x)), ...c.products.filter((x) => !found.some((f) => f.e.product === x)),
-        ...c.modules.filter((x) => !found.some((f) => f.e.module_id === x)),
-      ];
-      return { found, unseen, not_seen_in, full: !unseen.length && !not_seen_in.length };
-    };
-    const matching = all.filter((x) => x.e.matches && !x.e.with_stand_in);
-    const current = judgeWith(matching.filter(isCurrent));
-    const ever = judgeWith(matching);
-    const withStandIns = judgeWith(all.filter((x) => x.e.matches && isCurrent(x)));
-    const start = started.get(c.id);
-    const expected: Judgement['expected'] = [], overdue: Judgement['overdue'] = [], missing: Statement[] = [], without_proof: Statement[] = [];
-    for (const s of current.unseen) {
-      const open = s.proofs.filter((p) => !current.found.some((x) => x.p.id === p.id));
-      if (!s.proofs.length && kept.has(`${c.id} ${s.id}`)) without_proof.push(s);
-      else if (!open.length || open.some((p) => !p.due_days)) missing.push(s);
-      else {
-        const by = start === undefined ? undefined : new Date(start + Math.min(...open.map((p) => p.due_days!)) * DAY);
-        (by && by.getTime() < now ? overdue : expected).push({ ...s, by });
+      for (const e of evidence.get(p.id) ?? []) {
+        const key = `${e.process} ${e.audience_id} ${e.module_id}`;
+        if (e.comes_from === 'production' || latest.get(key)?.comes_from !== 'production') latest.set(key, e);
       }
-    }
-    const differs = all.filter((x) => !x.e.matches && isCurrent(x) && !(x.e.with_stand_in && x.real && isCurrent({ ...x, e: x.real })));
-    const outdated = !current.full && (ever.full || current.unseen.length > ever.unseen.length || current.not_seen_in.length > ever.not_seen_in.length);
-    // All that can be seen right away was seen, and what is left has to be waited for.
-    const waits = expected.length + overdue.length > 0 && current.found.length > 0 && !missing.length && !without_proof.length && !current.not_seen_in.length;
+      return [...latest.values()].map((e) => ({ s, p, e }));
+    }));
+    const matching = all.filter((x) => x.e.matches), against = all.filter((x) => !x.e.matches);
+    const missing = c.statements.filter((s) => !s.proofs.length || s.proofs.some((p) => !all.some((x) => x.p === p)));
+    const differs = c.statements.filter((s) => against.some((x) => x.s === s));
+    const seen = c.statements.filter((s) => !missing.includes(s) && !differs.includes(s));
+    const not_seen_in = [
+      ...c.processes.filter((x) => !matching.some((f) => f.e.process === x)), ...c.products.filter((x) => !matching.some((f) => f.e.product === x)),
+      ...c.modules.filter((x) => !matching.some((f) => f.e.module_id === x)),
+    ];
     return [c.id, {
-      level: differs.length ? 'contradicted' : current.full ? 'full' : outdated ? 'outdated' : waits ? 'due_later' : withStandIns.full ? 'stand_in' : c.statements.every((s) => sources.has(s.id)) ? 'from_source' : 'none',
-      outdated, missing, expected, overdue, without_proof, not_seen_in: current.not_seen_in,
-      stand_in: current.unseen.filter((s) => !withStandIns.unseen.includes(s)),
-      verified: new Set(missing.length + overdue.length ? [] : c.modules.filter((m) => current.found.some((x) => x.e.module_id === m) && !differs.some((x) => !x.e.module_id || x.e.module_id === m))),
-      drift: differs.some((x) => !x.e.conflicts_with),
-      conflicts: [...new Map(differs.filter((x) => x.e.conflicts_with).map((x) => [x.e.conflicts_with!, { with: x.e.conflicts_with!, why: x.e.observed || x.e.reference, id: x.e.id }])).values()],
-      last: Math.max(0, ...all.filter((x) => !x.e.with_stand_in).map((x) => x.e.event_id)),
+      level: !inEffect.includes(c.state) ? 'not_in_effect' : differs.length ? 'differs' : seen.length === c.statements.length && !not_seen_in.length ? 'proven' : seen.length ? 'partly' : 'not_yet',
+      of: c.statements.length, seen, missing, differs, not_seen_in,
+      tested: seen.flatMap((s) => {
+        const open = s.proofs.find((p) => !matching.some((x) => x.p === p && x.e.comes_from === 'production'));
+        return open ? [{ statement: s, why: matching.find((x) => x.p === open)!.e.why_not_production! }] : [];
+      }),
+      drift: against.some((x) => !x.e.conflicts_with),
+      conflicts: [...new Map(against.filter((x) => x.e.conflicts_with).map((x) => [x.e.conflicts_with!, { with: x.e.conflicts_with!, why: x.e.observed || x.e.reference, id: x.e.id }])).values()],
+      last_seen: all.length ? new Date(Math.max(...all.map((x) => x.e.observed_at.getTime()))) : undefined,
     } satisfies Judgement];
   }));
 }
+
+/** The level in words that an agent and the pages can use, always with where it was seen. */
+export const showLevel = ({ level, of, seen, tested }: Judgement) => ({
+  evidence_level: level, ...(seen.length && { seen: `${seen.length} of ${of}`, proven_in: !tested.length ? 'production' as const : tested.length === seen.length ? 'testing_environment' as const : 'both' as const }),
+});
 
 export const evidenceLevels = async (tx: Tx, list: Content[]) => new Map([...await judge(tx, list)].map(([id, j]) => [id, j.level]));
 
@@ -329,11 +299,6 @@ export const productsOf = (graph: Graph, list: Content[]) => unique(list.flatMap
 /** The products a scenario is about, if its processes serve others as well. */
 export const onlyAbout = (graph: Graph, c: Content): string[] => (c.processes.some((p) => graph.from(p, 'serves').some((x) => !c.applies.some((a) => a.process === p && a.product === x))) ? c.products : []);
 
-const inDays = (days: number) => {
-  const [unit, n] = Object.entries(units).toReversed().map(([u, d]) => [u, days / d] as const).find(([, x]) => Number.isInteger(x))!;
-  return n === 1 ? `1 ${unit}` : `${n} ${unit}s`;
-};
-
 export function showContent(graph: Graph, c: Content, found?: { evidence: Evidence[]; sources: Source[] }) {
   const about = onlyAbout(graph, c);
   return {
@@ -347,7 +312,7 @@ export function showContent(graph: Graph, c: Content, found?: { evidence: Eviden
       ...(s.next.length && { leads_to: s.next.map((id) => graph.brief(id)) }),
       ...(s.only_for.length && { only_for: s.only_for.map((p) => graph.brief(p)) }),
       ...(s.proofs.length && { proofs: s.proofs.map((p) => ({
-        what: p.what, how: p.how, ...(p.recheck_days && { recheck_every: inDays(p.recheck_days) }), ...(p.due_days && { due_after_start: inDays(p.due_days) }),
+        what: p.what, how: p.how, comes_from: p.comes_from, ...(p.why_not_production && { why_not_production: p.why_not_production }), ...(p.by_people && { by_people: true }),
       })) }),
       ...(s.wrong.length && { looks_wrong: s.wrong.map((m) => ({ mark: m.id, why: m.why, by: who(graph, m) })) }),
       ...(found && {
@@ -356,7 +321,7 @@ export function showContent(graph: Graph, c: Content, found?: { evidence: Eviden
         })),
         evidence: found.evidence.filter((e) => e.statement_id === s.id).map((e) => ({
           ...(s.proofs.length > 1 && { proof: s.proofs.findIndex((p) => p.id === e.proof_id) + 1 }),
-          result: e.matches ? 'matches' : 'differs', with_stand_in: e.with_stand_in || undefined, reference: e.reference, observed: e.observed || undefined, seen_on: e.version ?? undefined, outdated_by: e.outdated_by ?? undefined,
+          result: e.matches ? 'matches' : 'differs', comes_from: e.comes_from, why_not_production: e.why_not_production ?? undefined, reference: e.reference, observed: e.observed || undefined, seen_on: e.version ?? undefined,
           seen_in: { process: graph.brief(e.process), audience: graph.brief(e.audience_id) }, ...(e.conflicts_with && { conflicts_with: graph.brief(e.conflicts_with) }),
           module: e.module_id ? graph.brief(e.module_id) : undefined, by: who(graph, e), at: e.observed_at,
         })),
@@ -375,9 +340,9 @@ export async function showWithEvidence(tx: Tx, graph: Graph, c: Content) {
   const ids = c.statements.map((s) => s.id);
   const found = { evidence: await evidenceFor(tx, ids), sources: await sourcesFor(tx, ids) };
   const checked = await rows(tx, 'select looked_for, found from version_check where scenario_version_id = $1', [c.id]);
-  const { level, stand_in, expected, overdue } = (await judge(tx, [c])).get(c.id)!;
+  const judged = (await judge(tx, [c])).get(c.id)!;
   return {
-    behavior: c.behavior, ...showContent(graph, c, found), evidence_level: level, ...(level === 'due_later' && { still_due: [...expected, ...overdue].map((s) => s.key) }), ...(stand_in.length && { seen_only_with_stand_ins: stand_in.map((s) => s.key) }),
+    behavior: c.behavior, ...showContent(graph, c, found), ...showLevel(judged), ...(judged.not_seen_in.length && judged.seen.length && { not_seen_in: judged.not_seen_in.map((x) => graph.brief(x)) }),
     ...(checked.length && { checked: Object.fromEntries(checked.map((k) => [k.looked_for, k.found])) }),
   };
 }
@@ -445,7 +410,7 @@ export const ticketsOf = (tx: Tx, where: string, id: string) => rows<{ id: strin
 
 export type ScenarioRow = {
   id: string; title: string; state: string; version: number | null; processes: Brief[]; modules: Brief[];
-  evidence_level: EvidenceLevel; open_questions: number; looks_wrong?: { statement: string; why: string }[]; conversations?: Conversations;
+  evidence_level: EvidenceLevel; seen?: string; proven_in?: ReturnType<typeof showLevel>['proven_in']; open_questions: number; looks_wrong?: { statement: string; why: string }[]; conversations?: Conversations;
   /** The products it is about, if its processes serve others as well. */
   only_for?: Brief[];
   /** The open proposal that this version belongs to, if it does not count yet. */
@@ -511,14 +476,14 @@ export async function findScenarios(tx: Tx, filter: ScenarioFilter): Promise<Pag
   const read = proposed ? await contents(tx, 'select * from version_now where id = any($1)', [page.map((p) => p.id)]) : await currentContents(tx, page.map((p) => p.scenario_id));
   const content = new Map(read.map((c) => [c.id, c]));
   const list = page.map((p) => content.get(p.id)!);
-  const levels = await evidenceLevels(tx, list);
+  const judged = await judge(tx, list);
   const questions = await openQuestions(tx, unique(list.map((c) => c.proposal_id)));
   return {
     total: page[0]?.total ?? 0,
     found: await withTalk(tx, list.map((c) => ({
       id: c.scenario_id, title: c.title, state: c.state, version: c.number,
       processes: c.processes.map((p) => graph.brief(p)), modules: c.modules.map((m) => graph.brief(m)),
-      evidence_level: levels.get(c.id)!, open_questions: questions.filter((q) => q.scenario_id === c.scenario_id && q.proposal_id === c.proposal_id).length,
+      ...showLevel(judged.get(c.id)!), open_questions: questions.filter((q) => q.scenario_id === c.scenario_id && q.proposal_id === c.proposal_id).length,
       ...(c.statements.some((s) => s.wrong.length) && {
         looks_wrong: c.statements.flatMap((s) => s.wrong.map((m) => ({ statement: s.key, why: m.why }))),
       }),
@@ -652,19 +617,9 @@ export async function addSources(tx: Tx, graph: Graph, content: Content, list: S
 }
 
 export type EvidenceInput = {
-  statement: string; proof?: number; new_proof?: { what: string; how: string }; module?: string; seen_on?: string; seen_with: 'real' | 'stand_in'; result: 'matches' | 'differs'; reference: string; observed?: string;
+  statement: string; proof?: number; module?: string; seen_on?: string; seen_at?: string; comes_from: ComesFrom; why_not_production?: string; result: 'matches' | 'differs'; reference: string; observed?: string;
   processes?: string[]; products?: string[]; audience?: string; conflicts_with?: string;
 };
-
-/** Says how a statement without a proof is proven. What people agreed to stays the same, so nobody has to approve it. A proof that is there already is part of what they agreed to. */
-async function describeProof(tx: Tx, scenario: string, statement: Statement, { what, how }: { what: string; how: string }) {
-  if (statement.proofs.some((p) => p.what === what && p.how === how)) return;
-  if (statement.proofs.length) {
-    throw new LoomError(`"${statement.key}" of ${scenario} says already what proves it: ${statement.proofs.map((p) => p.what).join('; ')}. Record the evidence for that, or propose another proof with revise_statements.`);
-  }
-  const added = await row<{ id: number }>(tx, 'insert into proof (outcome_id, what_proves_it, how_obtained) values ($1, $2, $3) returning id', [statement.id, what, how]);
-  statement.proofs.push({ id: added!.id, outcome_id: statement.id, what, how, recheck_days: null, due_days: null });
-}
 
 /** What was seen in the running software or the work. It is recorded for each process and product it was seen in. */
 export async function recordEvidence(tx: Tx, event: number, input: { scenario: string; proposal?: string; evidence: EvidenceInput[] }) {
@@ -672,21 +627,21 @@ export async function recordEvidence(tx: Tx, event: number, input: { scenario: s
   const content = await contentOf(tx, graph, input.scenario, input.proposal);
   const id = content.scenario_id;
   const names = (list: string[]) => list.map((x) => `${x} "${graph.brief(x).name}"`).join(', ');
+  // A version that describes what the software does already is there before anyone approves it.
+  const started = content.behavior === 'existing' || !!await row(tx, 'select from in_effect where scenario_version_id = $1 limit 1', [content.id]);
+  const before = (await judge(tx, [content])).get(content.id)!;
   for (const e of input.evidence) {
     const statement = statementOf(content, e.statement);
-    if (e.new_proof) await describeProof(tx, id, statement, e.new_proof);
-    if (!statement.proofs.length) throw new LoomError(`"${statement.key}" of ${id} does not say yet what would prove it. Say it in "new_proof". That needs no approval.`);
+    if (!statement.proofs.length) throw new LoomError(`"${statement.key}" of ${id} does not say yet what would prove it. Propose that first, with revise_statements.`);
     if (statement.proofs.length > 1 && !e.proof) throw new LoomError(`"${statement.key}" has ${statement.proofs.length} proofs. Say in "proof" which one this is: ${statement.proofs.map((p, i) => `${i + 1}: ${p.what}`).join('; ')}.`);
     const proof = statement.proofs[(e.proof ?? 1) - 1];
     if (!proof) throw new LoomError(`"${statement.key}" has no proof ${e.proof}.`);
 
-    const module = e.module ? graph.find(e.module, 'module').id : proof.recheck_days ? null : content.modules.length === 1 ? content.modules[0]! : undefined;
+    const module = e.module ? graph.find(e.module, 'module').id : proof.by_people ? null : content.modules.length === 1 ? content.modules[0]! : undefined;
     if (module === undefined) throw new LoomError(`Say which module the evidence for "${e.statement}" comes from: ${names(content.modules)}.`);
     if (module && !content.modules.includes(module)) throw new LoomError(`${id} is not delivered by ${module}. Propose to move it first.`);
     if (module && !e.seen_on) throw new LoomError('Say in "seen_on" which version of the module this was seen in.');
-    const version = module && await row<{ id: number; next: number | null }>(
-      tx, 'select id, (select min(id) from module_version n where n.module_id = m.module_id and n.id > m.id) as next from module_version m where module_id = $1 and name = $2', [module, e.seen_on],
-    );
+    const version = module && await row<{ id: number }>(tx, 'select id from module_version where module_id = $1 and name = $2', [module, e.seen_on]);
     if (module && !version) throw new LoomError(`${graph.fullName(module)} has no version ${e.seen_on} in Loom. Record it with record_module_version first.`);
 
     const audience = e.audience && e.audience.toLowerCase() !== 'everyone' ? graph.find(e.audience, 'audience').id : undefined;
@@ -698,15 +653,19 @@ export async function recordEvidence(tx: Tx, event: number, input: { scenario: s
     const places = content.applies.filter((a) => processes.includes(a.process) && products.includes(a.product));
     if (!places.length) throw new LoomError(`${id} does not apply to ${names(products)} in ${names(processes)}.`);
     if (e.result === 'differs' && !e.observed) throw new LoomError('Say in "observed" what happened instead.');
-    if (e.seen_with === 'stand_in' && !e.observed) throw new LoomError('Say in "observed" what stood in, and for which system or module.');
+    const why = e.comes_from === 'testing_environment' ? e.why_not_production ?? proof.why_not_production : null;
+    if (e.comes_from === 'testing_environment' && !why) throw new LoomError(`The proof of "${statement.key}" was to come from production. Say in "why_not_production" why this does not.`);
+    if (e.comes_from === 'production' && !started) throw new LoomError(`Nobody has got this version of ${id} yet, so it cannot have been seen in production. Record with record_switch that people get it, or say that this comes from a testing environment.`);
+    const at = e.seen_at ? new Date(e.seen_at) : new Date();
+    if (at.getTime() > Date.now()) throw new LoomError(`"${e.seen_at}" is in the future.`);
     const other = e.conflicts_with && graph.find(e.conflicts_with, 'scenario').id;
     if (other && e.result === 'matches') throw new LoomError('Only what differs can be in conflict with another scenario.');
     if (other === id) throw new LoomError('A conflict is between two scenarios.');
     for (const { process, product } of places) {
       await tx.query(
-        `insert into evidence (proof_id, business_process_id, audience_id, module_version_id, matches, where_observed, observed, outdated_by_id, conflicts_with_scenario_id, with_stand_in)
-         values ($1, $2, coalesce($3, (select id from audience where product_id = $4 and is_everyone)), $5, $6, $7, $8, $9, $10, $11)`,
-        [proof.id, process, audience ?? null, product, version ? version.id : null, e.result === 'matches', e.reference, e.observed ?? '', version ? version.next : null, other || null, e.seen_with === 'stand_in'],
+        `insert into evidence (proof_id, business_process_id, audience_id, module_version_id, matches, where_observed, observed, conflicts_with_scenario_id, source, why_not_production, observed_at)
+         values ($1, $2, coalesce($3, (select id from audience where product_id = $4 and is_everyone)), $5, $6, $7, $8, $9, $10, $11, $12)`,
+        [proof.id, process, audience ?? null, product, version ? version.id : null, e.result === 'matches', e.reference, e.observed ?? '', other || null, e.comes_from, why, at],
       );
     }
     if (!other || !counting.includes(content.state)) continue;
@@ -714,12 +673,14 @@ export async function recordEvidence(tx: Tx, event: number, input: { scenario: s
     await notify(tx, event, unique([...peopleBehind(graph, content), ...(against ? peopleBehind(graph, against) : [])]), id, `It is in conflict with ${other} "${graph.brief(other).name}": ${e.observed || e.reference}`);
   }
   if (input.evidence.some((e) => e.result === 'differs' && !e.conflicts_with) && counting.includes(content.state)) {
-    await notify(tx, event, peopleBehind(graph, content), id, 'What the software or the work does no longer matches it. Correct that, or propose to change the scenario.');
+    await notify(tx, event, peopleBehind(graph, content), id, 'What was seen differs from it. Correct that, or propose to change the scenario.');
   }
   const judged = (await judge(tx, [content])).get(content.id)!;
+  // What was proposed on top of a change has to be looked at again, once that change turns out different.
+  if (content.behavior === 'changed' && inEffect.includes(content.state) && judged.drift && !before.drift) await reopenDependents(tx, event, graph, [content.id], `${id}, which it builds on, turned out different`);
+  await syncAfterEvidence(tx, event, id);
   return {
-    scenario: id, evidence_level: judged.level, not_seen_yet: [...judged.missing, ...judged.expected, ...judged.overdue].map((s) => s.key),
-    ...(judged.stand_in.length && { seen_only_with_stand_ins: judged.stand_in.map((s) => s.key) }),
+    scenario: id, ...showLevel(judged), not_seen_yet: judged.missing.map((s) => s.key),
     ...(judged.not_seen_in.length && { not_seen_in: judged.not_seen_in.map((x) => graph.brief(x)) }),
   };
 }

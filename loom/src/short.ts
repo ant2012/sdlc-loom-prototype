@@ -6,7 +6,7 @@ export const BEST = 10;
 
 export const shortRow = (s: ScenarioRow) => ({
   id: s.id, title: s.title, state: s.state, version: s.version ?? undefined, proposal: s.proposal?.id, processes: s.processes.map((p) => p.id).join(', ') || undefined,
-  evidence_level: s.evidence_level, open_questions: s.open_questions || undefined,
+  evidence_level: s.evidence_level, seen: s.seen, open_questions: s.open_questions || undefined,
   only_for: s.only_for?.map((p) => p.id).join(', '), looks_wrong: s.looks_wrong && [...new Set(s.looks_wrong.map((w) => w.statement))].join(', '),
 });
 
@@ -26,7 +26,7 @@ export function shortEvidence<T extends Shown>(shown: T) {
   const shorten = (kind: 'sources' | 'evidence') => {
     const all = shown.statements.flatMap((s) => (s[kind] ?? []).map(flat));
     const usual: Record<string, string> = {};
-    for (const key of ['result', 'seen_on', 'module', 'by', 'seen_in']) {
+    for (const key of ['result', 'seen_on', 'comes_from', 'module', 'by', 'seen_in']) {
       const common = mostCommon(all.map((e) => e[key]).filter((v) => v !== undefined));
       if (common) usual[key] = common;
     }

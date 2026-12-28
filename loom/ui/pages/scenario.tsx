@@ -9,7 +9,7 @@ import { Known, numbers } from '@/charts';
 import { Messages, Talk, ToConversations } from '@/talk';
 import { LeadsTo, Line } from '@/flow';
 import { PastActions } from './more';
-import { Action, Box, Buttons, Choice, Fact, Filters, Fold, Loaded, More, Note, Nothing, Out, Page, Pages, Picker, Quiet, Ref, Refs, Row, Rows, SearchBox, Section, State, Tags, upper, wayTo, Wrong } from '@/parts';
+import { Action, Box, Buttons, Choice, Fact, Filters, Fold, Loaded, More, Note, Nothing, Out, Page, Pages, Picker, Proven, Quiet, Ref, Refs, Row, Rows, SearchBox, Section, State, Tags, upper, wayTo, Wrong } from '@/parts';
 
 const states: [string, string, LucideIcon?][] = ['', 'in_effect', 'partly_in_effect', 'agreed', 'proposed', 'switched_off', 'retired'].map((s) => [s, s ? words(s) : 'any state', stateIcons[s]]);
 
@@ -40,7 +40,7 @@ function Listed({ from, filter, none }: { from: ReturnType<typeof usePages>; fil
           <Row key={`${s.id} ${s.proposal?.id}`} to={s.proposal ? versionOf(s.id, s.proposal.id) : linkTo(s.id)} title={s.title} note={`${s.id}${s.proposal ? ` in ${s.proposal.id} “${s.proposal.name}”` : ''}, ${s.modules.map((m: any) => m.name.split(' / ').at(-1)).join(', ')}`}
             tags={<>{s.looks_wrong && <Wrong n={s.looks_wrong.length} />}
               <Talk about={s} />
-              <State value={s.evidence_level} evidence /><State value={s.state} /></>}>
+              <Proven s={s} /><State value={s.state} /></>}>
             {filter.looks_wrong && s.looks_wrong.map((w: any, n: number) => <p key={n} className="text-sm">{w.why}</p>)}
           </Row>
         ))}</Rows>
@@ -91,7 +91,7 @@ function Details({ s, mark = '', short, done }: { s: any; mark?: string; short?:
       {short && wrong ? <More label={<Badge variant="bad"><TriangleAlert aria-hidden="true" />looks wrong</Badge>}><div className="grid gap-2">{wrong}</div></More> : wrong}
       {s.only_for && <Quiet>Only for {named(s.only_for)}</Quiet>}
       {mark !== 'gone' && s.proofs?.map((p: any, n: number) => (
-        <Quiet key={n}>{s.proofs.length > 1 ? `Proof ${n + 1}` : 'To prove it'}: {p.what}. How: {p.how}.{p.recheck_every && ` Looked at again every ${p.recheck_every}.`}{p.due_after_start && ` Can be seen ${p.due_after_start} after the start.`}</Quiet>))}
+        <Quiet key={n}>{s.proofs.length > 1 ? `Proof ${n + 1}` : 'To prove it'}: {p.what}. How: {p.how}. {p.comes_from === 'production' ? 'It comes from production.' : <span className="text-foreground">It comes from a testing environment, because: {p.why_not_production}</span>}</Quiet>))}
       {mark !== 'new' && !s.would_add && <HowKnown s={s} />}
     </>
   );
@@ -173,18 +173,21 @@ export function Difference({ now, proposed }: { now: any; proposed: any }) {
 /** What was seen, and where it was read. Only the first is evidence. */
 function HowKnown({ s }: { s: any }) {
   const [evidence, sources]: any[][] = [s.evidence ?? [], s.sources ?? []];
-  if (!evidence.length && !sources.length) return <Quiet>No evidence</Quiet>;
+  if (!evidence.length && !sources.length) return <Quiet>Nobody has seen it yet</Quiet>;
   const against = evidence.some((e) => e.result === 'differs');
+  const seen = evidence.filter((e) => e.result === 'matches');
+  const inProduction = seen.some((e) => e.comes_from === 'production');
+  const last = evidence.toSorted((a, b) => a.at.localeCompare(b.at)).at(-1);
   return (
-    <More label={<>{[evidence.length && `Evidence (${evidence.length})`, sources.length && `Sources (${sources.length})`].filter(Boolean).join(', ')}{evidence.some((e) => e.result === 'matches' && !e.with_stand_in) ? <Badge variant="good"><Eye aria-hidden="true" />seen running</Badge>
-      : evidence.some((e) => e.result === 'matches') && <Badge variant="warn"><Glyph is={stateIcons.stand_in} className="text-current" />only with a stand-in</Badge>}{against && <Badge variant="bad"><Glyph is={stateIcons.differs} className="text-current" />some against it</Badge>}</>}>
+    <More label={<>{[evidence.length && `Evidence (${evidence.length})`, sources.length && `Sources (${sources.length})`].filter(Boolean).join(', ')}{seen.length > 0 && <Badge variant={inProduction ? 'good' : 'warn'}><Glyph is={inProduction ? Eye : stateIcons.testing_environment} className="text-current" />{inProduction ? 'seen in production' : 'seen in testing environment'}</Badge>}
+      {last && <span className="text-muted-foreground">last on {when(last.at)}{last.seen_on && `, ${last.seen_on}`}</span>}{against && <Badge variant="bad"><Glyph is={stateIcons.differs} className="text-current" />some against it</Badge>}</>}>
       <ul className="grid gap-2">
         {evidence.map((e, i) => (
-          <li key={i} className="flex items-start gap-2"><State value={e.result} /><span className="min-w-0 wrap-anywhere">Seen{e.with_stand_in && ' with a stand-in'}{e.seen_on && ` in ${e.seen_on}`}: <Out to={e.reference} />{e.observed && <span className="text-muted-foreground"> {e.observed}</span>}
+          <li key={i} className="flex items-start gap-2"><State value={e.result} /><span className="min-w-0 wrap-anywhere">Seen on {when(e.at)} {e.comes_from === 'production' ? 'in production' : 'in a testing environment'}{e.seen_on && ` in ${e.seen_on}`}: <Out to={e.reference} />{e.observed && <span className="text-muted-foreground"> {e.observed}</span>}
             <span className="text-muted-foreground"> For {e.seen_in.audience.name}, in {e.seen_in.process.name}.{s.proofs?.length > 1 && ` Proof ${e.proof}.`}</span>
-            {e.outdated_by && <span className="font-medium"> Outdated by {e.outdated_by}.</span>}{e.conflicts_with && <> It does what <Ref plain to={e.conflicts_with} /> says.</>}</span></li>))}
+            {e.why_not_production && <span className="font-medium"> Not from production, because: {e.why_not_production}</span>}{e.conflicts_with && <> It does what <Ref plain to={e.conflicts_with} /> says.</>}</span></li>))}
         {sources.map((e, i) => (
-          <li key={`source ${i}`} className="flex items-start gap-2"><Glyph is={stateIcons.from_source} className="mt-1" /><span className="min-w-0 wrap-anywhere">Read{e.seen_on && ` in ${e.seen_on}`}: <Out to={e.reference} />{e.observed && <span className="text-muted-foreground"> {e.observed}</span>}{e.outdated_by && <span className="text-muted-foreground"> There is a newer version, {e.outdated_by}. It may be worth another look.</span>}</span></li>))}
+          <li key={`source ${i}`} className="flex items-start gap-2"><Glyph is={stateIcons.source} className="mt-1" /><span className="min-w-0 wrap-anywhere">Read{e.seen_on && ` in ${e.seen_on}`}: <Out to={e.reference} />{e.observed && <span className="text-muted-foreground"> {e.observed}</span>}{e.outdated_by && <span className="text-muted-foreground"> There is a newer version, {e.outdated_by}. It may be worth another look.</span>}</span></li>))}
       </ul>
     </More>
   );
@@ -238,7 +241,7 @@ function Proposed({ s: now, by, choice }: { s: any; by: any; choice: ReactNode }
       const others = p.messages.filter((m: any) => m.kind !== 'answer').length - talk.filter((m: any) => m.kind !== 'answer').length;
       const gone = now.statements.filter((n: any) => !s.statements.some((x: any) => x.key === n.key || same(n, x)));
       return (
-        <Page path={wayTo(now.above, s.id)} title={s.title} tags={<><State value={s.state} /><State value={s.evidence_level} evidence /><ToConversations list={talk} /></>} lead={s.situation} aside={<Box><Around s={s} /></Box>}>
+        <Page path={wayTo(now.above, s.id)} title={s.title} tags={<><State value={s.state} /><Proven s={s} /><ToConversations list={talk} /></>} lead={s.situation} aside={<Box><Around s={s} /></Box>}>
           {choice}
           <Note tone="warn" title="This does not count yet"><p>It is how <Ref plain to={by} /> would change it. Changed and new statements are marked.</p></Note>
           <Section title="What should happen" count={s.statements.length}><Box><WhatHappens s={s} now={now.statements} />
@@ -264,7 +267,7 @@ function Current({ s, choice, done }: { s: any; choice: ReactNode; done: () => v
   const waits = s.state === 'proposed' ? s.open_proposals[0]?.id : undefined;
   return (
     <Page path={wayTo(s.above, s.id)} title={s.title}
-      tags={<><State value={s.state} /><State value={s.evidence_level} evidence />{s.version && <span className="text-muted-foreground">version {s.version}</span>}{waits && <ToConversations list={s.messages} />}</>} lead={s.situation}
+      tags={<><State value={s.state} /><Proven s={s} />{s.version && <span className="text-muted-foreground">version {s.version}</span>}{waits && <ToConversations list={s.messages} />}</>} lead={s.situation}
       aside={<Box>
         {told && Object.values(told.known).filter(Boolean).length > 1 && <Fact title="How it is known"><Known s={told} /></Fact>}
         <Around s={s} />
@@ -276,8 +279,7 @@ function Current({ s, choice, done }: { s: any; choice: ReactNode; done: () => v
       {s.open_proposals.length > 0 && <Note title={s.open_proposals.length > 1 ? 'Open proposals would touch this' : 'An open proposal would touch this'}>
         <ul className="grid gap-1">{s.open_proposals.map((p: any) => <li key={p.id} className="flex flex-wrap items-center gap-x-2"><span>{wants[p.action]}: <Ref plain to={p} /></span><Talk about={p} /></li>)}</ul></Note>}
       {s.not_affected_without_evidence.length > 0 && <Note tone="warn" title="Said not to be affected, but no evidence shows it yet"><Refs plain list={s.not_affected_without_evidence.map((n: any) => n.change)} /></Note>}
-      {s.still_due && <Note title="Proven so far"><p>Everything that can be seen right away was seen. Some evidence can only come some time after people have it: {s.still_due.join(', ')}.</p></Note>}
-      {s.seen_only_with_stand_ins && <Note tone="warn" title="Seen only with a stand-in, and not on the real systems"><p>{s.seen_only_with_stand_ins.join(', ')}. A stand-in does what its author believes. The real system may do something else.</p></Note>}
+      {s.not_seen_in && <Note title="Not seen yet in"><Refs plain list={s.not_seen_in} /></Note>}
       {s.conflicts.map((c: any) => (
         <Note key={c.id} tone="bad" title="In conflict with another scenario"><p><Ref to={c.between.find((b: any) => b.id !== s.id)} /></p><p>{c.why}</p>
           <Quiet>Change one of them, or both, with a proposal. It ends once newer evidence shows no conflict.</Quiet></Note>))}
@@ -295,21 +297,20 @@ export const Tickets = ({ list }: { list: any[] }) => (
   <Fact title="Tickets"><ul className="grid gap-1.5">{list.map((t) => <li key={t.id}><Glyph is={TicketIcon} className="mr-2 inline align-[-3px]" />{t.url ? <a href={t.url} target="_blank" rel="noreferrer" className="text-link hover:underline">{t.id}</a> : t.id} {t.title} <span className="text-muted-foreground">{t.state}</span></li>)}</ul></Fact>
 );
 
-/** How far a version is: built, proven, released, adopted, and for whom it is switched on. */
+/** How far a version is: built, released, adopted, and for whom it is switched on. */
 export function Delivery({ list, proposal, done }: { list: any[]; proposal?: string; done: () => void }) {
   const yes = (is: boolean, word: string) => <Badge variant={is ? 'good' : 'quiet'}><Glyph is={is ? stateIcons[word] : stateIcons.open} className="text-current" />{is ? word : `not ${word}`}</Badge>;
   if (!list.length) return <Nothing>Nothing to deliver.</Nothing>;
   return (
     <Section title="Delivery">{list.map((d) => (
       <Box key={`${d.scenario.id} ${d.version}`}>
-        <Tags><strong className="text-[15px] font-medium">{proposal ? <Ref plain to={d.scenario} /> : `Version ${d.version}`}</strong><State value={d.state} />{d.ready && <State value="ready" />}</Tags>
+        <Tags><strong className="text-[15px] font-medium">{proposal ? <Ref plain to={d.scenario} /> : `Version ${d.version}`}</strong><State value={d.state} /></Tags>
         <p>{d.on_for.everyone ? `Everyone gets it${d.on_for.except ? `, except ${d.on_for.except.map((a: any) => a.name).join(', ')}` : ''}.`
           : d.on_for.only ? `Only ${d.on_for.only.map((a: any) => a.name).join(', ')} get${d.on_for.only.length === 1 ? 's' : ''} it.` : 'Nobody gets it yet.'}
           {d.on_for.not_yet_in && ` Not yet in: ${d.on_for.not_yet_in.map((x: any) => `${x.process.name} for ${x.product.name}`).join(', ')}.`}</p>
-        <Rows flat>{d.modules.map((m: any) => <Row key={m.module.id} icon={iconOf(m.module.id)} title={<Ref plain to={m.module} />} tags={<><Badge variant="quiet">{m.implemented_in ? `in ${m.implemented_in}` : 'planned'}</Badge>{yes(m.verified, 'verified')}{yes(m.released, 'released')}</>} />)}
+        <Rows flat>{d.modules.map((m: any) => <Row key={m.module.id} icon={iconOf(m.module.id)} title={<Ref plain to={m.module} />} tags={<><Badge variant="quiet">{m.implemented_in ? `in ${m.implemented_in}` : 'planned'}</Badge>{yes(m.released, 'released')}</>} />)}
           {d.teams.map((t: any) => <Row key={t.team.id} icon={iconOf(t.team.id)} title={<Ref plain to={t.team} />} tags={<>{yes(t.adopted, 'adopted')}
             {!t.adopted && proposal && <Action label="We are ready to work this way" path={`/proposals/${proposal}/adopt`} body={{ team: t.team.id }} done={done} />}</>} />)}</Rows>
-        {d.evidence_expected_later && <Quiet>Evidence comes later: {d.evidence_expected_later.map((e: any) => `${e.statement} by ${when(e.by)}`).join(', ')}</Quiet>}
       </Box>
     ))}</Section>
   );

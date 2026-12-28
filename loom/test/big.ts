@@ -67,12 +67,11 @@ insert into outcome (situation, expected_outcome, event_id)
 insert into version_outcome select v.id, (v.id - 1) * 7 + k + 1, k, nullif(k, 0), case when k > 0 then k % 2 = 0 end from scenario_version v, generate_series(0, 6) k;
 update scenario_version set number = 1 where previous_version_id is null;
 insert into outcome_source (outcome_id, where_read, other_version, event_id) select id, 'code.rb:1', '1', 1 from outcome;
-insert into proof (outcome_id, what_proves_it, how_obtained, event_id) select id, 'It is seen', 'Run it', 1 from outcome;
-insert into evidence (proof_id, business_process_id, audience_id, module_version_id, matches, where_observed, event_id)
-  select f.id, i.business_process_id, i.audience_id, m.id, true, 'spec', 1 from in_effect i join version_outcome o on o.scenario_version_id = i.scenario_version_id and o.number < 3
+insert into proof (outcome_id, what_proves_it, how_obtained, source, event_id) select id, 'It is seen', 'The log', 'production', 1 from outcome;
+insert into evidence (proof_id, business_process_id, audience_id, module_version_id, matches, where_observed, source, event_id)
+  select f.id, i.business_process_id, i.audience_id, m.id, true, 'spec', 'production', 1 from in_effect i join version_outcome o on o.scenario_version_id = i.scenario_version_id and o.number < 3
   join proof f on f.outcome_id = o.outcome_id join in_effect_module x on x.in_effect_id = i.id join module_version m on m.module_id = x.module_id where i.scenario_version_id % 5 = 0;
 insert into module_version (module_id, name, event_id) select 'MO-B' || n, 'r2', 1 from generate_series(1, 1500, 5) n;
-update evidence e set outdated_by_id = n.id from module_version m join module_version n on n.module_id = m.module_id and n.name = 'r2' where m.id = e.module_version_id;
 insert into finding (proposal_id, kind, description, event_id) select 'PP-B' || 1 + n % 200, 'question', 'Is this right? ' || words(n, 5), 1 from generate_series(1, 300) n order by n;
 insert into message (kind, proposal_id, finding_id, text, person_id, event_id) select 'question', proposal_id, id, description, 'PE-1', 1 from finding;
 insert into user_need (id, name, text, why, team_id, recorded_by_id, event_id) select 'UN-B' || n, 'Need ' || n, words(n, 12), 'Invented', 'TE-B' || (1 + n % 500), 'PE-1', 1 from generate_series(1, 1000) n;

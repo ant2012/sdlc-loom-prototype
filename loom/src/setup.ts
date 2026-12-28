@@ -2,7 +2,7 @@
 import { readFile } from 'node:fs/promises';
 import type pg from 'pg';
 import { openPool, type Tx } from './db.ts';
-import { addDrawbacks, addStandIns, moveApprovers, movePoints, type Answers } from './migrate.ts';
+import { addComesFrom, addDrawbacks, addProofs, moveApprovers, movePoints, type Answers } from './migrate.ts';
 
 const sql = (name: string) => readFile(new URL(`../db/${name}.sql`, import.meta.url), 'utf8');
 
@@ -45,12 +45,13 @@ export const upgrade = (pool: pg.Pool, answers: Answers = {}) => once(pool, asyn
   const moved = await has('version_step') ? await movePoints(tx, answers) : undefined;
   const { rows: [drawbacks] } = await tx.query("select 1 from information_schema.columns where table_schema = 'public' and table_name = 'proposal' and column_name = 'accepted_drawbacks'");
   if (!drawbacks) await addDrawbacks(tx);
-  const { rows: [standIns] } = await tx.query("select 1 from information_schema.columns where table_schema = 'public' and table_name = 'evidence' and column_name = 'with_stand_in'");
-  if (!standIns) await addStandIns(tx, answers);
+  const { rows: [comesFrom] } = await tx.query("select 1 from information_schema.columns where table_schema = 'public' and table_name = 'evidence' and column_name = 'source'");
+  const sources = comesFrom ? undefined : await addComesFrom(tx, answers);
   await tx.query(await sql('indexes'));
   await applyRules(tx);
   if (moved) await moveApprovers(tx);
-  return moved;
+  if (sources) await addProofs(tx, answers.proofs);
+  return { moved, sources };
 });
 
 if (import.meta.main) {
@@ -59,8 +60,9 @@ if (import.meta.main) {
   const exists = (await pool.query("select coalesce(to_regclass('public.item'), to_regclass('public.event')) as t")).rows[0].t;
   if (exists) {
     const file = process.env.LOOM_ANSWERS;
-    const moved = await upgrade(pool, file ? JSON.parse(await readFile(file, 'utf8')) : {});
+    const { moved, sources } = await upgrade(pool, file ? JSON.parse(await readFile(file, 'utf8')) : {});
     if (moved) console.log('Each variation now says where it leaves the normal way. The steps are gone.', moved);
+    if (sources) console.log('Evidence now says where it came from.', sources);
     console.log('Loom is already set up. It is up to date.');
   } else {
     await setup(pool, name);

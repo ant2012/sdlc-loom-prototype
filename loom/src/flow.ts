@@ -2,7 +2,7 @@
 import type { Tx } from './db.ts';
 import { rows } from './db.ts';
 import { unique, type Graph } from './graph.ts';
-import { currentContents, evidenceLevels, onlyAbout, scenariosLinkedTo, type Content } from './scenarios.ts';
+import { currentContents, judge, onlyAbout, scenariosLinkedTo, showLevel, type Content } from './scenarios.ts';
 
 /** What the statements that both versions have say about the order. The points are counted anew, so a new one between them moves none of the others. */
 export function sameOrder(a: Content, b: Content) {
@@ -53,7 +53,7 @@ export async function processFlow(tx: Tx, graph: Graph, process: string) {
   }));
   if (!leads.length && !parts.length) return undefined;
 
-  const levels = await evidenceLevels(tx, own);
+  const judged = await judge(tx, own);
   const count = (at: string[], list: Content[], product?: string) => {
     const here = list.filter((c) => !product || c.applies.some((a) => at.includes(a.process) && a.product === product));
     const statements = here.flatMap((c) => c.statements.filter((s) => !product || !s.only_for.length || s.only_for.includes(product)));
@@ -67,7 +67,7 @@ export async function processFlow(tx: Tx, graph: Graph, process: string) {
     // Only where it makes a difference.
     ...((own.some(differs) || parts.some(partDiffers)) && { products }),
     scenarios: own.map((c) => ({
-      ...graph.brief(c.scenario_id), situation: c.situation, ...forScenario(c), evidence_level: levels.get(c.id),
+      ...graph.brief(c.scenario_id), situation: c.situation, ...forScenario(c), ...showLevel(judged.get(c.id)!),
       ...(onlyAbout(graph, c).length && { only_for: onlyAbout(graph, c).map((p) => graph.brief(p)) }),
       ...(differs(c) && { by_product: Object.fromEntries(products.map((p) => [p.id, forScenario(c, p.id)])) }),
     })),

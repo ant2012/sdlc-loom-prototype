@@ -16,7 +16,7 @@ const refused = (words: RegExp) => (error: unknown) => {
 const as = (name: string) => world.person(people[name]!);
 const read = (proposal: string) => as('Olga')(`/proposals/${proposal}`);
 const scenario = (id: string) => agent('read_scenario', { scenario: id });
-const kinds = async (id: string) => (await agent('list_points')).found.filter((p: any) => p.about?.id === id && p.kind !== 'renew_evidence' /* has a test of its own */).map((p: any) => p.kind).sort();
+const kinds = async (id: string) => (await agent('list_points')).found.filter((p: any) => p.about?.id === id).map((p: any) => p.kind).sort();
 const stops = async (proposal: string) => (await read(proposal)).problems.filter((p: any) => p.holds_up_the_proposal).map((p: any) => p.text);
 const everywhere = { products: ['Web shop', 'Shop tills'] };
 const one = [{ when: 'Nobody is there', then: 'It waits for somebody.', ends_here: false, proofs: proofs('It is still there'), sources: [{ reference: 'w.rb:1' }] }];
@@ -40,7 +40,7 @@ const agreed = async (proposal: string) => {
   assert.equal(await approveAll(world, proposal), 'agreed', (await stops(proposal)).join());
 };
 const prove = (id: string, proposal: string | undefined, seen_on: string, result = 'matches') => agent('record_evidence', {
-  scenario: id, ...(proposal && { proposal }), evidence: ['outcome', 'V1'].map((statement) => ({ statement, reference: 'refund_spec', seen_with: 'real', result, observed: result === 'differs' ? 'Something else happened' : undefined, seen_on, ...everywhere })),
+  scenario: id, ...(proposal && { proposal }), evidence: ['outcome', 'V1'].map((statement) => ({ statement, reference: 'refund_spec', comes_from: 'production', result, observed: result === 'differs' ? 'Something else happened' : undefined, seen_on, ...everywhere })),
 });
 const switched = (proposal: string, on: boolean, audience?: string, more = {}) => agent('record_switch', { proposal, on, ...(audience && { audience }), ...more });
 
@@ -56,15 +56,12 @@ test('a change that only some people get is pointed out until everyone has it', 
   const proposal = await startChange('The customer gets the price within a day.');
   await agreed(proposal);
 
-  // Not ready yet: nothing is built.
-  assert.equal((await read(proposal)).delivery[0].ready, false);
   await agent('record_module_version', { module: 'Payments', version: 'r2', implements: [refund] });
-  await prove(refund, proposal, 'r2');
   const [delivery] = (await read(proposal)).delivery;
-  assert.deepEqual(delivery.modules.map((m: any) => [m.implemented_in, m.verified, m.released]), [['r2', true, false]]);
-  assert.match((await switched(proposal, true, 'Members')).points.join(), /before it is ready: Shop \/ Payments is not known to be released/);
+  assert.deepEqual(delivery.modules.map((m: any) => [m.implemented_in, m.released]), [['r2', false]]);
+  assert.match((await switched(proposal, true, 'Members')).points.join(), /in effect only for Web shop \/ Members/);
   await agent('record_module_version', { module: 'Payments', version: 'r2', released: true });
-  assert.equal((await read(proposal)).delivery[0].ready, true);
+  assert.equal((await read(proposal)).delivery[0].modules[0].released, true);
 
   assert.deepEqual(await kinds(refund), ['partial_rollout']);
   await switched(proposal, true, 'Web shop / Testers');
@@ -144,47 +141,45 @@ test('an audience has one version at a time', async () => {
   assert.deepEqual(await states(), [['partly_in_effect', 1]]);
   await switched(next, true);
   assert.deepEqual(await states(), []);
-  assert.ok((await kinds(refund)).includes('not_ready'));
+  assert.ok(!(await kinds(refund)).includes('partial_rollout'));
 });
 
-test('evidence belongs to a version of a module, and unchanged statements keep theirs', async () => {
+test('evidence says in which version it was seen, and does not run out with a newer one', async () => {
   const level = async () => (await scenario(refund)).evidence_level;
   await agent('record_module_version', { module: 'Payments', version: 'r3', implements: [refund], released: true });
   await prove(refund, undefined, 'r3');
-  assert.equal(await level(), 'full');
-  await agent('record_module_version', { module: 'Payments', version: 'r4', changes: 'Only a color', not_affected: [refund] });
-  assert.equal(await level(), 'full');
-  const { evidence_to_renew } = await agent('record_module_version', { module: 'Payments', version: 'r5' });
-  assert.deepEqual(evidence_to_renew.first.map((s: any) => s.id), [refund]);
-  assert.equal(await level(), 'outdated');
-  assert.ok((await agent('list_points', { kind: 'renew_evidence' })).found.some((p: any) => p.about.id === refund));
+  assert.equal(await level(), 'proven');
+  await agent('record_module_version', { module: 'Payments', version: 'r5', released: true });
+  assert.equal(await level(), 'proven');
+  await prove(refund, undefined, 'r5', 'differs');
+  assert.equal(await level(), 'differs', 'a newer look corrects it');
   await prove(refund, undefined, 'r5');
-  assert.equal(await level(), 'full');
+  assert.equal(await level(), 'proven');
+  assert.deepEqual(new Set((await agent('read_scenario', { scenario: refund, in_full: true })).statements[0].evidence.map((e: any) => e.seen_on)), new Set(['r3', 'r5']), 'and nothing is lost');
 });
 
-test('manual steps: the team adopts them, and evidence can come later', async () => {
+test('work by people: the team adopts it, and it can be proven only once people have it', async () => {
   const { proposal } = await agent('start_proposal', { title: 'Parcels', kind: 'change', why: 'Fewer mistakes.' });
   const { scenario: parcels } = await agent('draft_scenario', {
     proposal, title: 'Parcels get a sticker', situation: 'A box arrives at the depot.', processes: [{ process: 'Returns' }], modules: ['Stock'],
-    outcome: { then: 'Staff put a sticker on the box.', proofs: [{ what: 'The scan of the sticker', how: 'The scan log', recheck_every: 'monthly', due_after_start: '30 days' }] }, variations: [{ when: 'Nobody is there', then: 'It waits for somebody.', ends_here: false, proofs: proofs('It is still there') }],
+    outcome: { then: 'Staff put a sticker on the box.', proofs: proofs('The scan of the sticker', { by_people: true }) },
+    variations: [{ when: 'Nobody is there', then: 'It waits for somebody.', ends_here: false, proofs: proofs('It is still there', { comes_from: 'testing_environment', why_not_production: 'Somebody is always there' }) }],
   });
   await agreed(proposal);
   await agent('record_module_version', { module: 'Stock', version: 's1', implements: [parcels], released: true });
-  assert.deepEqual((await read(proposal)).delivery[0].evidence_expected_later, [{ statement: 'outcome' }], 'only once people have it is there a day');
   await assert.rejects(as('Dirk')(`/proposals/${proposal}/adopt`, { team: 'Warehouse' }), refused(/Only the lead/));
   await as('Wanda')(`/proposals/${proposal}/adopt`, { team: 'Warehouse' });
   assert.equal((await read(proposal)).delivery[0].teams[0].adopted, true);
+
+  const see = (statement: string, comes_from: string) => agent('record_evidence', { scenario: parcels, evidence: [{ statement, module: 'Stock', reference: 'scan log', comes_from, result: 'matches', seen_on: 's1', ...everywhere }] });
+  await assert.rejects(see('outcome', 'production'), refused(/Nobody has got this version/));
+  const early = await see('V1', 'testing_environment');
+  assert.deepEqual([early.evidence_level, early.seen], ['not_in_effect', '1 of 2'], 'kept, but nothing is proven before people have it');
   await switched(proposal, true);
-  const see = (...statements: string[]) => agent('record_evidence', { scenario: parcels, evidence: statements.map((statement) => ({ statement, module: 'Stock', reference: 'scan log', seen_with: 'real', result: 'matches', seen_on: 's1', ...everywhere })) });
-  assert.equal((await scenario(parcels)).evidence_level, 'none', 'V1 can be seen now, and was not');
-  await see('V1');
-  const waiting = await scenario(parcels);
-  assert.deepEqual([waiting.evidence_level, waiting.still_due], ['due_later', ['outcome']]);
-  await see('outcome');
-  assert.equal((await scenario(parcels)).evidence_level, 'full');
-  // Two months later, the traces are due again.
-  await world.pool.query("alter table evidence disable trigger history; update evidence set observed_at = observed_at - interval '60 days'; alter table evidence enable trigger history");
-  assert.equal((await scenario(parcels)).evidence_level, 'outdated');
+  const { evidence_level, seen, proven_in } = await scenario(parcels);
+  assert.deepEqual([evidence_level, seen, proven_in], ['partly', '1 of 2', 'testing_environment']);
+  assert.deepEqual((await see('outcome', 'production')).proven_in, 'both');
+  assert.equal((await scenario(parcels)).evidence_level, 'proven');
 });
 
 test('"not affected" stays marked until evidence shows it, and otherwise becomes a conflict', async () => {
@@ -203,7 +198,10 @@ test('"not affected" stays marked until evidence shows it, and otherwise becomes
   assert.ok(point.text.includes(near) && point.people.length > 0 && !more.length, 'one point for each change');
 
   await agent('record_module_version', { module: 'Payments', version: 'r6', implements: [refund], released: true });
-  const see = (result: string, more = {}) => agent('record_evidence', { scenario: near, evidence: ['outcome', 'V1'].map((statement) => ({ statement, reference: 'spec', seen_with: 'real', result, observed: result === 'differs' ? 'Something else happened' : undefined, seen_on: 'r6', ...everywhere, ...more })) });
+  const see = (result: string, more = {}) => agent('record_evidence', { scenario: near, evidence: ['outcome', 'V1'].map((statement) => ({ statement, reference: 'spec', comes_from: 'production', result, observed: result === 'differs' ? 'Something else happened' : undefined, seen_on: 'r6', ...everywhere, ...more })) });
+  await see('matches');
+  assert.equal((await scenario(near)).not_affected_without_evidence.length, 1, 'people do not have the change yet');
+  await switched(proposal, true);
   await assert.rejects(see('matches', { conflicts_with: refund }), refused(/Only what differs/));
   await see('differs', { conflicts_with: refund });
   const { conflicts } = await scenario(near);
@@ -230,6 +228,42 @@ test('a change of words that the software already does has nothing to prove abou
   assert.deepEqual(await unproven(), []);
 });
 
+test('a change builds on what was seen today', async () => {
+  const mug = { ...draft(), title: 'A mug is given away', situation: 'Someone buys tea.', outcome: { then: 'A mug lies in the parcel.', proofs: proofs('The packing list'), sources: [{ reference: 'm.rb:1' }] }, variations: one };
+  const base = await inEffect(world, agent, mug);
+  const other = await inEffect(world, agent, { ...mug, title: 'Tea is weighed', situation: 'Tea is on the scales.', outcome: { then: 'The label shows the weight.', proofs: proofs('The label'), sources: [{ reference: 't.rb:1' }] } });
+  const proposal = await startChange('Two mugs lie in the parcel.', base, { ...mug, refers_to: [other] });
+  await agent('submit_proposal', { proposal });
+  const waits = async () => (await stops(proposal)).filter((s: string) => /running software first/.test(s));
+  const [changes, relies, ...more] = await waits();
+  assert.match(changes, /It changes "outcome"/);
+  assert.match(relies, new RegExp(`It relies on ${other}`));
+  assert.equal(more.length, 0, 'what stays needs nothing');
+  assert.equal(await approveAll(world, proposal, true), 'open');
+
+  const see = (id: string, statement: string, more = {}) => agent('record_evidence', { scenario: id, evidence: [{ statement, reference: 'The log of today', comes_from: 'production', result: 'matches', seen_on: 'r6', ...everywhere, ...more }] });
+  await see(base, 'outcome');
+  assert.equal((await waits()).length, 1, 'evidence settles it');
+  await see(other, 'outcome');
+  await see(other, 'V1', { comes_from: 'testing_environment', why_not_production: 'The shop never closes' });
+  assert.deepEqual(await waits(), []);
+  const { builds_on } = await read(proposal);
+  assert.deepEqual(builds_on.map((b: any) => [b.on.id, b.how]), [[base, 'changes'], [other, 'relies_on']]);
+  assert.deepEqual(builds_on[1].statements.map((s: any) => [s.known, s.why_not_production]), [['proven', undefined], ['proven', 'The shop never closes']], 'approvers see where it was seen, and why');
+  assert.match((await read(proposal)).waits_only_for_a_person, /approve once more/, 'an agent settled the last thing, but decides nothing');
+  await as('Olga')(`/proposals/${proposal}/answer`, { revision: (await read(proposal)).revision, answer: 'approve' });
+  assert.equal((await read(proposal)).state, 'agreed');
+
+  // The next change builds on this one, which nobody has yet. There is nothing to look at.
+  const next = await startChange('Three mugs lie in the parcel.', base, mug);
+  assert.doesNotMatch(JSON.stringify((await agent('read_proposal', { proposal: next })).problems), /running software/);
+  await switched(proposal, true);
+  await agreed(next);
+  await see(base, 'outcome', { result: 'differs', observed: 'One mug, as before' });
+  assert.equal((await read(next)).state, 'open', 'it turned out different, so what builds on it is approved again');
+  await agent('withdraw_proposal', { proposal: next, reason: 'Test' });
+});
+
 test('tickets are compared with the scenarios', async () => {
   const proposal = await startChange('The customer gets the price as gold.');
   await agreed(proposal);
@@ -246,8 +280,11 @@ test('tickets are compared with the scenarios', async () => {
   assert.deepEqual(await mine('no_ticket'), []);
   assert.deepEqual(await mine('ticket_differs'), ['T-2']);
   await agent('read_in_tickets', { tickets: [ticket('T-2', { refers_to: [refund], state: 'closed' })] });
+  assert.ok(!(await mine('closed_unproven')).includes(refund), 'nobody has it yet, so nothing can be proven');
+  await switched(proposal, true);
   assert.ok((await mine('closed_unproven')).includes(refund));
   await agent('read_in_tickets', { tickets: [ticket('T-2', { refers_to: [refund] })] });
+  await switched(proposal, false);
   assert.equal(await giveUp(proposal, 'Too heavy.'), 'agreed');
   assert.deepEqual(await mine('ticket_outdated'), ['T-2']);
   assert.equal((await agent('list_tickets', { state: 'open' })).total, 2);

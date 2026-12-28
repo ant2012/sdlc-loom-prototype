@@ -1,7 +1,7 @@
 // What stands in the way of a proposal until its author removes it, or someone who approves dismisses it.
 import { LoomError, refusedForAgents, row, rows, rowsOf, type Actor, type Tx } from './db.ts';
 import { Graph } from './graph.ts';
-import { agreeWhereReady, loadProposal, partsOf, requireApprover } from './proposals.ts';
+import { agreeWhereReady, buildsOn, loadProposal, partsOf, requireApprover, type Part } from './proposals.ts';
 import { counting, currentContents, type Content } from './scenarios.ts';
 
 export type Finding = {
@@ -29,6 +29,17 @@ function incomplete(draft: Content): Found[] {
   if (draft.statements.length === 1) add('It has no variations. Does the outcome never change?');
   return found;
 }
+
+/** A change builds on what was seen, never on what is assumed. If nobody can look, people decide what to do about it. */
+const unproven = async (tx: Tx, graph: Graph, parts: Part[]): Promise<Found[]> => (await buildsOn(tx, graph, parts)).flatMap(({ for: scenario, on, how, statements }): Found[] => {
+  const add = (description: string): Found => ({ kind: 'incomplete', scenario, other: null, description });
+  if (how === 'changes') {
+    return statements.filter((s) => s.known !== 'proven').map((s) => add(s.known === 'differs'
+      ? `It changes "${s.key}", and what was seen today differs from that.`
+      : `It changes "${s.key}", and nobody has seen yet that this happens today. Look at the running software first.`));
+  }
+  return statements.some((s) => s.known !== 'proven') ? [add(`It relies on ${on.id} "${on.name}", and not everything there was seen to happen yet. Look at the running software first.`)] : [];
+});
 
 /** Overlap with every other scenario that is agreed, in effect, or in an open proposal. */
 async function overlaps(tx: Tx, proposal: string, drafts: Content[], retiring: string[]): Promise<Found[]> {
@@ -76,7 +87,7 @@ export async function syncOne(tx: Tx, event: number, id: string) {
   const live = proposal.state === 'draft' || proposal.state === 'open';
   const parts = live ? await partsOf(tx, proposal) : [];
   const drafts = parts.flatMap((p) => (p.draft ? [p.draft] : []));
-  const found = [...drafts.flatMap(incomplete), ...await overlaps(tx, id, drafts, parts.filter((p) => p.action === 'retire').map((p) => p.scenario_id))];
+  const found = [...drafts.flatMap(incomplete), ...live ? await unproven(tx, graph, parts) : [], ...await overlaps(tx, id, drafts, parts.filter((p) => p.action === 'retire').map((p) => p.scenario_id))];
   const known = await rows(tx, "select * from finding where proposal_id = $1 and kind in ('overlap', 'incomplete') order by id", [id]);
   const same = (f: Found, k: any) => k.kind === f.kind && (f.kind === 'overlap' ? [k.scenario_id, k.other_scenario_id].sort().join() === [f.scenario, f.other].sort().join() : k.scenario_id === f.scenario && k.description === f.description);
   for (const f of found) {
@@ -93,6 +104,16 @@ export async function syncOne(tx: Tx, event: number, id: string) {
   }
   const over = known.filter((k) => k.state === 'open' && !found.some((f) => same(f, k))).map((k) => k.id);
   if (over.length) await tx.query("update finding set state = 'resolved', settled_event_id = $2 where id = any($1)", [over, event]);
+}
+
+/** Evidence can settle what stood in the way of proposals that change this scenario or rely on it. */
+export async function syncAfterEvidence(tx: Tx, event: number, scenario: string) {
+  const list = await rows<{ id: string }>(
+    tx,
+    `select p.id from proposal p where p.state in ('draft', 'open') and exists (select from proposal_change c join scenario_version v on v.id = c.scenario_version_id where c.proposal_id = p.id
+       and (v.scenario_id = $1 or exists (select from scenario_dependency d where d.scenario_version_id = v.id and d.depends_on_scenario_id = $1))) order by p.event_id`, [scenario],
+  );
+  for (const p of list) await syncOne(tx, event, p.id);
 }
 
 /** Someone who approves decides that it is no real problem. Between two proposals, an overlap is dismissed for both. */

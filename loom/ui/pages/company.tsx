@@ -8,7 +8,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Glyph, kindIcons, stateIcons } from '@/icons';
 import { linkTo, many, Me, named, plural, useApi, useKept, usePages, useSettled, words } from '@/lib/api';
-import { Box, Choice, companyStep, Fact, Filters, First, Kind, Loaded, Page, Pages, Ref, Refs, Row, Rows, SearchBox, Section, State, Tags, upper, wayTo, Wrong } from '@/parts';
+import { Box, Choice, companyStep, Fact, Filters, First, Fold, Kind, Loaded, Page, Pages, Ref, Refs, Row, Rows, SearchBox, Section, State, Tags, upper, wayTo, Wrong } from '@/parts';
 import { ItemFacts, PastActions } from './more';
 import { numbers } from '@/charts';
 import { ProcessMap } from '@/flow';
@@ -133,6 +133,17 @@ const reads: Record<string, [from: string, to: string]> = {
   depends_on: ['Depends on', 'Needed by'], exposes: ['Contracts it offers', 'Offered by'], uses: ['Contracts it uses', 'Used by'],
 };
 
+/** What nobody has seen to happen yet, those to look at first at the top. */
+function NotProven({ filter }: { filter: string }) {
+  const list = usePages(`/untried?${filter}`);
+  if (!list.total) return null;
+  return (
+    <Section title="Not proven yet" count={list.total}><Fold title="Nobody has seen these happen yet">
+      <Pages from={list} none="">{(found) => <Rows flat>{found.map((s: any) => (
+        <Row key={s.statement} to={linkTo(s.statement.split(' ')[0])} title={s.scenario} note={s.statement} tags={s.why === 'looks_wrong' && <Wrong n={1} />}><p>{s.when && `${s.when}: `}{s.then}</p></Row>))}</Rows>}</Pages></Fold></Section>
+  );
+}
+
 export function Thing({ id }: { id: string }) {
   const me = useContext(Me);
   const from = useApi(`/items/${id}`);
@@ -159,6 +170,7 @@ export function Thing({ id }: { id: string }) {
           {hasTeams && <Section title="Their teams"><Tree path={`/tree?under=${id}`} /></Section>}
           <ItemFacts i={i} me={me} done={from.reload} />
           {filter && !contains && <Section title={titles[prefix] ?? 'Scenarios'}><ScenarioList key={id} filter={{ [filter]: id }} none={hasTeams ? 'None directly. See the teams.' : 'None yet.'} /></Section>}
+          {['domain', 'product', 'system', 'process', 'module', 'team'].includes(i.kind) && <NotProven key={`proof ${id}`} filter={`${i.kind}=${id}`} />}
           {i.not_covered.length > 0 && <Section title="Known, but not described" count={i.not_covered.length}><Rows>{i.not_covered.map((n: string) => <Row key={n} icon={SearchX}><p>{n}</p></Row>)}</Rows></Section>}
           <PastActions key={`past ${id}`} about={id} />
         </Page>

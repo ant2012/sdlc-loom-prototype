@@ -7,8 +7,8 @@ import { openFindings, syncFindings } from './findings.ts';
 import { answersOf, linkNeeds, tellStakeholders } from './needs.ts';
 import { notify } from './people.ts';
 import {
-  addSources, baseOf, basesOf, contents, currentContents, daysIn, evidenceLevels, findScenarios, markAsWrong, messagesAbout, scenariosLinkedTo, showWithEvidence, takeBackMarks, ticketsOf, who, withInside, withTalk,
-  counting, nameOf, type Content, type SourceInput, type Behavior,
+  addSources, baseOf, basesOf, contents, currentContents, findScenarios, inEffect, judge, markAsWrong, messagesAbout, scenariosLinkedTo, showWithEvidence, takeBackMarks, ticketsOf, who, withInside, withTalk,
+  counting, nameOf, type Behavior, type ComesFrom, type Content, type Proof, type SourceInput,
 } from './scenarios.ts';
 import { sameOrder } from './flow.ts';
 import { raiseQuestion, waitingForOpinion } from './talk.ts';
@@ -131,7 +131,7 @@ export class Approvers {
   }
 }
 
-const byPeople = (c?: Content) => !!c?.statements.some((s) => s.proofs.some((p) => p.recheck_days));
+const byPeople = (c?: Content) => !!c?.statements.some((s) => s.proofs.some((p) => p.by_people));
 
 /** Everyone who approves what a scenario says. */
 function addContentApprovers(to: Approvers, draft?: Content, base?: Content) {
@@ -167,8 +167,9 @@ function addApprovers(to: Approvers, { action, draft, base, changes }: Part) {
   for (const id of [...base.processes, ...base.products]) to.owners(id, false);
 }
 
+const proofText = (p: Pick<Proof, 'what' | 'how' | 'comes_from' | 'why_not_production' | 'by_people'>) => JSON.stringify([p.what, p.how, p.comes_from, p.why_not_production, p.by_people]);
 const statementText = (s: Content['statements'][number]) =>
-  JSON.stringify([s.condition, s.result, s.only_for, s.ends_here, s.proofs.map((p) => [p.what, p.how, p.recheck_days, p.due_days])]);
+  JSON.stringify([s.condition, s.result, s.only_for, s.ends_here, s.proofs.map(proofText)]);
 /** A date as people write it. */
 export const day = (d: Date | string | null | undefined) => (d instanceof Date ? new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10) : d ?? null);
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
@@ -190,6 +191,46 @@ function compare(draft: Content, base: Content) {
     contentSame: restSame && !changed.length, modulesSame, placesSame,
     onlyProducts: restSame && placesSame && modulesSame && changed.length && changed.every((s) => s.only_for.length) ? unique(changed.flatMap((s) => s.only_for)) : undefined,
   };
+}
+
+// ---- What it builds on ----
+
+export type BuiltOn = {
+  /** The scenario in the proposal, and the one it builds on. */
+  for: string; on: Brief; how: 'changes' | 'relies_on';
+  statements: { key: string; then: string; known: 'proven' | 'not_yet' | 'differs'; comes_from?: ComesFrom; why_not_production?: string }[];
+};
+
+/** What is in effect today and a change starts from: the statements it words differently or drops, and the scenarios it relies on. A change on top of one that is not in effect yet has nothing to look at. */
+export async function buildsOn(tx: Tx, graph: Graph, parts: Part[]): Promise<BuiltOn[]> {
+  const changing = parts.filter((p) => p.draft?.behavior === 'changed');
+  const inside = parts.map((p) => p.scenario_id);
+  const relied = (await currentContents(tx, unique(changing.flatMap((p) => p.draft!.refers_to)).filter((id) => !inside.includes(id)))).filter((c) => inEffect.includes(c.state));
+  const judged = await judge(tx, [...changing.flatMap((p) => (p.base ? [p.base] : [])), ...relied]);
+  const show = (c: Content, which: Content['statements']) => {
+    const { missing, differs, tested } = judged.get(c.id)!;
+    return which.map((s) => {
+      const known = differs.includes(s) ? 'differs' as const : missing.includes(s) ? 'not_yet' as const : 'proven' as const;
+      const test = tested.find((t) => t.statement === s);
+      return { key: s.key, then: s.result, known, ...(known === 'proven' && { comes_from: test ? 'testing_environment' as const : 'production' as const }), ...(test && { why_not_production: test.why }) };
+    });
+  };
+  const says = (s: Content['statements'][number]) => JSON.stringify([s.condition, s.result, [...s.only_for].sort(), s.ends_here]);
+  return changing.flatMap(({ scenario_id, draft, base }) => {
+    const gone = base && inEffect.includes(base.state) ? base.statements.filter((s) => !(draft!.situation === base.situation && draft!.statements.some((d) => says(d) === says(s)))) : [];
+    return [
+      ...(gone.length ? [{ for: scenario_id, on: graph.brief(scenario_id), how: 'changes' as const, statements: show(base!, gone) }] : []),
+      ...relied.filter((c) => draft!.refers_to.includes(c.scenario_id)).map((c) => ({ for: scenario_id, on: graph.brief(c.scenario_id), how: 'relies_on' as const, statements: show(c, c.statements) })),
+    ];
+  });
+}
+
+/** What the people who approve have to know about the evidence: where the proposal starts from, and what will not be proven in production, and why. */
+async function whereSeen(tx: Tx, graph: Graph, parts: Part[]) {
+  const builds_on = await buildsOn(tx, graph, parts);
+  const outside = parts.flatMap(({ scenario_id, draft, base }) => (draft?.statements ?? []).filter((s) => !base?.statements.some((b) => b.id === s.id))
+    .flatMap((s) => s.proofs.filter((p) => p.comes_from === 'testing_environment').map((p) => ({ scenario: graph.brief(scenario_id), statement: s.key, what: p.what, why_not_production: p.why_not_production! }))));
+  return { ...(builds_on.length && { builds_on }), ...(outside.length && { not_proven_in_production: outside }) };
 }
 
 // ---- Impact ----
@@ -284,7 +325,7 @@ async function problemsOf(
   }
 
   const drafts = parts.flatMap((p) => (p.draft ? [p.draft] : []));
-  const levels = await evidenceLevels(tx, drafts);
+  const judged = await judge(tx, drafts);
   const sourced = new Set((await rowsOf(
     tx, 'statement_id', drafts.flatMap((d) => d.statements.map((s) => s.id)), 'select distinct outcome_id as statement_id from outcome_source where outcome_id = any($1)',
   )).map((r) => r.statement_id));
@@ -302,14 +343,14 @@ async function problemsOf(
     if (!draft.modules.length) stop(id, 'No module delivers it.');
     if (byPeople(draft) && !draft.teams.length) stop(id, 'People carry out a part of it, but no business ops team carries out its processes.');
     for (const s of draft.statements) {
-      // What stays as it was is proven, or not, as before.
+      if (!s.proofs.length) stop(id, `"${s.key}" does not say how it will be proven.`);
       const kept = base?.statements.some((b) => b.id === s.id);
-      if (!existing && !s.proofs.length && !kept) stop(id, `"${s.key}" does not say how it will be proven.`);
       if (existing && !sourced.has(s.id) && !kept) stop(id, `"${s.key}" has no reference to what it was taken from.`);
       const elsewhere = s.only_for.filter((p) => !draft.products.includes(p));
       if (elsewhere.length && !kept) stop(id, `"${s.key}" is only for ${elsewhere.map((p) => graph.item(p).name).join(', ')}, which the scenario does not apply to.`);
     }
-    if (levels.get(draft.id) === 'contradicted') note(id, 'The latest evidence contradicts it.');
+    const against = judged.get(draft.id)!.differs;
+    if (against.length) note(id, `What was seen differs from it: ${against.map((s) => s.key).join(', ')}.`);
     if (base && draft.based_on !== base.id) note(id, `It was drafted before version ${base.number} was agreed. Check that it keeps what that version changed.`);
   }
 
@@ -401,7 +442,6 @@ export async function readProposal(tx: Tx, ref: string, view: { only?: string; b
   const seen = await examine(tx, graph, proposal);
   const only = view.only && graph.find(view.only, 'scenario').id;
   if (only && !seen.parts.some((p) => p.scenario_id === only)) throw new LoomError(`${only} is not in ${proposal.id}.`);
-  const levels = await evidenceLevels(tx, seen.parts.flatMap((p) => (p.draft ? [p.draft] : [])));
   const alternatives = await rows(
     tx,
     `select p.id from proposal p where p.state in ('draft', 'open') and p.id <> $1 and (p.state = 'open' or sees(p.author_id)) and exists (
@@ -441,12 +481,13 @@ export async function readProposal(tx: Tx, ref: string, view: { only?: string; b
     answers_needs: await answersOf(tx, graph, proposal.id),
     other_proposals_for_the_same_scenarios: alternatives.map((a) => graph.brief(a.id)),
     problems: seen.problems,
+    ...await whereSeen(tx, graph, seen.parts),
     ...(suggestionsFor(seen.parts).length && { suggestions: suggestionsFor(seen.parts) }),
     approvals: seen.approvals,
     notified: seen.notified,
     ...(view.brief ? shortImpact(seen.impact) : { impact: seen.impact }),
     scenarios: view.brief ? seen.parts.map((p) => ({
-      ...about(p), title: (p.draft ?? p.base)?.title, statements: p.draft?.statements.length, evidence_level: p.draft && levels.get(p.draft.id),
+      ...about(p), title: (p.draft ?? p.base)?.title, statements: p.draft?.statements.length,
     })) : await each(seen.parts.filter((p) => !only || p.scenario_id === only), async (p) => ({
       ...about(p),
       proposed: p.draft && { state: p.draft.state, ...(await showWithEvidence(tx, graph, p.draft)) },
@@ -591,7 +632,7 @@ export const cases = {
 };
 export type Checked = Record<keyof typeof cases, string>;
 
-export type ProofInput = { what: string; how: string; recheck_every?: string; due_after_start?: string };
+export type ProofInput = { what: string; how: string; comes_from: ComesFrom; why_not_production?: string; by_people?: boolean };
 export type StatementInput = {
   then: string; proofs?: ProofInput[]; looks_wrong?: string; sources?: { reference: string; module?: string; observed?: string }[];
   /** The scenarios that can come next. Without it, an outcome that says the same keeps those it had. */
@@ -615,8 +656,12 @@ function wholeLink(proposal: Proposal, reference: string) {
   return proposal.source_base && !reference.includes('://') ? proposal.source_base + reference.replace(/^\//, '') : reference;
 }
 
-/** The proofs in days, to compare them. */
-const inDays = (list: ProofInput[]) => list.map((p) => ({ what: p.what, how: p.how, recheck_days: p.recheck_every ? daysIn(p.recheck_every) : null, due_days: p.due_after_start ? daysIn(p.due_after_start) : null }));
+function proofFrom(when: string, { what, how, comes_from, why_not_production, by_people }: ProofInput) {
+  const about = when ? `"${when}"` : 'the outcome';
+  if (comes_from === 'testing_environment' && !why_not_production) throw new LoomError(`Say in "why_not_production" why the evidence for ${about} cannot come from production. The people who approve will see it.`);
+  if (comes_from === 'production' && why_not_production) throw new LoomError(`The evidence for ${about} comes from production, so leave out "why_not_production".`);
+  return { what, how, comes_from, why_not_production: why_not_production ?? null, by_people: !!by_people };
+}
 
 /** The outcomes of a version. One that stays the same keeps its identity, also from the version before, and with it its evidence. In another situation it is another one. */
 async function saveOutcomes(tx: Tx, graph: Graph, version: number, situation: string, earlier: Content[], list: OutcomeInput[]) {
@@ -627,16 +672,15 @@ async function saveOutcomes(tx: Tx, graph: Graph, version: number, situation: st
   for (const [i, s] of list.entries()) {
     const like = before.find((e) => e.condition === s.when && e.result === s.then);
     const products = unique((s.only_for_products ?? []).map((p) => graph.find(p, 'product').id)).sort();
-    const proofs = s.proofs && inDays(s.proofs);
-    const text = (p: { what: string; how: string; recheck_days: number | null; due_days: number | null }) => JSON.stringify([p.what, p.how, p.recheck_days, p.due_days]);
+    const proofs = s.proofs?.map((p) => proofFrom(s.when, p));
     const same = reusable.find((e) => !used.has(e.id) && e.condition === s.when && e.result === s.then && e.ends_here === s.ends_here && JSON.stringify([...e.only_for].sort()) === JSON.stringify(products)
-      && (!proofs || !e.proofs.length || JSON.stringify(e.proofs.map(text)) === JSON.stringify(proofs.map(text))));
+      && (!proofs || !e.proofs.length || JSON.stringify(e.proofs.map(proofText)) === JSON.stringify(proofs.map(proofText))));
     const id = same?.id ?? (await row<{ id: number }>(tx, "insert into outcome (situation, expected_outcome) values (nullif($1, ''), $2) returning id", [s.when, s.then]))!.id;
     used.add(id);
     if (!same) for (const p of products) await tx.query('insert into outcome_product values ($1, $2)', [id, p]);
     if (!same?.proofs.length) {
       for (const p of proofs ?? []) {
-        await tx.query('insert into proof (outcome_id, what_proves_it, how_obtained, recheck_every, due_after_start) values ($1, $2, $3, make_interval(days => $4), make_interval(days => $5))', [id, p.what, p.how, p.recheck_days, p.due_days]);
+        await tx.query('insert into proof (outcome_id, what_proves_it, how_obtained, source, why_not_production, by_people) values ($1, $2, $3, $4, $5, $6)', [id, p.what, p.how, p.comes_from, p.why_not_production, p.by_people]);
       }
     }
     await tx.query('insert into version_outcome values ($1, $2, $3, $4, $5)', [version, id, s.number ?? i, s.position === undefined ? like?.position ?? null : s.position, s.ends_here]);
@@ -845,7 +889,7 @@ export async function reviseStatements(tx: Tx, event: number, actor: Actor, inpu
     const same = (c.then ?? s.result) === s.result && (c.when ?? s.condition) === s.condition;
     return {
       when: s.condition, then: s.result, only_for_products: s.only_for, position: s.position, ends_here: s.ends_here!, leads_to: s.next, number: s.number, ...c,
-      proofs: c.proofs ?? s.proofs.map((p) => ({ what: p.what, how: p.how, recheck_every: p.recheck_days ? `${p.recheck_days} days` : undefined, due_after_start: p.due_days ? `${p.due_days} days` : undefined })),
+      proofs: c.proofs ?? s.proofs.map((p) => ({ what: p.what, how: p.how, comes_from: p.comes_from, why_not_production: p.why_not_production ?? undefined, by_people: p.by_people })),
       // A mark on existing behavior stays unless it is taken back. A change of behavior is there to end it.
       marks: looks_wrong !== undefined ? [looks_wrong].filter(Boolean) : same || existing ? s.wrong.map((w) => w.why) : [],
     };
@@ -882,8 +926,8 @@ export async function reviseStatements(tx: Tx, event: number, actor: Actor, inpu
     // Saying which products it is about does not make it less proven. In another situation, or if it now ends there, it has to be seen again.
     if (words && after!.situation === now.situation && to.ends_here === s.ends_here) {
       await tx.query(
-        `insert into evidence (proof_id, business_process_id, audience_id, module_version_id, matches, where_observed, observed_at, outdated_by_id, conflicts_with_scenario_id, observed, with_stand_in, event_id)
-         select n.id, e.business_process_id, e.audience_id, e.module_version_id, e.matches, e.where_observed, e.observed_at, e.outdated_by_id, e.conflicts_with_scenario_id, e.observed, e.with_stand_in, e.event_id
+        `insert into evidence (proof_id, business_process_id, audience_id, module_version_id, matches, where_observed, observed_at, conflicts_with_scenario_id, observed, source, why_not_production, event_id)
+         select n.id, e.business_process_id, e.audience_id, e.module_version_id, e.matches, e.where_observed, e.observed_at, e.conflicts_with_scenario_id, e.observed, e.source, e.why_not_production, e.event_id
          from evidence e join proof f on f.id = e.proof_id join proof n on n.outcome_id = $2 and n.what_proves_it = f.what_proves_it and n.how_obtained = f.how_obtained where f.outcome_id = $1 order by e.id`, [s.id, to.id],
       );
     }

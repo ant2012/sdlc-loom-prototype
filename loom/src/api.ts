@@ -51,6 +51,7 @@ const gets: Record<string, Get> = {
   '/proposals': (tx, _id, q) => proposals.listProposals(tx, { ...q, skip: skip(q) }),
   '/proposals/:id': (tx, id) => proposals.readProposal(tx, id),
   '/points': (tx, _id, q) => watch.listPoints(tx, { concerns: q.concerns, kind: q.kind, skip: skip(q) }),
+  '/untried': (tx, _id, q) => watch.listUntried(tx, { process: q.process, product: q.product, module: q.module, system: q.system, domain: q.domain, team: q.team, skip: skip(q) }),
   '/needs': (tx, _id, q) => needs.listNeeds(tx, { state: q.state, concerns: q.concerns, skip: skip(q) }),
   '/decisions': (tx, _id, q) => watch.listDecisions(tx, { skip: skip(q) }),
   '/tickets': (tx, _id, q) => work.listTickets(tx, { state: q.state, skip: skip(q) }),

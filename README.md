@@ -16,7 +16,7 @@ The company makes supplies for giving injections, and sells them to clinics and 
 | --- | --- |
 | Can an agent describe the work of a company? | Yes. Loom holds 57 scenarios in 11 processes, and some [examples](https://github.com/ant2012/sdlc-loom-company/blob/main/README.md#examples) of everything else it can hold. Faults that the agent claimed in OpenLMIS and Axelor were tried on the running systems: 24 of 31, and all 24 are real. |
 | Can departments agree on a change in Loom? | The rules work. A connection between the three systems was proposed, and Loom named the six people who had to approve. They are invented, so this does not show that real people would agree. |
-| Can an agent build and prove it? | Yes. Three small [connectors](https://github.com/ant2012/sdlc-loom-company/blob/main/connect/README.md) with Kafka between them do what was agreed. Every statement was seen on the running systems or in an automatic test. |
+| Can an agent build and prove it? | Yes. Three small [connectors](https://github.com/ant2012/sdlc-loom-company/blob/main/connect/README.md) with Kafka between them do what was agreed. Every statement was seen on the running systems. |
 
 ## The working Loom
 

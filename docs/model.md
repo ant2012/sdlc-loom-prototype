@@ -69,8 +69,8 @@ erDiagram
 | Scenario | One situation in the business. Processes expect it, each for all of its products or only for some. |
 | Version | The content of a scenario at one moment: situation, statements, modules, and the scenarios it refers to. It gets its number when people agree to it. |
 | Statement | One thing that can be proven: the expected outcome or one variation. It says when, then, and for which products. The same statement can be in several versions. |
-| Proof | What would show that a statement is true, and how to get it. For work done by people, also how often to look again. |
-| Evidence | What was seen for a proof: whether it matches, in which process and module version, for which audience, and whether on the real system or with a stand-in. |
+| Proof | What has to be seen to show that a statement is true, how to get it, and whether it comes from production. If not, why not. It also says if it shows work done by people. |
+| Evidence | What was seen for a proof: whether it matches, in which process and module version, for which audience, when, and whether in production or in a testing environment. |
 | Source | Where a statement was read: a line of code or a document. It is no evidence. |
 | Doubt | Why a statement looks wrong. |
 | Order | For each variation of a version: the point where it leaves the normal way, or none if it can happen at any time, and whether the scenario ends there. The outcome and the variations also say which scenarios can come next. See the [rules](rules.md#order). |
@@ -125,29 +125,30 @@ What was agreed, seen, or said is only added, and the database refuses to change
 
 ## Evidence
 
-| Level | Meaning |
+Evidence comes from real use, after people have the behavior. Loom never asks for tests before a release. It connects to nothing: agents look at reports and logs, and tell Loom what they saw.
+
+| Next to "in effect" | Meaning |
 | --- | --- |
-| None | A statement has no evidence |
-| From source | Every statement has a reference to the code or document it was taken from |
-| Seen with a stand-in | Every proof was seen, but some only with a stand-in. Loom lists these statements |
-| Proven so far | All that can be seen right away was seen on the real systems. What is left can only be seen some time after people have it, such as a monthly report. Loom lists these statements |
-| Full | Every proof was seen on the real systems, and every module, process, and product of the scenario had a part in it |
-| To be proven again | It was full, but a module has a newer version that may affect the scenario, or work done by people is due to be looked at again |
-| Contradicted | The latest evidence for a statement does not match |
+| Not proven yet | Nobody has seen any of it as described |
+| 3 of 5 proven | Every proof of three statements was seen as described |
+| Proven | All statements were, and every module, process, and product of the scenario had a part in it |
+| Differs | What was seen last of a statement is not as described |
 
-A source shows what the code says, not that it happens. That is why it is a level of its own. It names the version of the module that was read, and Loom says when a newer one is released. A second reader adds sources that show the same. If they show something else, that is a question or a correction, not a source.
+A version that is not in effect shows none of these. Evidence can exist before, for example because an earlier version says the same, and counts once the version is in effect.
 
-A stand-in is something made for the test that answers in place of a system or module of the company, such as a made-up shop. A test with one shows what our own program does if the system behaves as we think. It does not show that the system does.
-
-| Counts as the real system | Counts as a stand-in |
+| Comes from | When |
 | --- | --- |
-| The systems themselves, with invented data | A program or object that plays one of the systems |
-| The systems with an error put in between them | A function that is called with an answer written by hand |
-| An outside service for tests, such as a test payment card or a mail server that keeps every message. `observed` says so | |
-| Work that people did | |
+| Production | Normally |
+| A testing environment | Only if production cannot show it. The proof says why, and the approvers see it. The real software of the company still has to run |
+| Nowhere, so it is no evidence | Code that someone read. A test in which something made up plays a system, or a function gets an answer written by hand |
 
-- **What a stand-in showed** does not prove a statement, and never replaces what the real systems showed. If it does not match, that counts until the real systems show better.
-- **A new version of a module** affects a scenario unless someone says that it does not.
+What was read in the code is a source. It names the version of the module, and Loom says when a newer one is released. A second reader adds sources that show the same. If they show something else, that is a question or a correction, not a source.
+
+- **The place is always shown,** such as "proven in production" or "proven, partly in testing environment".
+- **Production goes before a testing environment.** Otherwise the latest observation counts.
+- **Evidence does not run out.** Loom shows when and in which version a statement was last seen. A newer observation corrects it.
+- **What nobody has seen yet** is listed on the page of each domain, product, process, system, module, and team. Agents get the same list with `list_untried`, with quantities first, because reading the code gets those wrong most easily.
 - **A process that joins later** needs its own evidence. That of the others stays valid.
 - **Statements that stay the same** in a new version of a scenario keep their evidence.
-- **A proof that can be seen only some time after the start** says how long that takes. Until then it is not missing.
+
+**The company of the prototype is invented, so its production is played.** The systems that run for it in Docker count as its production, with invented data. Where somebody caused an error on purpose or changed data by hand, the evidence says "testing environment" and why.

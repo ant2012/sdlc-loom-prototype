@@ -23,12 +23,12 @@ before(async () => {
   ({ agent, people } = await describeShop(world));
   ({ proposal } = await agent('start_proposal', { title: 'Refunds today', kind: 'existing', why: 'It works like this.', source_base: 'https://example.com/v1/' }));
   ({ scenario: refund } = await agent('draft_scenario', { proposal, ...draft({ variations: [
-    { when: 'The provider refuses', then: 'Staff see an error.', position: 2, ends_here: true, sources: [{ reference: 'app/a.rb#L4' }] },
+    { when: 'The provider refuses', then: 'Staff see an error.', position: 2, ends_here: true, proofs: proofs('Look'), sources: [{ reference: 'app/a.rb#L4' }] },
     { when: 'The shop is offline', then: 'It is done the next morning.', ends_here: false, proofs: proofs('The refund of the next day'), sources: [{ reference: 'app/a.rb#L5' }], looks_wrong: 'Customers wait.' },
   ] }) }));
   ({ scenario: letter } = await agent('draft_scenario', { proposal, ...draft({
     title: 'A letter thanks the customer', situation: 'Everything is finished.', variations: [],
-    outcome: { then: 'Paper arrives by post.', sources: [{ reference: 'app/b.rb#L1' }] },
+    outcome: { then: 'Paper arrives by post.', proofs: proofs('Look'), sources: [{ reference: 'app/b.rb#L1' }] },
   }) }));
 });
 after(() => world.close());
@@ -72,7 +72,7 @@ test('a case can be about one product, and so can the whole scenario', async () 
   const process = (await agent('find_items', { kind: 'process' })).found[0].id;
   const flow = async () => (await world.person('PE-1')(`/items/${process}`)).flow;
   assert.equal((await flow()).products, undefined, 'nothing to choose while all are the same');
-  await agent('record_evidence', { scenario: refund, evidence: [{ statement: 'V2', reference: 'a_test.rb:1', seen_with: 'real', result: 'matches', seen_on: '3.2.0', products: ['Shop tills'] }] });
+  await agent('record_evidence', { scenario: refund, evidence: [{ statement: 'V2', reference: 'a_test.rb:1', comes_from: 'production', result: 'matches', seen_on: '3.2.0', products: ['Shop tills'] }] });
   const found = async () => (await read()).statements[2].evidence.map((e: any) => [e.reference, e.by, e.at]);
   const before = await found();
   await agent('revise_statements', { proposal, scenario: refund, change: [{ statement: 'V2', only_for_products: ['Shop tills'] }] });
@@ -99,12 +99,12 @@ test('the order stays when statements change, and numbers are not given to other
   assert.deepEqual((await places())[2], ['V2', 2, false]);
   await agent('revise_statements', { proposal, scenario: refund, remove: ['V1'], checked });
   assert.deepEqual(await places(), [['outcome', undefined, undefined], ['V2', 2, false]]);
-  await agent('revise_statements', { proposal, scenario: refund, seen_on: '3.2.0', add: [{ when: 'It rains', then: 'Nobody cares.', position: 1, ends_here: false, sources: [{ reference: 'app/a.rb#L7' }] }] });
+  await agent('revise_statements', { proposal, scenario: refund, seen_on: '3.2.0', add: [{ when: 'It rains', then: 'Nobody cares.', position: 1, ends_here: false, proofs: proofs('Look'), sources: [{ reference: 'app/a.rb#L7' }] }] });
   assert.deepEqual((await places())[2], ['V3', 1, false], 'the number says nothing about the order');
   // Sending the whole scenario again keeps the order too, as far as the variations are the same.
   await agent('draft_scenario', { proposal, scenario: refund, ...draft({ checked: undefined, variations: [
-    { when: 'Something new', then: 'Nobody knows.', ends_here: true, sources: [{ reference: 'app/a.rb#L9' }] },
-    { when: 'The shop is offline', then: 'It is done within a day.', ends_here: false, sources: [{ reference: 'app/a.rb#L5' }] },
+    { when: 'Something new', then: 'Nobody knows.', ends_here: true, proofs: proofs('Look'), sources: [{ reference: 'app/a.rb#L9' }] },
+    { when: 'The shop is offline', then: 'It is done within a day.', ends_here: false, proofs: proofs('Look'), sources: [{ reference: 'app/a.rb#L5' }] },
   ] }) });
   assert.deepEqual(await places(), [['outcome', undefined, undefined], ['V1', undefined, true], ['V2', 2, false]]);
   assert.equal((await read()).statements[0].leads_to[0].id, letter);
@@ -127,8 +127,8 @@ test('steps of an earlier Loom become points, and nobody guesses what they do no
   const old = await openWorld();
   try {
     const { agent } = await describeShop(old);
-    const b = await inEffect(old, agent, draft({ title: 'A letter thanks the customer', situation: 'Everything is finished.', variations: [], outcome: { then: 'Paper arrives by post.', sources: [{ reference: 'b.rb:1' }] } }));
-    const variation = (n: number) => ({ when: `Case number ${n}`, then: `Result number ${n}.`, ends_here: false, sources: [{ reference: `a.rb:${n}` }] });
+    const b = await inEffect(old, agent, draft({ title: 'A letter thanks the customer', situation: 'Everything is finished.', variations: [], outcome: { then: 'Paper arrives by post.', proofs: proofs('Look'), sources: [{ reference: 'b.rb:1' }] } }));
+    const variation = (n: number) => ({ when: `Case number ${n}`, then: `Result number ${n}.`, ends_here: false, proofs: proofs('Look'), sources: [{ reference: `a.rb:${n}` }] });
     const a = await inEffect(old, agent, draft({ variations: [1, 2, 3].map(variation) }));
     const { rows: [{ id: version }] } = await old.pool.query('select id from scenario_version where scenario_id = $1', [a]);
     const { rows: outcomes } = await old.pool.query('select outcome_id as id from version_outcome where scenario_version_id = $1 order by number', [version]);
@@ -142,11 +142,11 @@ test('steps of an earlier Loom become points, and nobody guesses what they do no
       insert into version_branch values (${version}, ${outcomes[1].id}, 2, 'ends', null), (${version}, ${outcomes[2].id}, 1, 'back', 1);
       insert into version_next values (${version}, '${b}', 'it is late')`);
     await assert.rejects(upgrade(old.pool), new RegExp(`Nothing was changed.*${outcomes[2].id} \\(${a} V2\\), ${outcomes[3].id} \\(${a} V3\\)`));
-    const moved = await upgrade(old.pool, { ends_here: { [outcomes[2].id]: true, [outcomes[3].id]: false }, leads_to: { [`${a} ${b}`]: ['V3'] } });
+    const { moved } = await upgrade(old.pool, { ends_here: { [outcomes[2].id]: true, [outcomes[3].id]: false }, leads_to: { [`${a} ${b}`]: ['V3'] } });
     assert.deepEqual([moved!.steps_dropped, moved!.linked, moved!.at_any_time], [2, 1, 1]);
     const { statements } = await old.person('PE-1')(`/scenarios/${a}`);
     assert.deepEqual(statements.map((s: any) => [s.position, s.ends_here, s.leads_to?.[0].id]), [[undefined, undefined, undefined], [2, true, undefined], [1, true, undefined], [undefined, false, b]]);
-    assert.equal(await upgrade(old.pool), undefined, 'and only once');
+    assert.equal((await upgrade(old.pool)).moved, undefined, 'and only once');
   } finally {
     await old.close();
   }
@@ -225,7 +225,7 @@ test('in another situation, or if it ends there now, an outcome has to be seen a
   const text = { title: 'A bell rings', situation: 'Somebody pulls the rope.', outcome: { then: 'The village hears it.', proofs: proofs('The sound of the bell'), sources: [{ reference: 'bell.rb:1' }] },
     variations: [{ when: 'The rope is wet', then: 'It rings softly.', position: 1, ends_here: false, proofs: proofs('A soft sound'), sources: [{ reference: 'bell.rb:2' }] }] };
   const bell = await inEffect(world, agent, draft(text));
-  await agent('record_evidence', { scenario: bell, evidence: ['outcome', 'V1'].map((statement) => ({ statement, reference: 'bell_test.rb:1', seen_with: 'real', result: 'matches', seen_on: '3.2.0', products: ['Web shop'] })) });
+  await agent('record_evidence', { scenario: bell, evidence: ['outcome', 'V1'].map((statement) => ({ statement, reference: 'bell_test.rb:1', comes_from: 'production', result: 'matches', seen_on: '3.2.0', products: ['Web shop'] })) });
   const { proposal: fix } = await agent('start_proposal', { title: 'Say it exactly', kind: 'existing', why: 'It was not exact.' });
   const seen = async () => (await agent('read_proposal', { proposal: fix, scenario: bell })).scenarios[0].proposed.statements.map((s: any) => [s.evidence?.length ?? 0, s.sources?.length ?? 0]);
   await agent('revise_statements', { proposal: fix, scenario: bell, change: [{ statement: 'V1', position: 2 }] });
