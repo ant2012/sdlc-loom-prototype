@@ -1,7 +1,7 @@
 -- What follows from the tables, as views, and what may never change, as triggers. Setup runs it again on every start of an existing database.
 
 drop trigger if exists alike on version_search;
-drop view if exists change_done, contract_version_now, version_text, version_wrong, version_link, version_team, process_responsibility, version_module, version_process, version_product, scenario_now, version_now, link, item, need_state, event_by cascade;
+drop view if exists change_to_give_up, change_done, contract_version_now, version_text, version_wrong, version_link, version_team, process_responsibility, version_module, version_process, version_product, scenario_now, version_now, link, item, need_state, event_by cascade;
 
 -- ---- Who sees what
 
@@ -185,6 +185,11 @@ where p.agreed_at is not null and p.state in ('agreed', 'withdrawn') and case c.
     where x.scenario_id = c.scenario_id and i.business_process_id = c.business_process_id and a.product_id = coalesce(c.product_id, a.product_id) and i.ended_at is null)
   else v.state = 'in_effect' or v.state = 'superseded' and exists (select from in_effect i where i.scenario_version_id = v.id) end;
 
+/* What can still be given up: not everyone has got it, and no newer version took its place before they did. */
+create view change_to_give_up as
+select c.id from proposal_change c join proposal p on p.id = c.proposal_id left join version_now v on v.id = c.scenario_version_id
+where p.state = 'agreed' and c.id not in (select id from change_done) and v.state is distinct from 'superseded';
+
 -- ---- Search
 
 create view version_text as
@@ -253,7 +258,7 @@ declare
 begin
   for t in select * from (values
     ('event', ''), ('outcome', ''), ('outcome_product', ''), ('outcome_source', ''), ('proof', ''), ('impact', ''), ('impact_confirmation', ''),
-    ('message', '''proposal_id'''), ('message_recipient', ''), ('adoption', ''), ('evidence', ''), ('approval', '''withdrawn_at'''),
+    ('message', '''proposal_id'''), ('message_recipient', ''), ('evidence', ''), ('approval', '''withdrawn_at'''),
     ('outcome_doubt', '''closed_by_id'', ''closed_reason'', ''outcome_id''')) x(name, later)
   loop
     execute format('create or replace trigger history before update or delete on %I for each row execute function keep_history(%s)', t.name, t.later);

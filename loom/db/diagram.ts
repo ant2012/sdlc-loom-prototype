@@ -19,7 +19,7 @@ const groups: [title: string, about: string, tables: string[]][] = [
   ['Proposals', 'Each line of a proposal is one change. What stands in the way is a finding.',
     ['proposal', 'proposal_change', 'proposal_change_module', 'approver', 'approval', 'impact', 'impact_confirmation', 'finding']],
   ['User needs', 'What teams and customers asked for. What became of it follows from the changes that answer it.', ['user_need', 'user_need_process', 'user_need_decline', 'user_need_answer', 'user_need_relation']],
-  ['Delivery and evidence', 'Who has which version, and what was seen.', ['in_effect', 'in_effect_module', 'adoption', 'evidence']],
+  ['Delivery and evidence', 'Who has which version, and what was seen.', ['in_effect', 'in_effect_module', 'evidence']],
   ['Messages and work items', 'What people and agents said, what Loom told people, and what it has read from the work tracker. It changes nothing there.', ['message', 'message_recipient', 'notification', 'ticket', 'ticket_reference']],
   ['Actions', 'Who did what, and when.', ['event']],
 ];

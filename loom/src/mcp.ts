@@ -345,7 +345,7 @@ Evidence stays, and says in which version it was seen.`, {
     released: z.boolean().optional().describe('True once it is in production, also if switched off'), out_of_production: z.boolean().optional().describe('True once it is no longer in production'),
     implements: names('Scenarios whose agreed change it delivers. For a retired scenario: its code is gone'),
   }, (tx, _event, i) => delivery.recordModuleVersion(tx, i));
-  change('record_switch', 'Record that people now get an agreed change, or no longer get it, as seen in the software. Loom never switches or blocks anything itself, and points out what only some have.', {
+  change('record_switch', 'Record that people now get an agreed change, or no longer get it, as seen in production. Only agents tell Loom this, people cannot enter it. Loom never switches or blocks anything itself, and points out what only some have.', {
     proposal: ref('proposal that was agreed'), on: z.boolean(), audience: optional('ID or name of the audience, as "Product / Users". Leave it out for everyone'),
     scenarios: names('Only these scenarios of the proposal'), note: optional('Where this was seen'),
   }, delivery.recordSwitch);

@@ -19,4 +19,4 @@ Name the proposal and the scenarios in the commit message or pull request.
 
 When it is built, `record_module_version` first: which scenarios it implements. Evidence names this version. Record there when it is released.
 
-Once people really get the change, `record_switch`, for the audience that has it. If the software gets it to some first, say so there each time more people get it. Changes with the same `batch` have to reach people together. A business ops team whose work changes confirms in the UI that it is ready. Remind the user.
+Once people really get the change, `record_switch`, for the audience that has it. If the software gets it to some first, say so there each time more people get it. Changes with the same `batch` have to reach people together. If a contract changed, say with `describe_contract` which modules use the new version, and which no longer use the old one. Nobody can enter any of this in the UI: what you do not record, people do not see.

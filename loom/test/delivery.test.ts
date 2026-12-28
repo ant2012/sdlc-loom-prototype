@@ -61,7 +61,10 @@ test('a change that only some people get is pointed out until everyone has it', 
   assert.deepEqual(delivery.modules.map((m: any) => [m.implemented_in, m.released]), [['r2', false]]);
   assert.match((await switched(proposal, true, 'Members')).points.join(), /in effect only for Web shop \/ Members/);
   await agent('record_module_version', { module: 'Payments', version: 'r2', released: true });
-  assert.equal((await read(proposal)).delivery[0].modules[0].released, true);
+  const seen = (await read(proposal)).delivery[0];
+  assert.equal(seen.modules[0].released, true);
+  assert.deepEqual(seen.reported.map((r: any) => [r.for.map((a: any) => a.name), / \(agent\) for /.test(r.by), !!r.since]), [[['Web shop / Members'], true, true]], 'it says who reported it');
+  assert.equal((await read(proposal)).can_be_given_up, true);
 
   assert.deepEqual(await kinds(refund), ['partial_rollout']);
   await switched(proposal, true, 'Web shop / Testers');
@@ -103,6 +106,8 @@ test('all product owners together can give up an agreed change, and what was bui
   const state = async () => (await agent('list_needs')).found.find((n: any) => n.id === need).state;
 
   assert.equal(await state(), 'agreed');
+  assert.deepEqual([(await read(first)).can_be_given_up, (await read(third)).can_be_given_up], [undefined, true], 'a newer version took the place of the first');
+  await assert.rejects(as('Olga')(`/proposals/${first}/give-up`, { reason: 'x' }), refused(/newer version took its place/));
   await assert.rejects(world.agent(people.Olga).then((a) => a('propose_withdrawing', { proposal: third, withdraws: first, reason: 'x' })), refused(/agreed/));
   const back = await as('Olga')(`/proposals/${third}/give-up`, { reason: 'Banks refuse.' });
   assert.deepEqual([back.state, back.waiting_for.map((p: any) => p.name).sort()], ['open', ['Paul Pos', 'Webb Web']], 'she approves it herself, but not for the others');
@@ -158,7 +163,7 @@ test('evidence says in which version it was seen, and does not run out with a ne
   assert.deepEqual(new Set((await agent('read_scenario', { scenario: refund, in_full: true })).statements[0].evidence.map((e: any) => e.seen_on)), new Set(['r3', 'r5']), 'and nothing is lost');
 });
 
-test('work by people: the team adopts it, and it can be proven only once people have it', async () => {
+test('work by people: it can be proven only once people have it', async () => {
   const { proposal } = await agent('start_proposal', { title: 'Parcels', kind: 'change', why: 'Fewer mistakes.' });
   const { scenario: parcels } = await agent('draft_scenario', {
     proposal, title: 'Parcels get a sticker', situation: 'A box arrives at the depot.', processes: [{ process: 'Returns' }], modules: ['Stock'],
@@ -167,9 +172,6 @@ test('work by people: the team adopts it, and it can be proven only once people 
   });
   await agreed(proposal);
   await agent('record_module_version', { module: 'Stock', version: 's1', implements: [parcels], released: true });
-  await assert.rejects(as('Dirk')(`/proposals/${proposal}/adopt`, { team: 'Warehouse' }), refused(/Only the lead/));
-  await as('Wanda')(`/proposals/${proposal}/adopt`, { team: 'Warehouse' });
-  assert.equal((await read(proposal)).delivery[0].teams[0].adopted, true);
 
   const see = (statement: string, comes_from: string) => agent('record_evidence', { scenario: parcels, evidence: [{ statement, module: 'Stock', reference: 'scan log', comes_from, result: 'matches', seen_on: 's1', ...everywhere }] });
   await assert.rejects(see('outcome', 'production'), refused(/Nobody has got this version/));

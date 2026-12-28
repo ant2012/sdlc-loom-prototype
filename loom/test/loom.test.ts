@@ -154,7 +154,7 @@ test('a change is held up by scenarios that refer to it, until each is cleared',
 
   // Agreed is not in effect yet: the earlier version still counts.
   assert.equal((await agent('read_scenario', { scenario: refund })).version, 1);
-  await world.person(people.Olga)(`/proposals/${proposal}/switch`, { on: true });
+  await agent('record_switch', { proposal, on: true });
   const now = await agent('read_scenario', { scenario: refund });
   assert.equal(now.version, 2);
   assert.deepEqual(now.history.map((v: any) => [v.version, v.state]), [[1, 'superseded']]);
@@ -371,9 +371,9 @@ test('a retired scenario stays in effect until it is switched off, and is kept',
   await agent('submit_proposal', { proposal });
   assert.equal(await approveAll(world, proposal), 'agreed');
   assert.equal((await agent('read_scenario', { scenario: credit.id })).state, 'in_effect');
-  await world.person(people.Olga)(`/proposals/${proposal}/switch`, { on: true });
+  await agent('record_switch', { proposal, on: true });
   assert.equal((await agent('read_scenario', { scenario: credit.id })).state, 'retired');
-  await assert.rejects(world.person(people.Olga)(`/proposals/${proposal}/switch`, { on: true }), refused(/Nothing in/));
+  await assert.rejects(agent('record_switch', { proposal, on: true }), refused(/Nothing in/));
 });
 
 test('people never read a short name, also not where an agent wrote it', async () => {
@@ -634,7 +634,7 @@ test('what looks wrong stays marked until it changes or a person closes it', asy
     await agent('draft_scenario', { proposal, scenario, ...content, ...more });
     await agent('submit_proposal', { proposal });
     assert.equal(await approveAll(world, proposal), 'agreed');
-    await world.person(people.Olga)(`/proposals/${proposal}/switch`, { on: true });
+    await agent('record_switch', { proposal, on: true });
   };
   const { looks_wrong: _, ...same } = odd;
   await change({ situation: 'Somebody had a birthday yesterday.', variations: [same] });

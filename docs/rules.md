@@ -94,15 +94,15 @@ An agreed version waits next to the one in effect.
 | | How Loom knows |
 | --- | --- |
 | Implemented, released | A version of the module was recorded that contains it |
-| Adopted | The lead of the business ops team confirmed it |
-| In effect | It was recorded as switched on, for everyone |
-| Partly in effect | It is switched on only for some audiences, or not yet in every process and product |
+| In effect | An agent recorded that everyone has it |
+| Partly in effect | Only some audiences have it, or it is not yet in every process and product |
 
+- **People see this, but do not enter it.** An agent looks at production and records it. The page shows since when people have a change, and who reported it.
 - **None of this is a condition.** Loom does not say whether a version is ready, and blocks no release. Whether a version in effect is proven is shown [next to it](model.md#evidence).
 - **Who gets a change first is not planned in Loom.** The teams decide it, and Loom records what was switched on, for whom. It points out what only some people have, until everyone has it or it is given up.
 - **An audience has one version at a time in each process.** Switching on a newer version for it ends the older one there.
 - **Switching off** needs no approval. The earlier version is in effect again, and Loom keeps pointing it out.
-- **Giving up** an agreed change is a proposal of its own. It is possible until the change is in effect for everyone. What everyone has already stays. The user needs it answered are unanswered again, and what was built on it has to be approved again.
+- **Giving up** an agreed change is a proposal of its own. It is possible until the change is in effect for everyone, or a newer version has taken its place. What everyone has already stays. The user needs it answered are unanswered again, and what was built on it has to be approved again.
 
 ## User needs
 
@@ -152,6 +152,6 @@ A scenario describes what the software does, also when that is a mistake. So a s
 ## Agents
 
 - An agent always acts for a person or a team. Every event records both.
-- An agent cannot approve, object, confirm, dismiss, delegate, decline a need, adopt, or give up an agreed change. It can record facts: what is released, switched on, or in the tracker. It has no tools for these, and the rules refuse them.
+- An agent cannot approve, object, confirm, dismiss, delegate, decline a need, or give up an agreed change. It can record facts: what is released, switched on, or in the tracker. It has no tools for these, and the rules refuse them.
 - An agent can withdraw only proposals made for the same person or team.
 - Loom refuses text that looks like production data: email addresses and payment card numbers.

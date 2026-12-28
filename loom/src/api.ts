@@ -6,7 +6,6 @@ import { findItems, readItem } from './company.ts';
 import { act, LoomError, read, type Actor, type Tx } from './db.ts';
 import type { ItemKind } from './graph.ts';
 import { confirmContractEffect } from './contracts.ts';
-import * as delivery from './delivery.ts';
 import { listAgents, readHistory } from './history.ts';
 import * as needs from './needs.ts';
 import * as people from './people.ts';
@@ -72,10 +71,6 @@ const posts: Record<string, Post> = {
   '/proposals/:id/dismiss': post('proposal', z.strictObject({ finding: z.int(), reason: text }), dismissFinding),
   '/proposals/:id/withdraw': post('proposal', z.strictObject({ reason: text }), proposals.withdrawProposal),
   '/proposals/:id/give-up': post('proposal', z.strictObject({ reason: text }), proposals.giveUp),
-  '/proposals/:id/switch': post('proposal', z.strictObject({
-    on: z.boolean(), audience: text.optional(), scenarios: z.array(text).optional(), note: text.optional(),
-  }), (tx, event, _actor, i) => delivery.recordSwitch(tx, event, i)),
-  '/proposals/:id/adopt': post('proposal', z.strictObject({ team: text }), delivery.adopt),
   '/proposals/:id/module-not-affected': post('proposal', z.strictObject({ contract: text, module: text, reason: text }), confirmContractEffect),
   '/proposals/:id/ask': post('proposal', z.strictObject({ person: text, what: z.enum(['approval', 'opinion']) }), people.askSomeone),
   '/proposals/:id/stop-asking': post('proposal', z.strictObject({ person: text }), people.stopAsking),

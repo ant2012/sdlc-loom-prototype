@@ -311,8 +311,8 @@ async function problemsOf(
   const withdraws = (await changesOf(tx, proposal.id)).flatMap((c) => (c.withdraws ? [c.withdraws] : []));
   if (!parts.length && !contracts.length && !withdraws.length) stop(proposal.id, 'It contains no scenario and no contract change.');
   for (const other of withdraws) {
-    const open = await row(tx, "select from proposal_change c join proposal p on p.id = c.proposal_id where p.id = $1 and p.state = 'agreed' and c.id not in (select id from change_done)", [other]);
-    if (!open) stop(proposal.id, `Nothing in ${other} can be given up any more: everyone has got it, or it is given up already.`);
+    const open = await row(tx, "select from proposal_change c join proposal p on p.id = c.proposal_id where p.id = $1 and p.state = 'agreed' and c.id in (select id from change_to_give_up)", [other]);
+    if (!open) stop(proposal.id, `Nothing in ${other} can be given up any more: everyone has got it, a newer version took its place, or it is given up already.`);
   }
   for (const gap of unique(gaps)) stop(proposal.id, gap);
 
@@ -453,7 +453,7 @@ export async function readProposal(tx: Tx, ref: string, view: { only?: string; b
   );
   const withdraws = (await changesOf(tx, proposal.id)).flatMap((c) => (c.withdraws ? [c.withdraws] : []));
   const givenUpBy = await rows(tx, "select p.id from proposal_change c join proposal p on p.id = c.proposal_id where c.withdraws_proposal_id = $1 and (p.state in ('open', 'agreed') or p.state = 'draft' and sees(p.author_id)) order by p.event_id", [proposal.id]);
-  const unfinished = proposal.state === 'agreed' ? (await rows(tx, 'select id from proposal_change where proposal_id = $1 and id not in (select id from change_done)', [proposal.id])).length : 0;
+  const unfinished = proposal.state === 'agreed' ? (await rows(tx, 'select id from proposal_change where proposal_id = $1 and id in (select id from change_to_give_up)', [proposal.id])).length : 0;
   const places = (p: Part, kind: 'join' | 'leave') => [...Map.groupBy(p.changes.filter((c) => c.kind === kind), (c) => c.process!)].map(([process, list]) => ({
     process: graph.brief(process), ...(list.every((c) => c.product) && { products: list.map((c) => graph.brief(c.product!)) }), behavior: list[0]!.behavior!,
   }));
@@ -1045,8 +1045,8 @@ export async function proposeWithdrawing(tx: Tx, event: number, actor: Actor, in
   const other = await loadProposal(tx, graph, input.withdraws);
   if (other.state !== 'agreed' || other.kind !== 'change') throw new LoomError(`${other.id} is not an agreed change.`);
   if ((await changesOf(tx, proposal.id)).some((c) => c.kind !== 'withdraw')) throw new LoomError('Giving up a change is a proposal of its own.');
-  if (!await row(tx, 'select from proposal_change where proposal_id = $1 and id not in (select id from change_done)', [other.id])) {
-    throw new LoomError(`Nothing in ${other.id} can be given up: everyone has got it. Going back takes a new change.`);
+  if (!await row(tx, 'select from proposal_change where proposal_id = $1 and id in (select id from change_to_give_up)', [other.id])) {
+    throw new LoomError(`Nothing in ${other.id} can be given up: everyone has got it, or a newer version took its place. Going back takes a new change.`);
   }
   await tx.query("insert into proposal_change (proposal_id, kind, withdraws_proposal_id, reason, revised_in) values ($1, 'withdraw', $2, $3, $4)", [proposal.id, other.id, input.reason, await revise(tx, proposal.id)]);
   await afterEdit(tx, event, proposal.id);
