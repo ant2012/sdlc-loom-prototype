@@ -1,7 +1,7 @@
 // What the checks saw, compared. No model, and nothing here knows which software was run.
 
 /** One line that a check prints: `CHECK {"statement": "SC-12 V3", "case": "...", "saw": {...}}`. */
-export type Seen = { statement: string; case: string; saw: Record<string, unknown>; control?: boolean; /** Whether the check found what the statement says. */ holds?: boolean };
+export type Seen = { statement: string; case: string; saw: Record<string, unknown>; control?: boolean; /** Whether the check found what the statement says. */ holds?: boolean; /** Since the line before, or since the check started. */ seconds?: number };
 /** Everything one check printed in one setting: on the old version twice, and on the new one. */
 export type Run = { check: string; setting: string; old: Seen[]; again: Seen[]; new: Seen[] };
 
@@ -12,14 +12,22 @@ export type Case = {
   old?: Record<string, unknown>; new?: Record<string, unknown>;
   /** Differs already between two runs of the old version, so it was left out. */
   noise?: string[]; why?: string;
+  /** Seconds in the three runs, if the new version took much longer. It does not change the answer. */
+  slower?: { old: number; again: number; new: number };
 };
 export type Result = { statement: string; answer: Answer; cases: Case[] };
 
 const MARK = 'CHECK ';
 
+/** How long the output was, and how many seconds had passed, each time something was printed. */
+export type Arrived = [length: number, seconds: number][];
+
 /** Reads the lines of the checks from everything that was printed. A test runner can print something before them on the same line. */
-export function readSeen(output: string): Seen[] {
+export function readSeen(output: string, arrived?: Arrived): Seen[] {
+  let end = -1;
+  let before = 0;
   return output.split('\n').flatMap((line) => {
+    end += line.length + 1;
     const start = line.indexOf(`${MARK}{`);
     if (start < 0) return [];
     let found: Omit<Partial<Seen>, 'saw'> & { saw?: unknown };
@@ -33,7 +41,10 @@ export function readSeen(output: string): Seen[] {
       throw new Error(`A check has to print "statement", "case", and "saw" with what it saw: ${line.slice(start, start + 200)}`);
     }
     const values = saw && typeof saw === 'object' && !Array.isArray(saw) ? saw as Record<string, unknown> : { saw };
-    return [{ statement, case: name, saw: values, ...(control && { control }), ...(typeof holds === 'boolean' && { holds }) }];
+    const at = arrived?.find(([length]) => length >= end)?.[1];
+    const seconds = at === undefined ? undefined : at - before;
+    before = at ?? before;
+    return [{ statement, case: name, saw: values, ...(control && { control }), ...(typeof holds === 'boolean' && { holds }), ...(seconds !== undefined && { seconds }) }];
   });
 }
 
@@ -52,6 +63,13 @@ export function settle(seen: Seen[], patterns: string[]): Seen[] {
 /** A check that also judges says it here, so a statement that stops being true is noticed, whatever it saw. */
 const all = ({ saw, holds }: Seen) => (holds === undefined ? saw : { ...saw, 'as the statement says': holds });
 
+/** Much slower: twice the slower run of the old version, and three seconds more. Less than that also happens by itself. */
+function slower(old: Seen, again: Seen, now: Seen): Pick<Case, 'slower'> {
+  if (old.seconds === undefined || again.seconds === undefined || now.seconds === undefined) return {};
+  const usual = Math.max(old.seconds, again.seconds);
+  return now.seconds >= usual * 2 && now.seconds >= usual + 3 ? { slower: { old: old.seconds, again: again.seconds, new: now.seconds } } : {};
+}
+
 function compareCase(run: Run, statement: string, name: string): Case {
   const find = (list: Seen[]) => list.filter((s) => s.statement === statement && s.case === name);
   const [old, again, now] = [find(run.old), find(run.again), find(run.new)];
@@ -65,7 +83,7 @@ function compareCase(run: Run, statement: string, name: string): Case {
   const differ = (x: Record<string, unknown>, y: Record<string, unknown>) => names.filter((n) => text(x[n]) !== text(y[n]));
   const noise = differ(a, b);
   const changed = differ(a, c).filter((n) => !noise.includes(n));
-  const more = noise.length ? { noise } : {};
+  const more = { ...(noise.length && { noise }), ...slower(old[0]!, again[0]!, now[0]!) };
   if (changed.length) return { ...about, answer: 'different', old: pick(a, changed), new: pick(c, changed), ...more };
   if (noise.length === names.length) return { ...about, answer: 'cannot_tell', ...more, why: names.length ? 'Everything it saw changes by itself.' : 'It saw nothing.' };
   return { ...about, answer: 'same', ...more };
@@ -117,6 +135,12 @@ export function render({ old, new: now, results, broken, without_a_check }: Repo
     out.push('', '## Different', '', '| Statement | Case | Old | New | Check |', '| --- | --- | --- | --- | --- |');
     for (const { statement, c } of different) out.push(`| ${statement} | ${cell(where(c))} | ${cell(show(c.old!))} | ${cell(show(c.new!))} | ${c.check} |`);
     if (different.some(({ c }) => c.control)) out.push('', 'A control came out differently. Look at the check first: a control should stay the same.');
+  }
+  const slow = results.flatMap((r) => r.cases.flatMap((c) => (c.slower ? [{ statement: r.statement, c, took: c.slower }] : []))).sort((a, b) => b.took.new - a.took.new);
+  if (slow.length) {
+    const time = (seconds: number) => `${seconds < 10 ? seconds.toFixed(1) : Math.round(seconds)} s`;
+    out.push('', '## Much slower', '', 'The time since the line before, so it includes getting the case ready. It does not change the answer.', '', '| Statement | Case | Old, two runs | New | Check |', '| --- | --- | --- | --- | --- |');
+    for (const { statement, c, took } of slow) out.push(`| ${statement} | ${cell(where(c))} | ${time(took.old)}, ${time(took.again)} | ${time(took.new)} | ${c.check} |`);
   }
   const unclear = list('cannot_tell');
   if (unclear.length) out.push('', '## Cannot tell', '', ...unclear.map(({ statement, c }) => `- ${statement}, ${where(c)}: ${c.why}`));

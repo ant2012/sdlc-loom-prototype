@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { readSeen, settle, type Run, type Seen } from './compare.ts';
+import { readSeen, settle, type Arrived, type Run, type Seen } from './compare.ts';
 import type { Found } from './docker.ts';
 
 /** `project.json` of such a system. The commands run in its folder, on this computer, with `$VERSION` and a `$COMPOSE_PROJECT_NAME` of their own. */
@@ -32,16 +32,18 @@ export async function runSystem({ folder, system, old = system.version, new: now
   const name = `compare-${randomUUID().slice(0, 8)}`;
   let running: number | undefined;
 
-  const run = (command: string, version: string, seconds: number, check = '') => new Promise<{ code: number | null; output: string; late: boolean }>((done, failed) => {
+  const run = (command: string, version: string, seconds: number, check = '') => new Promise<{ code: number | null; output: string; arrived: Arrived; late: boolean }>((done, failed) => {
     const child = spawn('sh', ['-ec', command], { cwd: folder, detached: true, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, VERSION: version, COMPOSE_PROJECT_NAME: name, CHECK: check } });
     running = child.pid;
     let output = '';
+    const arrived: Arrived = [];
+    const began = performance.now();
     let late = false;
     // The command starts others, so all of them are stopped.
     const timer = setTimeout(() => { late = true; process.kill(-child.pid!, 'SIGKILL'); }, seconds * 1000);
-    for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', (text) => { output += text; });
+    for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', (text) => { output += text; arrived.push([output.length, (performance.now() - began) / 1000]); });
     child.on('error', (error) => { clearTimeout(timer); failed(error); });
-    child.on('close', (code) => { clearTimeout(timer); running = undefined; done({ code, output, late }); });
+    child.on('close', (code) => { clearTimeout(timer); running = undefined; done({ code, output, arrived, late }); });
   });
   const stop = async (version: string) => {
     const { code, output } = await run(system.stop, version, 300);
@@ -68,10 +70,10 @@ export async function runSystem({ folder, system, old = system.version, new: now
         if (started.code !== 0) throw new Error(`Version ${version} did not start. See ${join(logs, `start-${which}.log`)}\n${started.output.slice(-1500)}`);
         for (const { file } of checks) {
           say(`  ${file}`);
-          const { code, output, late } = await run(system.run, version, system.timeout_seconds ?? 600, file);
+          const { code, output, arrived, late } = await run(system.run, version, system.timeout_seconds ?? 600, file);
           const log = `${file.replace(/\W+/g, '-')}-${which}.log`;
           await writeFile(join(logs, log), output);
-          const lines = readSeen(output);
+          const lines = readSeen(output, arrived);
           // A check that judges ends badly when a statement is not true. That is an answer, and it did not break off.
           if (late || (code && !lines.some((l) => l.holds === false))) broken.push(`${file}, ${about}: ${late ? 'took too long and was stopped' : `ended with code ${code}`}. See ${log}`);
           seen[which].push(settle(lines, system.new_every_time ?? []));
