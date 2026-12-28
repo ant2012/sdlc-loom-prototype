@@ -227,7 +227,8 @@ export async function buildsOn(tx: Tx, graph: Graph, parts: Part[]): Promise<Bui
 
 /** What the people who approve have to know about the evidence: where the proposal starts from, and what will not be proven in production, and why. */
 async function whereSeen(tx: Tx, graph: Graph, parts: Part[]) {
-  const builds_on = await buildsOn(tx, graph, parts);
+  // Several scenarios of the proposal can rely on the same one. It is shown once, with all of them.
+  const builds_on = [...Map.groupBy(await buildsOn(tx, graph, parts), (b) => `${b.how} ${b.on.id}`).values()].map((same) => ({ ...same[0]!, for: same.map((b) => b.for) }));
   const outside = parts.flatMap(({ scenario_id, draft, base }) => (draft?.statements ?? []).filter((s) => !base?.statements.some((b) => b.id === s.id))
     .flatMap((s) => s.proofs.filter((p) => p.comes_from === 'testing_environment').map((p) => ({ scenario: graph.brief(scenario_id), statement: s.key, ...(s.condition && { when: s.condition }), then: s.result, what: p.what, why_not_production: p.why_not_production! }))));
   return { ...(builds_on.length && { builds_on }), ...(outside.length && { not_proven_in_production: outside }) };
