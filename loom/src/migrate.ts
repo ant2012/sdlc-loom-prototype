@@ -1,5 +1,6 @@
 // Moves a Loom that describes the steps of a scenario to one that says where each variation leaves the normal way. It runs once.
 import { rows, type Tx } from './db.ts';
+import { syncOne } from './findings.ts';
 import { syncApprovers } from './proposals.ts';
 
 /** What the steps did not say, and somebody had to read. By outcome: whether it ends there. By "SC-1 SC-2": the variations of the first that lead to the second. */
@@ -101,6 +102,9 @@ export async function addProofs(tx: Tx, proofs: Answers['proofs'] = {}) {
         [outcome, p.what, p.how, p.why_not_production ? 'testing_environment' : 'production', p.why_not_production ?? null, !!p.by_people]);
     }
   }
+  // What is not decided yet has to build on what was seen, like everything new.
+  const event = (await rows<{ id: number }>(tx, 'select max(id) as id from event'))[0]!.id;
+  for (const { id } of await rows<{ id: string }>(tx, "select id from proposal where state in ('draft', 'open') order by event_id, id")) await syncOne(tx, event, id);
 }
 
 /** A new variation no longer changes the order of the others, so an open proposal can need other people. It needs the rules, so it runs after them. */

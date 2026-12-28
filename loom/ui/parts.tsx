@@ -222,7 +222,7 @@ export function First({ list, n = 8, children }: { list: any[]; n?: number; chil
 /** A small thing to open inside a text. */
 export const More = ({ label, children }: { label: ReactNode; children: ReactNode }) => (
   <TraceCollapsible className="text-[13px]">
-    <TraceCollapsibleTrigger className="gap-1.5">{label}</TraceCollapsibleTrigger>
+    <TraceCollapsibleTrigger className="flex-wrap gap-1.5">{label}</TraceCollapsibleTrigger>
     <TraceCollapsibleContent className="text-foreground">{children}</TraceCollapsibleContent>
   </TraceCollapsible>
 );
